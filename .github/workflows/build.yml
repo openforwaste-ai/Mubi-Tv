@@ -1,0 +1,42 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+    paths: [project.zip, .github/workflows/build.yml]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get source and apply changes
+        run: |
+          unzip -o project.zip -d "$RUNNER_TEMP/p"
+          URL=https://github.com/gadgetcue/NuvioTV-Cinema.git
+          git clone --depth 1 -b 1.2.0-beta.8 $URL src || git clone --depth 1 -b v1.2.0-beta.8 $URL src
+          cd src && python3 "$RUNNER_TEMP/p/patch.py"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
+        working-directory: src
+        env:
+          LOCAL_PROPERTIES: ${{ secrets.LOCAL_PROPERTIES }}
+        run: |
+          printf '%s\n' "$LOCAL_PROPERTIES" > local.properties
+          grep -q '^NUVIO_SUPABASE_URL=' local.properties || echo 'NUVIO_SUPABASE_URL=https://localhost.invalid' >> local.properties
+          grep -q '^NUVIO_SUPABASE_ANON_KEY=' local.properties || echo 'NUVIO_SUPABASE_ANON_KEY=none' >> local.properties
+          PASS=$(cat "$RUNNER_TEMP/p/signing.pass")
+          export NUVIO_RELEASE_STORE_FILE="$RUNNER_TEMP/p/signing.jks" NUVIO_RELEASE_KEY_ALIAS=nuvio
+          export NUVIO_RELEASE_STORE_PASSWORD="$PASS" NUVIO_RELEASE_KEY_PASSWORD="$PASS"
+          python3 native/usenet/scripts/fetch_prebuilts.py
+          python3 native/usenet/scripts/check_prebuilts.py
+          chmod +x gradlew
+          ./gradlew :app:assembleFullRelease --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuvio-universal-apk
+          path: src/app/build/outputs/apk/full/release/*universal*.apk
+          if-no-files-found: error
