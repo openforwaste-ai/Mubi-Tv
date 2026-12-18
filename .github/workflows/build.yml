@@ -14,6 +14,7 @@ jobs:
         include:
           - { title: Build APK, task: ':app:assembleFullRelease' }
           - { title: Unit tests, task: ':app:testFullDebugUnitTest' }
+          - { title: Unit tests (original source), task: ':app:testFullDebugUnitTest', patch: 'no' }
           - { title: Lint, task: ':app:lintFullDebug' }
     steps:
       - uses: actions/checkout@v4
@@ -21,7 +22,10 @@ jobs:
         run: |
           unzip -o project.zip -d "$RUNNER_TEMP/p"
           git clone --depth 1 -b v1.2.0-beta.8 https://github.com/gadgetcue/NuvioTV-Cinema.git src
-          cd src && python3 "$RUNNER_TEMP/p/patch.py"
+      - name: Apply changes
+        if: matrix.patch != 'no'
+        working-directory: src
+        run: python3 "$RUNNER_TEMP/p/patch.py"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -38,6 +42,9 @@ jobs:
           PASS=$(cat "$RUNNER_TEMP/p/signing.pass")
           export NUVIO_RELEASE_STORE_FILE="$RUNNER_TEMP/p/signing.jks" NUVIO_RELEASE_KEY_ALIAS=nuvio
           export NUVIO_RELEASE_STORE_PASSWORD="$PASS" NUVIO_RELEASE_KEY_PASSWORD="$PASS"
+          if [[ "${{ matrix.title }}" == Unit* ]]; then
+            for k in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID; do grep -q "^$k=" local.properties || echo "$k=test" >> local.properties; done
+          fi
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
           cat >> gradle.properties <<'PROPS'
@@ -46,7 +53,43 @@ jobs:
           org.gradle.workers.max=1
           PROPS
           chmod +x gradlew
-          ./gradlew ${{ matrix.task }} --stacktrace
+          ./gradlew ${{ matrix.task }} --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"; exit ${PIPESTATUS[0]}
+      - name: List the problems found
+        if: always() && matrix.title != 'Build APK'
+        working-directory: src
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import glob, os, re, xml.etree.ElementTree as ET
+          print("## ${{ matrix.title }}: problems found")
+          bad = []
+          for f in glob.glob("app/build/test-results/**/*.xml", recursive=True):
+              for tc in ET.parse(f).getroot().iter("testcase"):
+                  for kind in ("failure", "error"):
+                      e = tc.find(kind)
+                      if e is not None:
+                          bad.append("- " + tc.get("classname", "") + "." + tc.get("name", "") + ": " + (e.get("message") or "")[:300].replace("\n", " "))
+          if bad:
+              print("### Failing tests")
+              print("\n".join(bad))
+          lint = []
+          for f in glob.glob("app/build/**/lint-results*.txt", recursive=True):
+              for line in open(f, errors="ignore"):
+                  if re.search(r": (Error|Fatal):", line):
+                      lint.append("- " + line.strip()[:300])
+          if lint:
+              print("### Lint errors")
+              print("\n".join(sorted(set(lint))[:60]))
+          log = os.path.join(os.environ["RUNNER_TEMP"], "gradle.log")
+          text = open(log, errors="ignore").read() if os.path.exists(log) else ""
+          m = re.search(r"\* What went wrong:\n(.{0,900})", text, re.S)
+          if m:
+              print("### Gradle said")
+              print("```")
+              print(m.group(1))
+              print("```")
+          if not (bad or lint or m):
+              print("No problems found.")
+          PY
       - uses: actions/upload-artifact@v4
         if: matrix.title == 'Build APK'
         with:
