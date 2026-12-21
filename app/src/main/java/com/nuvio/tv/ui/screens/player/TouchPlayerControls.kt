@@ -9,7 +9,9 @@ import android.view.WindowManager
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -18,24 +20,46 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.nuvio.tv.domain.model.Video
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -44,33 +68,211 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+/** "0:47:12" style clock, matching the player's time readouts. */
 private fun clock(ms: Long): String {
     val s = ms.coerceAtLeast(0L) / 1000
-    return "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
+    else "%d:%02d".format(s / 60, s % 60)
 }
 
-@Composable
-private fun Key(label: String, size: Int = 15, onClick: () -> Unit) {
-    Text(label, color = Color.White, fontSize = size.sp,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x66000000))
-            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp))
+/** Wall-clock "12:12 am" for the top-right ending-time pill. */
+private fun wallClockNow(): String =
+    SimpleDateFormat("h:mm a", Locale.US).format(Calendar.getInstance().time)
+
+/** Wall-clock "Ends at 12:34 am" at the given playback speed. */
+private fun wallClockEndsIn(remainingMs: Long, speed: Float): String {
+    val effectiveMs = if (speed > 0f) (remainingMs / speed).toLong() else remainingMs
+    val cal = Calendar.getInstance().apply { timeInMillis += effectiveMs.coerceAtLeast(0L) }
+    return "Ends at " + SimpleDateFormat("h:mm a", Locale.US).format(cal.time)
 }
 
+/**
+ * Screenshot-1 transport pill: "Replay 10" / "Forward 10" (or "+30" for the 30s variant).
+ * The label is centered inside each half circle — horizontal padding sizes the pill, so the
+ * text stays optically centered instead of being off-center at the seam.
+ */
 @Composable
-private fun PlayPause(playing: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(76.dp).clip(CircleShape).background(Color(0x77000000)).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(34.dp)) {
-            if (playing) {
+private fun SeekPill(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xCC000000))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Round icon button with a dark translucent fill (transport side buttons). */
+@Composable
+private fun RoundIconButton(
+    icon: ImageVector,
+    desc: String,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val tint = if (enabled) Color.White else Color.White.copy(alpha = 0.35f)
+    Box(
+        modifier
+            .size(56.dp)
+            .clip(CircleShape)
+            .background(Color(0xCC000000))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, desc, tint = tint, modifier = Modifier.size(28.dp))
+    }
+}
+
+/** Large outlined play/pause (the reference center button): white ring, dark fill. */
+@Composable
+private fun BigPlayPause(playing: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(84.dp)
+            .clip(CircleShape)
+            .background(Color(0x99000000))
+            .border(2.dp, Color.White, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (playing) {
+            Canvas(Modifier.size(34.dp)) {
                 drawRect(Color.White, Offset(size.width * 0.12f, 0f), Size(size.width * 0.28f, size.height))
                 drawRect(Color.White, Offset(size.width * 0.60f, 0f), Size(size.width * 0.28f, size.height))
-            } else {
-                val p = Path().apply {
-                    moveTo(size.width * 0.18f, 0f); lineTo(size.width, size.height / 2f)
-                    lineTo(size.width * 0.18f, size.height); close()
-                }
-                drawPath(p, Color.White)
             }
+        } else {
+            Icon(
+                Icons.Filled.PlayArrow, "Play",
+                tint = Color.White,
+                modifier = Modifier.size(40.dp)
+            )
+        }
+    }
+}
+
+/** Small icon-only bottom-bar button (48dp slot, 24dp glyph). */
+@Composable
+private fun BarIcon(
+    icon: ImageVector,
+    desc: String,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier
+            .size(48.dp)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon, desc,
+            tint = if (enabled) Color.White else Color.White.copy(alpha = 0.38f),
+            modifier = Modifier.size(24.dp)
+        )
+    }
+}
+
+/** Time pill under the seekbar (elapsed left, remaining right). */
+@Composable
+private fun TimePill(text: String, emphasis: Float = 1f) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xB3000000))
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text,
+            color = Color.White.copy(alpha = emphasis),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+/**
+ * Hand-drawn three-band seekbar (played accent / buffered white / remaining dim) with its
+ * own thumb, scrubbable by finger and by tap — the same visual language as the reference
+ * player's timeline. [shownFraction] drives the bands while dragging; commit on release.
+ */
+@Composable
+private fun TouchSeekBar(
+    durationMs: Long,
+    bufferedPositionMs: Long,
+    shownFraction: Float,
+    scrubbing: Boolean,
+    accent: Color,
+    onScrubTo: (Long) -> Unit,
+    onScrubStart: () -> Unit = {},
+    onScrubEnd: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val trackHeight = if (scrubbing) 6.dp else 4.dp
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .pointerInput(durationMs) {
+                detectTapGestures { offset ->
+                    if (durationMs > 0) {
+                        onScrubTo((offset.x / size.width * durationMs).toLong())
+                    }
+                }
+            }
+            .pointerInput(durationMs) {
+                detectHorizontalDragGestures(
+                    onDragStart = { onScrubStart() },
+                    onDragEnd = { onScrubEnd() },
+                    onDragCancel = { onScrubEnd() }
+                ) { change, _ ->
+                    change.consume()
+                    if (durationMs > 0) {
+                        onScrubTo((change.position.x / size.width * durationMs).toLong())
+                    }
+                }
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+            val thumbR = with(density) { (if (scrubbing) 8.dp else 6.dp).toPx() }
+            val left = thumbR
+            val right = (size.width - thumbR).coerceAtLeast(left)
+            val trackW = right - left
+            val cy = size.height / 2f
+            val shownF = shownFraction.coerceIn(0f, 1f)
+            val bufferedF = if (durationMs > 0) (bufferedPositionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+            fun band(color: Color, fraction: Float) {
+                val w = trackW * fraction
+                if (w > 0f) {
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(left, cy - trackHeight.toPx() / 2f),
+                        size = Size(w, trackHeight.toPx()),
+                        cornerRadius = CornerRadius(trackHeight.toPx() / 2f)
+                    )
+                }
+            }
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.30f),
+                topLeft = Offset(left, cy - trackHeight.toPx() / 2f),
+                size = Size(trackW, trackHeight.toPx()),
+                cornerRadius = CornerRadius(trackHeight.toPx() / 2f)
+            )
+            band(Color.White.copy(alpha = 0.50f), maxOf(bufferedF, shownF))
+            band(accent, shownF)
+            // Thumb
+            val tx = left + trackW * shownF
+            drawCircle(accent, radius = thumbR, center = Offset(tx, cy))
+            drawCircle(Color.White, radius = thumbR * 0.38f, center = Offset(tx, cy))
         }
     }
 }
@@ -95,6 +297,9 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit) {
         mutableFloatStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() /
             audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1))
     }
+    val config = LocalConfiguration.current
+    val isLandscape = config.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ||
+        config.screenWidthDp > config.screenHeightDp
 
     // Video only: hide the status and navigation bars while the player is open.
     DisposableEffect(activity) {
@@ -120,6 +325,15 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit) {
     LaunchedEffect(hudTick) {
         delay(900)
         hudShow = false
+    }
+    // Locked: a tap briefly flashes the lock badge, then fades (reference behavior).
+    var lockFlashTick by remember { mutableIntStateOf(0) }
+    var lockFlashShow by remember { mutableStateOf(false) }
+    LaunchedEffect(lockFlashTick) {
+        if (lockFlashTick > 0) {
+            delay(1200)
+            lockFlashShow = false
+        }
     }
 
     val panelOpen = state.showSubtitleOverlay || state.showAudioOverlay || state.showSourcesPanel ||
@@ -162,32 +376,61 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit) {
         hudTick++
     }
 
+    val locked = state.controlsLocked
+    val duration = timeline.duration
+    val position = if (drag != null && duration > 0) {
+        (drag!!.coerceIn(0f, 1f) * duration).toLong()
+    } else {
+        timeline.currentPosition
+    }
+    val shownFraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val accent = Color(0xFFFFC107) // player accent (matches reference seekbar yellow)
+    val seriesTitle = state.contentName?.takeIf { it.isNotBlank() } ?: state.title
+    val episodeLabel = when {
+        state.currentSeason != null && state.currentEpisode != null ->
+            "Episode ${state.currentEpisode}: ${state.currentEpisodeTitle ?: state.title}"
+        state.currentEpisodeTitle != null -> state.currentEpisodeTitle!!
+        else -> state.title
+    }
+    val hasPrevious = state.previousEpisode != null
+    val hasNext = state.nextEpisode != null
+
     Box(
         Modifier.fillMaxSize()
-            .pointerInput(Unit) {
+            .pointerInput(locked) {
                 detectTapGestures(
-                    onTap = { visible = !visible },
+                    onTap = {
+                        if (locked) {
+                            lockFlashShow = true
+                            lockFlashTick++
+                        } else {
+                            visible = !visible
+                        }
+                    },
                     onDoubleTap = {
-                        // Like VLC: left third = back 10s, middle = play/pause, right third = forward 10s.
-                        val third = size.width / 3f
-                        when {
-                            it.x < third -> send(PlayerEvent.OnSeekBy(-10_000L))
-                            it.x > third * 2 -> send(PlayerEvent.OnSeekBy(10_000L))
-                            else -> send(PlayerEvent.OnPlayPause)
+                        if (!locked) {
+                            // Like VLC: left third = back 10s, middle = play/pause, right third = forward 10s.
+                            val third = size.width / 3f
+                            when {
+                                it.x < third -> send(PlayerEvent.OnSeekBy(-10_000L))
+                                it.x > third * 2 -> send(PlayerEvent.OnSeekBy(10_000L))
+                                else -> send(PlayerEvent.OnPlayPause)
+                            }
                         }
                     }
                 )
             }
-            .pointerInput(Unit) {
-                // Swipe up/down: left half = brightness, right half = volume.
+            .pointerInput(locked) {
+                // Swipe up/down: left half = brightness, right half = volume. Locked: ignored.
                 detectVerticalDragGestures { change, dy ->
+                    if (locked) return@detectVerticalDragGestures
                     change.consume()
                     val d = -dy / size.height * 1.5f
                     if (change.position.x < size.width / 2f) brightness(d) else volume(d)
                 }
             }
     ) {
-        if (hudShow) {
+        if (hudShow && !locked) {
             Column(
                 Modifier.align(if (hudKind == 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 36.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -202,48 +445,398 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit) {
                 Text((hudValue * 100).roundToInt().toString() + "%", color = Color.White, fontSize = 12.sp)
             }
         }
-        if (!visible) return@Box
-        Row(Modifier.align(Alignment.TopStart).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Key("Back") { back?.onBackPressed() }
-            Spacer(Modifier.width(12.dp))
-            Text(state.title, color = Color.White, fontSize = 16.sp, maxLines = 1)
-        }
-        Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(36.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Key("-10", 18) { send(PlayerEvent.OnSeekBy(-10_000L)) }
-            PlayPause(state.isPlaying) { send(PlayerEvent.OnPlayPause) }
-            Key("+10", 18) { send(PlayerEvent.OnSeekBy(10_000L)) }
-        }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp)) {
-            val duration = timeline.duration
-            val shown = drag ?: if (duration > 0) timeline.currentPosition.toFloat() / duration else 0f
-            Text(clock((shown * duration).toLong()) + " / " + clock(duration), color = Color.White, fontSize = 13.sp)
-            Box(
-                Modifier.fillMaxWidth().height(32.dp)
-                    .pointerInput(duration) {
-                        detectTapGestures { send(PlayerEvent.OnSeekTo((it.x / size.width * duration).toLong())) }
-                    }
-                    .pointerInput(duration) {
-                        detectHorizontalDragGestures(
-                            onDragStart = { drag = (it.x / size.width).coerceIn(0f, 1f) },
-                            onDragEnd = {
-                                drag?.let { send(PlayerEvent.OnSeekTo((it * duration).toLong())) }
-                                drag = null
-                            },
-                            onDragCancel = { drag = null }
-                        ) { change, _ -> drag = (change.position.x / size.width).coerceIn(0f, 1f) }
-                    },
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Box(Modifier.fillMaxWidth().height(5.dp).background(Color(0x66FFFFFF)))
-                Box(Modifier.fillMaxWidth(shown.coerceIn(0f, 1f)).height(5.dp).background(Color.White))
+        if (!visible) {
+            if (locked && lockFlashShow) {
+                Box(
+                    Modifier.align(Alignment.Center).size(84.dp).clip(CircleShape)
+                        .background(Color(0x99000000)).border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Lock, "Locked", tint = Color.White, modifier = Modifier.size(36.dp))
+                }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Key("Subtitles") { send(PlayerEvent.OnShowSubtitleOverlay) }
-                Key("Audio") { send(PlayerEvent.OnShowAudioOverlay) }
-                Key("Sources") { send(PlayerEvent.OnShowSourcesPanel) }
-                if (state.currentSeason != null) Key("Episodes") { send(PlayerEvent.OnShowEpisodesPanel) }
-                Key("Resize") { send(PlayerEvent.OnToggleAspectRatio) }
+            return@Box
+        }
+
+        // ---- Top gradient scrim (title readable over bright frames) ----
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(132.dp)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.62f),
+                        1f to Color.Transparent
+                    )
+                )
+        )
+        // ---- Top-left: back + series title (bold) + episode line ----
+        Row(
+            Modifier.align(Alignment.TopStart)
+                .statusBarsPadding()
+                .displayCutoutPadding()
+                .padding(start = 4.dp, top = 4.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Box(
+                Modifier.size(48.dp).clickable { back?.onBackPressed() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(26.dp))
+            }
+            Column(Modifier.padding(top = 6.dp)) {
+                if (seriesTitle.isNotBlank()) {
+                    Text(
+                        seriesTitle, color = Color.White, fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1
+                    )
+                }
+                if (episodeLabel.isNotBlank()) {
+                    Text(
+                        episodeLabel, color = Color.White.copy(alpha = 0.92f), fontSize = 14.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        // ---- Top-right: clock pill + playlist/enlarge icon under it ----
+        Column(
+            Modifier.align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .displayCutoutPadding()
+                .padding(end = 16.dp, top = 8.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            val remainingMs = (duration - position).coerceAtLeast(0L)
+            Box(
+                Modifier.clip(RoundedCornerShape(50))
+                    .background(Color(0xCC000000))
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    "${wallClockNow()} — ${wallClockEndsIn(remainingMs, state.playbackSpeed)}",
+                    color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium
+                )
+            }
+            if (state.currentSeason != null) {
+                Box(
+                    Modifier.size(48.dp).clickable { send(PlayerEvent.OnShowEpisodesPanel) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.List, "Episodes", tint = Color.White, modifier = Modifier.size(26.dp))
+                }
+            }
+        }
+
+        // ---- Center transport row ----
+        Row(
+            Modifier.align(Alignment.Center),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RoundIconButton(Icons.Filled.SkipPrevious, "Previous episode", enabled = hasPrevious) {
+                send(PlayerEvent.OnPreviousEpisode)
+            }
+            SeekPill("-10s") { send(PlayerEvent.OnSeekBy(-10_000L)) }
+            BigPlayPause(state.isPlaying) { send(PlayerEvent.OnPlayPause) }
+            SeekPill("+10s") { send(PlayerEvent.OnSeekBy(10_000L)) }
+            RoundIconButton(Icons.Filled.SkipNext, "Next episode", enabled = hasNext) {
+                send(PlayerEvent.OnNextEpisode)
+            }
+        }
+        // ---- "+30S" floating pill (right of center row) — jumps 30s as in reference ----
+        Box(
+            Modifier.align(Alignment.CenterEnd).padding(end = 28.dp).offset(y = (-56).dp)
+        ) {
+            SeekPill("+30s") { send(PlayerEvent.OnSeekBy(30_000L)) }
+        }
+
+        // ---- Bottom gradient scrim + seekbar + action rows ----
+        Column(
+            Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.32f to Color.Black.copy(alpha = 0.68f),
+                        1f to Color.Black.copy(alpha = 0.94f)
+                    )
+                )
+                .displayCutoutPadding()
+                .padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 8.dp)
+        ) {
+            TouchSeekBar(
+                durationMs = duration,
+                bufferedPositionMs = timeline.bufferedPosition,
+                shownFraction = shownFraction,
+                scrubbing = drag != null,
+                accent = accent,
+                onScrubTo = { ms ->
+                    if (duration > 0) drag = (ms.toFloat() / duration).coerceIn(0f, 1f)
+                },
+                onScrubStart = { drag = drag ?: shownFraction },
+                onScrubEnd = {
+                    val target = drag
+                    drag = null
+                    if (target != null && duration > 0) {
+                        send(PlayerEvent.OnSeekTo((target.coerceIn(0f, 1f) * duration).toLong()))
+                    }
+                }
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TimePill(clock(position))
+                TimePill("-" + clock((duration - position).coerceAtLeast(0L)), emphasis = 0.68f)
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Left: lock toggle alone (or nothing).
+                BarIcon(
+                    if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                    if (locked) "Unlock controls" else "Lock controls"
+                ) {
+                    // Lock toggle: local state drives tap blocking; persisted flag mirrors it.
+                    viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 0.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (state.currentSeason != null) {
+                        BarIcon(Icons.AutoMirrored.Filled.List, "Episodes") {
+                            send(PlayerEvent.OnShowEpisodesPanel)
+                        }
+                    }
+                    BarIcon(Icons.Filled.Subtitles, "Subtitles") { send(PlayerEvent.OnShowSubtitleOverlay) }
+                    BarIcon(Icons.Filled.Settings, "Settings") { send(PlayerEvent.OnShowAudioOverlay) }
+                    BarIcon(Icons.Filled.Fullscreen, "Fullscreen") { send(PlayerEvent.OnToggleAspectRatio) }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Portrait below-player panel (reference layout): title, score/episode line,
+// synopsis, series row, source chip row, episode header + filter + list.
+// Rendered by PlayerScreen under the video in portrait; all data comes from
+// PlayerUiState (already populated by the metadata controller).
+// ---------------------------------------------------------------------------
+
+/** Source chip row: "↓ <provider> ▾" + "DUB" language chip + status text. */
+@Composable
+private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Unit) {
+    val name = state.currentStreamName?.takeIf { it.isNotBlank() }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (name != null) {
+            Row(
+                Modifier.clip(RoundedCornerShape(50))
+                    .background(Color(0xFF2A2A2E))
+                    .clickable { send(PlayerEvent.OnShowSourcesPanel) }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("\u2193 $name", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(4.dp))
+                Text("\u25BE", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
+            }
+        }
+        // Language chip: dub/sub state inferred from subtitle presence.
+        val langLabel = if (state.subtitleTracks.isEmpty()) "DUB" else "SUB"
+        Box(
+            Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF2A2A2E))
+                .padding(horizontal = 14.dp, vertical = 9.dp)
+        ) {
+            Text(langLabel, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+        state.loadingMessage?.takeIf { it.isNotBlank() }?.let { msg ->
+            Text(msg, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1)
+        }
+    }
+}
+
+/**
+ * Portrait below-player panel (reference): episode title, score/episode line,
+ * synopsis, series row, source chips, episode range/filter header and the
+ * episode list. Rendered under the video surface in portrait only.
+ * Data: [state] (metadata controller populated); episode taps reuse the
+ * existing panel/navigation events so playback switching stays host-driven.
+ */
+@Composable
+fun PortraitPlayerPanel(state: PlayerUiState, send: (PlayerEvent) -> Unit) {
+    val accent = Color(0xFFFFC107)
+    var expanded by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
+        // Episode title (large) + score/episode line
+        val epTitle = state.currentEpisode?.let { ep ->
+            val t = state.currentEpisodeTitle ?: state.title
+            "Episode $ep: $t"
+        } ?: state.currentEpisodeTitle ?: state.title
+        if (epTitle.isNotBlank()) {
+            Text(epTitle, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+        }
+        val yearBit = state.releaseYear?.takeIf { it.isNotBlank() }
+        val epBit = state.currentEpisode?.let {
+            if (state.episodes.isNotEmpty()) "Episode $it of ${state.episodes.size}" else "Episode $it"
+        }
+        val metaLine = listOfNotNull(yearBit, epBit).joinToString("  \u00B7  ")
+        if (metaLine.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(metaLine, color = Color.White.copy(alpha = 0.65f), fontSize = 14.sp)
+        }
+        // Synopsis (2 lines + More)
+        val overview = state.description?.takeIf { it.isNotBlank() }
+        if (overview != null) {
+            Spacer(Modifier.height(10.dp))
+            Column {
+                Text(
+                    overview, color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2
+                )
+                Text(
+                    if (expanded) "Less" else "More",
+                    color = accent, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 2.dp)
+                )
+            }
+        }
+        // Series row: round avatar (backdrop thumb), name, size line, download+heart (panel actions)
+        val seriesName = state.contentName?.takeIf { it.isNotBlank() } ?: state.title
+        if (seriesName.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF3A3A3E)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        seriesName.take(1).uppercase(),
+                        color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(seriesName, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    val members = state.episodes.size.takeIf { it > 0 }?.let { "$it episodes" }
+                    if (members != null) {
+                        Text(members, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+                    }
+                }
+                Box(
+                    Modifier.size(44.dp).clickable { send(PlayerEvent.OnShowSourcesPanel) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("\u2764", color = Color.White, fontSize = 20.sp)
+                }
+            }
+        }
+        // Source chips
+        Spacer(Modifier.height(14.dp))
+        PortraitSourceChips(state, send)
+        // Episodes header
+        if (state.episodes.isNotEmpty()) {
+            Spacer(Modifier.height(20.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Episodes", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (state.episodes.size > 0) {
+                    Text(
+                        "${state.episodes.size}", color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            // Range dropdown (season) + filter field + grid toggle (visual parity)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val seasonLabel = state.currentSeason?.let { "Season $it \u25BE" } ?: "All \u25BE"
+                Box(
+                    Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2A2E))
+                        .clickable { send(PlayerEvent.OnShowEpisodesPanel) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Text(seasonLabel, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                }
+                Box(
+                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2A2E))
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = filter,
+                        onValueChange = { filter = it },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp),
+                        decorationBox = { inner ->
+                            Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                                if (filter.isEmpty()) {
+                                    Text("Filter episodes\u2026", color = Color.White.copy(alpha = 0.5f), fontSize = 15.sp)
+                                }
+                                inner()
+                            }
+                        }
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            // Episode list (filter applied locally; tap opens existing episodes panel flow)
+            val filtered = if (filter.isBlank()) state.episodes else state.episodes.filter {
+                it.title.contains(filter, ignoreCase = true)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                filtered.take(40).forEach { ep ->
+                    val isCurrent = ep.id == state.currentVideoId
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isCurrent) Color(0xFF3A3320) else Color.Transparent)
+                            .clickable { send(PlayerEvent.OnShowEpisodesPanel) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val badge = ep.episode?.let { "EP %03d".format(it) } ?: "EP"
+                        Box(
+                            Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (isCurrent) accent else Color(0xFF3A3A3E))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                badge,
+                                color = if (isCurrent) Color.Black else Color.White,
+                                fontSize = 12.sp, fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(ep.title, color = Color.White, fontSize = 15.sp, maxLines = 1)
+                            if (isCurrent) {
+                                Text("Now playing", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                        if (isCurrent) {
+                            Icon(Icons.Filled.PlayArrow, "Now playing", tint = accent, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
             }
         }
     }

@@ -2351,6 +2351,19 @@ fun PlayerRuntimeController.onEvent(
                 }
             }
         }
+        is PlayerEvent.OnSetControlsLocked -> {
+            _uiState.update { it.copy(controlsLocked = event.locked, lockedOverlayVisible = event.locked) }
+        }
+        PlayerEvent.OnNextEpisode -> {
+            // PlayerScreen owns the exit; flip the nav target so the screen's
+            // episode-navigation effect dispatches the host exit with the next episode.
+            val next = _uiState.value.nextEpisode
+            if (next != null) _uiState.update { it.copy(nextEpisodeNavTarget = next) }
+        }
+        PlayerEvent.OnPreviousEpisode -> {
+            val prev = _uiState.value.previousEpisode
+            if (prev != null) _uiState.update { it.copy(nextEpisodeNavTarget = prev) }
+        }
         PlayerEvent.OnToggleAspectRatio -> {
             val state = _uiState.value
             if (state.tunnelingEnabled) {

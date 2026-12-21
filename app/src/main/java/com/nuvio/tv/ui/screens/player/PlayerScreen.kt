@@ -99,6 +99,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -314,6 +316,22 @@ fun PlayerScreen(
     }
 
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
+    // Episode prev/next transport buttons: the VM sets nextEpisodeNavTarget; the
+    // screen dispatches the host exit (same shape as natural playback-end autoplay).
+    LaunchedEffect(uiState.nextEpisodeNavTarget) {
+        val target = uiState.nextEpisodeNavTarget ?: return@LaunchedEffect
+        viewModel.clearNextEpisodeNavTarget()
+        if (!exitDispatched) {
+            exitDispatched = true
+            viewModel.stopAndRelease()
+            currentOnPlaybackEnded?.invoke(
+                target.videoId,
+                target.season,
+                target.episode,
+                null
+            ) ?: onBackPress(target.videoId, target.season, target.episode, autoPlayEnabledForBack, false)
+        }
+    }
     val currentOnBackPress by rememberUpdatedState(onBackPress)
     val currentOnPlayRecommendation by rememberUpdatedState(onPlayRecommendation)
     val currentOnOpenRecommendationDetails by rememberUpdatedState(onOpenRecommendationDetails)
@@ -1431,6 +1449,25 @@ fun PlayerScreen(
         }
 
         if (com.nuvio.tv.ui.mobile.isTouchDevice()) TouchPlayerControls(viewModel) { exitPlayer() }
+        // Portrait only: below-player panel (title/synopsis/source/episodes) like the reference.
+        val isPortraitNow = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+            android.content.res.Configuration.ORIENTATION_PORTRAIT
+        if (uiState.showControls && isPortraitNow && com.nuvio.tv.ui.mobile.isTouchDevice()) {
+            // Below-player panel in portrait (reference layout). Nuvio's video is
+            // full-frame, so the panel floats as a bottom-anchored sheet over the
+            // lower video area with its own scroll; hiding controls hides it too.
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.55f)
+                    .background(Color.Black.copy(alpha = 0.92f))
+            ) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    PortraitPlayerPanel(uiState) { ev -> viewModel.onEvent(ev) }
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
+        }
 
         PauseOverlay(
             visible = !com.nuvio.tv.ui.mobile.isTouchDevice() && uiState.showPauseOverlay && uiState.error == null &&
