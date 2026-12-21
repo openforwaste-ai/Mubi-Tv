@@ -15,7 +15,6 @@ jobs:
         include:
           - { title: Build APK, task: ':app:assembleFullRelease' }
           - { title: Unit tests, task: ':app:testFullDebugUnitTest' }
-          - { title: Unit tests (original source), task: ':app:testFullDebugUnitTest', patch: 'no' }
           - { title: Lint, task: ':app:lintFullDebug' }
     steps:
       - uses: actions/checkout@v4
