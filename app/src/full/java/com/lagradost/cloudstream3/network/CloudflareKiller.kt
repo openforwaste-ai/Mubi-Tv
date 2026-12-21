@@ -120,7 +120,7 @@ class CloudflareKiller : Interceptor {
         response.close()
         val retry = withCookies(request, savedCookies[host].orEmpty())
             .newBuilder()
-            .tag(CloudflareKiller::class.java, true)
+            .tag(CloudflareKiller::class.java, this)
             .build()
         return app.baseClient.newCall(retry).execute()
     }
