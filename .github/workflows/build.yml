@@ -40,8 +40,12 @@ jobs:
           grep -q '^NUVIO_SUPABASE_URL=' local.properties || echo 'NUVIO_SUPABASE_URL=https://localhost.invalid' >> local.properties
           grep -q '^NUVIO_SUPABASE_ANON_KEY=' local.properties || echo 'NUVIO_SUPABASE_ANON_KEY=none' >> local.properties
           # JS scrapers and TMDB lookups need a usable v3 key; a blank/placeholder
-          # secret value would silently break plugins. Keep only a valid 32-hex key.
-          grep -Eq '^TMDB_API_KEY=[0-9A-Fa-f]{32}[[:space:]]*$' local.properties || { sed -i -E '/^[[:space:]]*TMDB_API_KEY[[:space:]]*=/d' local.properties; echo 'TMDB_API_KEY=c1694f27616e8412a9f325b25329421f' >> local.properties; }
+          # secret value would silently break plugins. Trim quotes/whitespace so a
+          # valid quoted key is KEPT (normalised), and only fall back when the
+          # value is missing or not a 32-hex v3 key.
+          TMDB_RAW=$(grep -E '^TMDB_API_KEY=' local.properties | head -n1 | cut -d= -f2- | tr -d '" \t\r' || true)
+          sed -i -E '/^[[:space:]]*TMDB_API_KEY[[:space:]]*=/d' local.properties
+          if [[ "$TMDB_RAW" =~ ^[0-9A-Fa-f]{32}$ ]]; then echo "TMDB_API_KEY=$TMDB_RAW" >> local.properties; else echo 'TMDB_API_KEY=c1694f27616e8412a9f325b25329421f' >> local.properties; fi
           PASS=$(cat "$RUNNER_TEMP/p/signing.pass")
           export NUVIO_RELEASE_STORE_FILE="$RUNNER_TEMP/p/signing.jks" NUVIO_RELEASE_KEY_ALIAS=nuvio
           export NUVIO_RELEASE_STORE_PASSWORD="$PASS" NUVIO_RELEASE_KEY_PASSWORD="$PASS"
