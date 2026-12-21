@@ -240,9 +240,7 @@ class PlayerViewModel @Inject constructor(
         return allocator.totalBytesAllocated.toLong().coerceAtLeast(0L)
     }
 
-    fun clearNextEpisodeNavTarget() {
-        _uiState.update { it.copy(nextEpisodeNavTarget = null) }
-    }
+    fun clearNextEpisodeNavTarget() = controller.clearNextEpisodeNavTarget()
 
     fun stopAndRelease() {
         postPlayRecommendationController.stop()

@@ -1663,6 +1663,10 @@ fun PlayerRuntimeController.hideControls() {
 internal fun Player.isBufferingWithPlayIntent(): Boolean =
     playbackState == Player.STATE_BUFFERING && playWhenReady
 
+fun PlayerRuntimeController.clearNextEpisodeNavTarget() {
+    _uiState.update { it.copy(nextEpisodeNavTarget = null) }
+}
+
 fun PlayerRuntimeController.onEvent(
     event: PlayerEvent,
     showPlaybackControls: Boolean = true,

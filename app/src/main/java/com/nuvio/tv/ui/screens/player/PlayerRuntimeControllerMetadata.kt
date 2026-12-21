@@ -5,6 +5,7 @@ import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.data.local.AutoSkipSegmentType
 import com.nuvio.tv.data.repository.SkipInterval
 import com.nuvio.tv.data.repository.segmentCategory
+import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.Stream
@@ -322,9 +323,7 @@ private fun PlayerRuntimeController.applyRecomputedNextEpisode(
     }
     // Mirror the previous episode for the transport row's prev button.
     val prevInfo = run {
-        val sorted = metaVideos.filter { !it.season.isNullOrCloseToZero() || it.episode == null }.let { videos ->
-            videos.sortedWith(compareBy<Video> { it.season ?: 0 }.thenBy { it.episode ?: Int.MAX_VALUE })
-        }
+        val sorted = metaVideos.sortedWith(compareBy<Video>({ it.season ?: 0 }, { it.episode ?: Int.MAX_VALUE }))
         val idx = sorted.indexOfFirst { it.id == currentVideoId }
         if (idx > 0) {
             val v = sorted[idx - 1]
