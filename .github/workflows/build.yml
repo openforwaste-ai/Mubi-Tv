@@ -62,7 +62,7 @@ jobs:
           chmod +x gradlew
           ./gradlew ${{ matrix.task }} --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"; exit ${PIPESTATUS[0]}
       - name: List the problems found
-        if: always() && matrix.title != 'Build APK'
+        if: always()
         working-directory: src
         run: |
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
@@ -102,7 +102,10 @@ jobs:
               print("```")
               print(m.group(1))
               print("```")
-          if not (bad or lint or m):
+          cerr = [l.strip() for l in text.splitlines() if l.startswith("e: ")][:30]
+          for line in cerr:
+              print("::error title=Kotlin compile error::" + line[:400], file=sys.stderr)
+          if not (bad or lint or m or cerr):
               print("No problems found.")
           PY
       - uses: actions/upload-artifact@v4
