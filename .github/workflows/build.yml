@@ -63,7 +63,7 @@ jobs:
         working-directory: src
         run: |
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import glob, os, re, xml.etree.ElementTree as ET
+          import glob, os, re, sys, xml.etree.ElementTree as ET
           print("## ${{ matrix.title }}: problems found")
           bad = []
           for f in glob.glob("app/build/test-results/**/*.xml", recursive=True):
@@ -76,7 +76,7 @@ jobs:
               print("### Failing tests")
               print("\n".join(bad))
               for line in bad[:50]:
-                  print("::error title=Failing unit test::" + line[2:].replace("\n", " ")[:400])
+                  print("::error title=Failing unit test::" + line[2:].replace("\n", " ")[:400], file=sys.stderr)
           lint = []
           all_lint = []
           for f in glob.glob("app/build/**/lint-results*.txt", recursive=True):
@@ -89,12 +89,12 @@ jobs:
               print("### Lint errors")
               print("\n".join(sorted(set(lint))[:60]))
           for line in sorted(set(all_lint))[:50]:
-              print("::error title=Lint error::" + line[:400])
+              print("::error title=Lint error::" + line[:400], file=sys.stderr)
           log = os.path.join(os.environ["RUNNER_TEMP"], "gradle.log")
           text = open(log, errors="ignore").read() if os.path.exists(log) else ""
           m = re.search(r"\* What went wrong:\n(.{0,900})", text, re.S)
           if m:
-              print("::error title=Gradle failure::" + m.group(1).replace("\n", " ")[:400])
+              print("::error title=Gradle failure::" + m.group(1).replace("\n", " ")[:400], file=sys.stderr)
               print("### Gradle said")
               print("```")
               print(m.group(1))
