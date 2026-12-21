@@ -91,6 +91,66 @@ class PluginRuntime @Inject constructor() {
         ))
         .build()
 
+    @Volatile
+    private var libraryAppInstalled = false
+
+    private val insecureHttpClient: OkHttpClient by lazy {
+        val trustAll = object : javax.net.ssl.X509TrustManager {
+            override fun checkClientTrusted(
+                chain: Array<out java.security.cert.X509Certificate>?,
+                authType: String?
+            ) {
+            }
+
+            override fun checkServerTrusted(
+                chain: Array<out java.security.cert.X509Certificate>?,
+                authType: String?
+            ) {
+            }
+
+            override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> =
+                emptyArray()
+        }
+        val sslContext = javax.net.ssl.SSLContext.getInstance("TLS").apply {
+            init(null, arrayOf(trustAll), java.security.SecureRandom())
+        }
+        httpClient.newBuilder()
+            .sslSocketFactory(sslContext.socketFactory, trustAll)
+            .hostnameVerifier { _, _ -> true }
+            .build()
+    }
+
+    /**
+     * Point the CloudStream library's global networking helpers (`app` and
+     * `insecureApp`, which every extension uses for search/load/loadLinks HTTP)
+     * at this runtime's DoH client. The library defaults resolve via system
+     * DNS, which misresolves some provider domains on affected ISPs
+     * (e.g. hdmovie2a.app -> 49.44.79.236 connect timeouts). Only baseClient
+     * is swapped; each Requests instance keeps its responseParser and
+     * defaultHeaders. Idempotent.
+     */
+    fun installLibraryAppClient() {
+        if (libraryAppInstalled) return
+        try {
+            val libraryApp = com.lagradost.cloudstream3.app
+            if (libraryApp.baseClient !== httpClient) {
+                libraryApp.baseClient = httpClient
+            }
+            val libraryInsecureApp = com.lagradost.cloudstream3.insecureApp
+            if (libraryInsecureApp.baseClient !== insecureHttpClient) {
+                libraryInsecureApp.baseClient = insecureHttpClient
+            }
+            libraryAppInstalled = true
+            Log.i(TAG, "CloudStream library app client now uses DoH plugin client")
+        } catch (t: Throwable) {
+            Log.w(TAG, "installLibraryAppClient failed: ${t.message}")
+        }
+    }
+
+    init {
+        installLibraryAppClient()
+    }
+
     // Pre-compiled regex for :contains() selector conversion
     private val containsRegex = Regex(""":contains\(["']([^"']+)["']\)""")
 

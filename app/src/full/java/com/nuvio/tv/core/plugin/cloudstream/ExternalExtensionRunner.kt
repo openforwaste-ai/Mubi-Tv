@@ -892,6 +892,7 @@ class ExternalExtensionRunner @Inject constructor(
     }
 
     private fun findEpisode(episodes: List<Episode>, season: Int?, episode: Int?): Episode? {
+        if (season == null && episode == null) return episodes.firstOrNull()
         val index = matchPluginEpisodeIndex(
             entries = episodes.map { it.season to it.episode },
             season = season,
