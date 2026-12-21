@@ -1032,11 +1032,11 @@ class PluginManager @Inject constructor(
                                         csResolved
                                     } else {
                                         val (resolvedUrl, resolvedHeaders, resolvedType) = runtime.resolveStreamUrl(resultUrl, result.headers ?: emptyMap())
-                                        result.copy(url = resolvedUrl, headers = resolvedHeaders.takeIf { it.isNotEmpty() }, type = result.type?.takeIf { it.isNotBlank() } ?: resolvedType)
+                                        if (resolvedUrl.isBlank()) null else result.copy(url = resolvedUrl, headers = resolvedHeaders.takeIf { it.isNotEmpty() }, type = result.type?.takeIf { it.isNotBlank() } ?: resolvedType)
                                     }
                                 }
                             }
-                        }.awaitAll()
+                        }.awaitAll().filterNotNull()
                     }
                 }
             } catch (e: CancellationException) {
@@ -1126,11 +1126,11 @@ class PluginManager @Inject constructor(
                                         csResolved
                                     } else {
                                         val (resolvedUrl, resolvedHeaders, resolvedType) = runtime.resolveStreamUrl(resultUrl, result.headers ?: emptyMap())
-                                        result.copy(url = resolvedUrl, headers = resolvedHeaders.takeIf { it.isNotEmpty() }, type = result.type?.takeIf { it.isNotBlank() } ?: resolvedType)
+                                        if (resolvedUrl.isBlank()) null else result.copy(url = resolvedUrl, headers = resolvedHeaders.takeIf { it.isNotEmpty() }, type = result.type?.takeIf { it.isNotBlank() } ?: resolvedType)
                                     }
                                 }
                             }
-                        }.awaitAll()
+                        }.awaitAll().filterNotNull()
                     }
                 }
             } catch (e: CancellationException) {

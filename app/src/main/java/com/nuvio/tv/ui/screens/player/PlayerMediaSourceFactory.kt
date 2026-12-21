@@ -987,6 +987,11 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             }
         }
 
+        private val DIRECT_FILE_EXTENSIONS = setOf(
+            "ts", "mts", "m2ts", "mp4", "m4v", "mkv", "webm", "avi", "mov", "mpg", "mpeg",
+            "wmv", "flv", "3gp", "vob", "asf", "rmvb", "mp3", "m4a", "aac", "ogg", "opus", "flac", "wav"
+        )
+
         internal fun mimeTypeFromDeclaredType(type: String?): String? =
             when (type?.trim()?.lowercase(Locale.US)) {
                 "hls", "m3u8" -> MimeTypes.APPLICATION_M3U8
@@ -1004,6 +1009,18 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                 ?: inferAdaptiveMimeTypeFromPath(url)
             if (adaptiveMime != null) {
                 return adaptiveMime
+            }
+
+            // Direct-file URLs (e.g. a .ts segment or .mp4 file produced by an
+            // extractor) must never be forced into an adaptive HLS/DASH source
+            // just because the provider declared "hls"/"dash" for the page that
+            // produced it. Return null so Media3 sniffs the real container.
+            val urlExtension = url.substringBefore('?').substringBefore('#')
+                .substringAfterLast('/', "")
+                .substringAfterLast('.', "")
+                .lowercase(Locale.US)
+            if (urlExtension.isNotEmpty() && urlExtension in DIRECT_FILE_EXTENSIONS) {
+                return null
             }
 
             return mimeTypeFromDeclaredType(declaredType)

@@ -767,14 +767,14 @@ class PluginRuntime @Inject constructor() {
                         ""
                     }
                     val nxt = extractNextUrl(pageText, finalUrl)
-                    if (nxt == null) return Triple(rawUrl, headersForReturn, null)
+                    if (nxt == null) return Triple("", headersForReturn, null)
                     nextHop = nxt
                     referer = finalUrl
                     current = nxt
                 }
                 if (nextHop == null) break
             }
-            Triple(rawUrl, headersForReturn, null)
+            Triple("", headersForReturn, null)
         } catch (t: Throwable) {
             Triple(rawUrl, existingHeaders, null)
         }
