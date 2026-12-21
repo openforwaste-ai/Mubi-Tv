@@ -1,0 +1,191 @@
+package com.nuvio.tv.ui.mobile
+
+import android.content.res.Configuration
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.res.painterResource
+import androidx.tv.material3.Icon
+import androidx.compose.ui.unit.Dp
+import com.nuvio.tv.ui.navigation.Screen
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Text
+import com.nuvio.tv.DrawerItem
+
+@Composable
+fun isTouchDevice(): Boolean {
+    val c = LocalContext.current
+    val uiMode = androidx.compose.ui.platform.LocalConfiguration.current.uiMode
+    return !c.packageManager.hasSystemFeature("android.software.leanback") &&
+        uiMode and Configuration.UI_MODE_TYPE_MASK != Configuration.UI_MODE_TYPE_TELEVISION
+}
+
+@Composable
+private fun Pill(label: String, on: Boolean, onClick: () -> Unit) {
+    Text(
+        label, color = if (on) Color.Black else Color.White, fontSize = 14.sp,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Color.White else Color.Transparent)
+            .clickable(onClick = onClick).padding(horizontal = 13.dp, vertical = 10.dp)
+    )
+}
+
+@Composable
+fun PillNav(
+    items: List<DrawerItem>, selected: String?, expanded: Boolean, showToggle: Boolean = true,
+    onToggle: () -> Unit, onClick: (String) -> Unit, modifier: Modifier = Modifier
+) {
+    if (!expanded) return
+    Row(
+        modifier.padding(12.dp).clip(RoundedCornerShape(50)).background(Color(0xF02A2A2C))
+            .horizontalScroll(rememberScrollState()).padding(5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEach { item -> Pill(item.label, item.route == selected) { onClick(item.route) } }
+        if (showToggle) Pill("Sidebar", false, onToggle)
+    }
+}
+
+@Composable
+fun TapToType(onClick: () -> Unit) = Pill("Tap to type", true, onClick)
+
+object TouchUiBridge {
+    /** Called early so the shared state is created outside any composition. */
+    fun init() {}
+    /** Bumped when the sidebar's "bottom bar" item is tapped. */
+    val switchRequest = mutableIntStateOf(0)
+    /** True while the bottom bar replaces the sidebar on a phone or tablet. */
+    val pillActive = mutableStateOf(false)
+    /** True on Home and title pages, where the picture draws behind the status bar. */
+    val fullBleedTop = mutableStateOf(false)
+    fun edge(default: Dp): Dp = if (pillActive.value) 16.dp else default
+}
+
+/** Same style as the other sidebar icons: a rounded outline with a short bar near the bottom. */
+val BottomBarGlyph: ImageVector by lazy {
+    ImageVector.Builder("BottomBar", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f) {
+            moveTo(7f, 3.5f); lineTo(17f, 3.5f)
+            curveTo(19.2f, 3.5f, 20.5f, 4.8f, 20.5f, 7f); lineTo(20.5f, 17f)
+            curveTo(20.5f, 19.2f, 19.2f, 20.5f, 17f, 20.5f); lineTo(7f, 20.5f)
+            curveTo(4.8f, 20.5f, 3.5f, 19.2f, 3.5f, 17f); lineTo(3.5f, 7f)
+            curveTo(3.5f, 4.8f, 4.8f, 3.5f, 7f, 3.5f); close()
+        }
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(8f, 14.5f); lineTo(16f, 14.5f); lineTo(16f, 16.5f); lineTo(8f, 16.5f); close()
+        }
+    }.build()
+}
+
+/** Adds the "bottom bar" switch as the last sidebar item, matching the bottom bar order. */
+fun withBottomBarToggle(items: List<DrawerItem>): List<DrawerItem> {
+    val toggle = DrawerItem(route = "action:bottom_bar", label = "Bottom bar", icon = BottomBarGlyph)
+    return items + toggle
+}
+
+val SidebarGlyph: ImageVector by lazy {
+    ImageVector.Builder("Sidebar", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f) {
+            moveTo(7f, 3.5f); lineTo(17f, 3.5f)
+            curveTo(19.2f, 3.5f, 20.5f, 4.8f, 20.5f, 7f); lineTo(20.5f, 17f)
+            curveTo(20.5f, 19.2f, 19.2f, 20.5f, 17f, 20.5f); lineTo(7f, 20.5f)
+            curveTo(4.8f, 20.5f, 3.5f, 19.2f, 3.5f, 17f); lineTo(3.5f, 7f)
+            curveTo(3.5f, 4.8f, 4.8f, 3.5f, 7f, 3.5f); close()
+        }
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(7.5f, 7f); lineTo(9.3f, 7f); lineTo(9.3f, 17f); lineTo(7.5f, 17f); close()
+        }
+    }.build()
+}
+
+@Composable
+private fun PillIcon(item: DrawerItem, tint: Color) {
+    val size = Modifier.size(22.dp)
+    if (item.icon != null) Icon(item.icon, null, size, tint)
+    else if (item.iconRes != null) Icon(com.nuvio.tv.ui.util.rememberRawSvgPainter(item.iconRes), null, size, tint)
+}
+
+/** Icons only; the selected tab also shows its name, like Kairo / Anilife. */
+@Composable
+fun IconPillNav(
+    items: List<DrawerItem>, selected: String?, expanded: Boolean, showToggle: Boolean = true,
+    onToggle: () -> Unit, onClick: (String) -> Unit, modifier: Modifier = Modifier
+) {
+    if (!expanded) return
+    Row(
+        modifier.padding(12.dp).clip(RoundedCornerShape(50)).background(Color(0xF01E1E20))
+            .horizontalScroll(rememberScrollState()).padding(6.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEach { item ->
+            val on = item.route == selected
+            val tint = if (on) Color.Black else Color.White
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(if (on) Color.White else Color.Transparent)
+                    .clickable { onClick(item.route) }.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PillIcon(item, tint)
+                if (on) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(item.label, color = tint, fontSize = 14.sp)
+                }
+            }
+        }
+        if (showToggle) {
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onToggle).padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) { Icon(SidebarGlyph, null, Modifier.size(22.dp), Color.White) }
+        }
+    }
+}
+
+object CrashReporter {
+    /** Saves a crash to a private file; on the next launch shows it and waits for the user. Returns true if it showed one. */
+    fun showLastCrash(activity: android.app.Activity): Boolean {
+        val file = java.io.File(activity.filesDir, "last_crash.txt")
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching { file.writeText(android.util.Log.getStackTraceString(error)) }
+            previous?.uncaughtException(thread, error)
+        }
+        if (!file.exists()) return false
+        val text = runCatching { file.readText() }.getOrDefault("").take(4000)
+        file.delete()
+        android.app.AlertDialog.Builder(activity)
+            .setTitle("The app crashed last time")
+            .setMessage(text)
+            .setCancelable(false)
+            .setPositiveButton("Continue") { _, _ -> activity.recreate() }
+            .setNegativeButton("Close") { _, _ -> activity.finish() }
+            .show()
+        return true
+    }
+}

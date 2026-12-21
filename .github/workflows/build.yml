@@ -2,7 +2,6 @@ name: Nuvio CI
 on:
   workflow_dispatch:
   push:
-    paths: [project.zip, .github/workflows/build.yml]
 jobs:
   run:
     name: ${{ matrix.title }}
@@ -15,33 +14,30 @@ jobs:
         include:
           - { title: Build APK, task: ':app:assembleFullRelease' }
           - { title: Unit tests, task: ':app:testFullDebugUnitTest' }
-          - { title: Unit tests (original source), task: ':app:testFullDebugUnitTest', patch: 'no' }
           - { title: Lint, task: ':app:lintFullDebug' }
     steps:
       - uses: actions/checkout@v4
-      - name: Get source and apply changes
-        run: |
-          unzip -o project.zip -d "$RUNNER_TEMP/p"
-          git clone --depth 1 -b v1.2.0-beta.8 https://github.com/gadgetcue/NuvioTV-Cinema.git src
-      - name: Apply changes
-        if: matrix.patch != 'no'
-        working-directory: src
-        run: python3 "$RUNNER_TEMP/p/patch.py"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - name: Run Gradle
-        working-directory: src
         env:
           LOCAL_PROPERTIES: ${{ secrets.LOCAL_PROPERTIES }}
         run: |
           printf '%s\n' "$LOCAL_PROPERTIES" > local.properties
           grep -q '^NUVIO_SUPABASE_URL=' local.properties || echo 'NUVIO_SUPABASE_URL=https://localhost.invalid' >> local.properties
           grep -q '^NUVIO_SUPABASE_ANON_KEY=' local.properties || echo 'NUVIO_SUPABASE_ANON_KEY=none' >> local.properties
-          PASS=$(cat "$RUNNER_TEMP/p/signing.pass")
-          export NUVIO_RELEASE_STORE_FILE="$RUNNER_TEMP/p/signing.jks" NUVIO_RELEASE_KEY_ALIAS=nuvio
+          # JS scrapers and TMDB lookups need a usable v3 key; a blank/placeholder
+          # secret value would silently break plugins. Trim quotes/whitespace so a
+          # valid quoted key is KEPT (normalised), and only fall back when the
+          # value is missing or not a 32-hex v3 key.
+          TMDB_RAW=$(grep -E '^TMDB_API_KEY=' local.properties | head -n1 | cut -d= -f2- | tr -d '" \t\r' || true)
+          sed -i -E '/^[[:space:]]*TMDB_API_KEY[[:space:]]*=/d' local.properties
+          if [[ "$TMDB_RAW" =~ ^[0-9A-Fa-f]{32}$ ]]; then echo "TMDB_API_KEY=$TMDB_RAW" >> local.properties; else echo 'TMDB_API_KEY=c1694f27616e8412a9f325b25329421f' >> local.properties; fi
+          PASS=$(cat signing.pass)
+          export NUVIO_RELEASE_STORE_FILE="$GITHUB_WORKSPACE/signing.jks" NUVIO_RELEASE_KEY_ALIAS=nuvio
           export NUVIO_RELEASE_STORE_PASSWORD="$PASS" NUVIO_RELEASE_KEY_PASSWORD="$PASS"
           if [[ "${{ matrix.title }}" == Unit* ]]; then
             for k in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID; do grep -q "^$k=" local.properties || echo "$k=test" >> local.properties; done
@@ -56,11 +52,10 @@ jobs:
           chmod +x gradlew
           ./gradlew ${{ matrix.task }} --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"; exit ${PIPESTATUS[0]}
       - name: List the problems found
-        if: always() && matrix.title != 'Build APK'
-        working-directory: src
+        if: always()
         run: |
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import glob, os, re, xml.etree.ElementTree as ET
+          import glob, os, re, sys, xml.etree.ElementTree as ET
           print("## ${{ matrix.title }}: problems found")
           bad = []
           for f in glob.glob("app/build/test-results/**/*.xml", recursive=True):
@@ -72,36 +67,47 @@ jobs:
           if bad:
               print("### Failing tests")
               print("\n".join(bad))
+              for line in bad[:50]:
+                  print("::error title=Failing unit test::" + line[2:].replace("\n", " ")[:400], file=sys.stderr)
           lint = []
+          all_lint = []
           for f in glob.glob("app/build/**/lint-results*.txt", recursive=True):
               for line in open(f, errors="ignore"):
-                  if re.search(r": (Error|Fatal):", line) and ("/ui/mobile/" in line or "TouchPlayerControls" in line):
-                      lint.append("- " + line.strip()[:300])
+                  if re.search(r": (Error|Fatal):", line):
+                      all_lint.append(line.strip())
+                      if "/ui/mobile/" in line or "TouchPlayerControls" in line:
+                          lint.append("- " + line.strip()[:300])
           if lint:
               print("### Lint errors")
               print("\n".join(sorted(set(lint))[:60]))
+          for line in sorted(set(all_lint))[:50]:
+              print("::error title=Lint error::" + line[:400], file=sys.stderr)
           log = os.path.join(os.environ["RUNNER_TEMP"], "gradle.log")
           text = open(log, errors="ignore").read() if os.path.exists(log) else ""
           m = re.search(r"\* What went wrong:\n(.{0,900})", text, re.S)
           if m:
+              print("::error title=Gradle failure::" + m.group(1).replace("\n", " ")[:400], file=sys.stderr)
               print("### Gradle said")
               print("```")
               print(m.group(1))
               print("```")
-          if not (bad or lint or m):
+          cerr = [l.strip() for l in text.splitlines() if l.startswith("e: ")][:30]
+          for line in cerr:
+              print("::error title=Kotlin compile error::" + line[:400], file=sys.stderr)
+          if not (bad or lint or m or cerr):
               print("No problems found.")
           PY
       - uses: actions/upload-artifact@v4
         if: matrix.title == 'Build APK'
         with:
           name: nuvio-universal-apk
-          path: src/app/build/outputs/apk/full/release/*universal*.apk
+          path: app/build/outputs/apk/full/release/*universal*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always() && matrix.title != 'Build APK'
         with:
           name: ${{ matrix.title }} report
           path: |
-            src/app/build/reports/tests/
-            src/app/build/reports/lint-results-fullDebug.html
+            app/build/reports/tests/
+            app/build/reports/lint-results-fullDebug.html
           if-no-files-found: ignore
