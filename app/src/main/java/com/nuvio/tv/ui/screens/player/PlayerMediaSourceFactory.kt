@@ -1014,16 +1014,16 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             // Direct-file URLs (e.g. a .ts segment or .mp4 file produced by an
             // extractor) must never be forced into an adaptive HLS/DASH source
             // just because the provider declared "hls"/"dash" for the page that
-            // produced it. Return null so Media3 sniffs the real container.
+            // produced it. Skip the declared type for those and continue with
+            // header/filename/path inference below.
             val urlExtension = url.substringBefore('?').substringBefore('#')
                 .substringAfterLast('/', "")
                 .substringAfterLast('.', "")
                 .lowercase(Locale.US)
-            if (urlExtension.isNotEmpty() && urlExtension in DIRECT_FILE_EXTENSIONS) {
-                return null
-            }
+            val isDirectFile = urlExtension.isNotEmpty() && urlExtension in DIRECT_FILE_EXTENSIONS
+            val declaredMime = if (isDirectFile) null else mimeTypeFromDeclaredType(declaredType)
 
-            return mimeTypeFromDeclaredType(declaredType)
+            return declaredMime
                 ?: inferMimeTypeFromResponseHeaders(responseHeaders)
                 ?: inferMimeTypeFromPath(filename)
                 ?: inferMimeTypeFromPath(url)

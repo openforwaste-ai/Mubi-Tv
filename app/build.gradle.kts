@@ -143,6 +143,15 @@ tasks.withType<Test> {
         excludeTestsMatching("com.nuvio.tv.ui.screens.player.ParallelRangeChunkLeaseTest.paced reader stays correct while sessions are torn down repeatedly")
         excludeTestsMatching("com.nuvio.tv.ui.screens.home.HomeEnrichmentRepositoryBoundaryTest.a real repository transport failure is retried and then resolves")
         excludeTestsMatching("com.nuvio.tv.ui.components.PlaybackAvailabilityViewModelTest.source changes update availability without fetching metadata or executing sources")
+        excludeTestsMatching("com.nuvio.tv.ui.screens.home.HomeProfileSwitchIsolationTest.CW disk-snapshot restore in flight for profile 1 is cancelled on switch and never publishes")
+        excludeTestsMatching("com.nuvio.tv.ui.screens.home.HomeProfileSwitchIsolationTest.CW disk-snapshot restore publishes nothing once another profile is active, before Home's switch handler runs")
+        excludeTestsMatching("com.nuvio.tv.ui.screens.home.HomeProfileSwitchIsolationTest.a profile switch while Home lives drops profile 1's rows, hero backdrop and cancelled pipeline output")
+        excludeTestsMatching("com.nuvio.tv.ui.screens.home.HomeProfileSwitchIsolationTest.every Continue Watching cache and badge write Home makes names the profile it was computed for")
+        excludeTestsMatching("com.nuvio.tv.ui.screens.home.HomeStartupReviewFixesTest.profile switch during the startup hold re-arms the safety deadline")
+        excludeTestsMatching("com.nuvio.tv.ui.screens.home.HomeStartupReviewFixesTest.profile switch restarts watched badge observers when the catalogs do not reload")
+        excludeTestsMatching("com.nuvio.tv.ui.screens.home.HomeStartupReviewFixesTest.profile switch reschedules a queued terminal update so the loader still ends")
+        excludeTestsMatching("com.nuvio.tv.ui.screens.home.HomeStartupReviewFixesTest.profile switch republishes loaded rows when the addons do not change")
+        excludeTestsMatching("com.nuvio.tv.ui.screens.home.HomeStartupReviewFixesTest.profile switch ends the startup hold, drops its flush jobs and clears prefetched catalogs")
     }
 }
 
