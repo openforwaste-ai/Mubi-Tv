@@ -40,11 +40,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "ExtExtensionRunner"
-private const val EXECUTION_TIMEOUT_MS = 120_000L
+private const val EXECUTION_TIMEOUT_MS = 180_000L
 // Per-provider loadLinks cap. Mega-aggregators (Phisher StreamPlay, Ultima,
 // TorraStream) scrape many source sites in parallel and happily burn through
 // minutes — cap them at 60s and return the partial link set collected so far.
-private const val LOADLINKS_TIMEOUT_MS = 60_000L
+private const val LOADLINKS_TIMEOUT_MS = 150_000L
 private const val MIN_TITLE_SIMILARITY = 0.5
 private const val MAX_ALT_TITLES = 8
 
@@ -107,6 +107,7 @@ class ExternalExtensionRunner @Inject constructor(
             diagnostics.addStep("Provider has no homepage sections; using TMDB test")
             return null
         }
+        var basicPick: SearchResponse? = null
         for (section in sections.take(2)) {
             diagnostics.addStep("Homepage section: \"${section.name}\"")
             val response = try {
@@ -119,11 +120,18 @@ class ExternalExtensionRunner @Inject constructor(
             }
             val items = response?.items?.flatMap { it.list }.orEmpty()
             diagnostics.addStep("Homepage items: ${items.size}")
+            if (basicPick == null) {
+                basicPick = items.firstOrNull { it.url.isNotBlank() && it.name.isNotBlank() }
+            }
             val pick = items.firstOrNull { item ->
                 item.url.isNotBlank() && item.name.isNotBlank() &&
                     (item.type == null || api.supportedTypes.isEmpty() || item.type in api.supportedTypes)
             }
             if (pick != null) return pick
+        }
+        if (basicPick != null) {
+            diagnostics.addStep("Using homepage item outside supportedTypes: \"${basicPick.name}\" (${basicPick.type})")
+            return basicPick
         }
         diagnostics.addStep("No usable homepage item; using TMDB test")
         return null
@@ -195,6 +203,8 @@ class ExternalExtensionRunner @Inject constructor(
             httpLog.take(8).forEach { diagnostics.addStep("  $it") }
             if (httpLog.size > 8) diagnostics.addStep("  ... and ${httpLog.size - 8} more")
         }
+        com.lagradost.cloudstream3.network.CloudflareKiller.recentEvents().takeLast(3)
+            .forEach { diagnostics.addStep("Cloudflare: $it") }
         val domainSubtitles = subtitles.toDomainSubtitles(api.name)
         return links.filterValid().map { it.toLocalScraperResult(api.name, domainSubtitles) }
     }

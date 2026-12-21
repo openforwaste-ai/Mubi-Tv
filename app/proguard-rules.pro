@@ -99,7 +99,7 @@
 # Ktor ships its own consumer rules. Preserve engine providers discovered through
 # ServiceLoader and names of used APIs, but discard unused clients and utilities.
 -keep class * implements io.ktor.client.HttpClientEngineContainer { *; }
--keep,allowshrinking,allowoptimization class io.ktor.** { *; }
+-keep class io.ktor.** { *; }
 -dontwarn io.ktor.**
 -keep class com.nuvio.tv.data.remote.supabase.** { *; }
 # Keep @Serializable classes and their generated serializers

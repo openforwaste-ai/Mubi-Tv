@@ -26,6 +26,9 @@ open class AcraApplication {
                 if (value != null) {
                     setContext(WeakReference(value))
                 }
+                if (value is android.app.Application) {
+                    appContextRef = WeakReference(value)
+                }
             }
 
         /**
@@ -35,15 +38,24 @@ open class AcraApplication {
          */
         private var activityRef: WeakReference<Activity>? = null
 
+        private var appContextRef: WeakReference<android.app.Application>? = null
+
         @JvmStatic
         fun getActivity(): Activity? = activityRef?.get()
 
         @JvmStatic
         fun setActivity(activity: Activity?) {
             activityRef = if (activity != null) WeakReference(activity) else null
-            // Update the library's context to the Activity (preferred for WebView)
             if (activity != null) {
-                setContext(WeakReference(activity))
+                // Point the extension-visible context at the Activity (matches the
+                // real CloudStream app). Extensions cast AcraApplication.context /
+                // CloudStreamApp.context to Activity to present WebView challenge
+                // dialogs; with an Application context those flows fail silently
+                // (e.g. Moviesmod's CfWebViewDialog polls forever).
+                context = activity
+            } else {
+                // Activity gone: fall back to the Application context.
+                appContextRef?.get()?.let { context = it }
             }
         }
 

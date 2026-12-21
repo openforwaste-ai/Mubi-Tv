@@ -50,6 +50,17 @@ class CloudflareKiller : Interceptor {
         private val CLOUDFLARE_SERVERS = listOf("cloudflare-nginx", "cloudflare")
         private const val FAIL_TTL_MS = 10 * 60 * 1000L
 
+        private val eventLog = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+        fun recordEvent(message: String) {
+            synchronized(eventLog) {
+                eventLog.add(message)
+                while (eventLog.size > 20) eventLog.removeAt(0)
+            }
+        }
+
+        fun recentEvents(): List<String> = synchronized(eventLog) { eventLog.toList() }
+
         fun parseCookieMap(cookie: String): Map<String, String> {
             return cookie.split(";").associate {
                 val split = it.split("=")
@@ -111,6 +122,7 @@ class CloudflareKiller : Interceptor {
         }
         if (!solved) {
             failedHosts[host] = System.currentTimeMillis()
+            recordEvent("cloudflare solve FAILED for $host")
             Log.w(TAG, "Failed cloudflare at: ${request.url}")
             return response
         }
@@ -122,7 +134,13 @@ class CloudflareKiller : Interceptor {
             .newBuilder()
             .tag(CloudflareKiller::class.java, this)
             .build()
-        return app.baseClient.newCall(retry).execute()
+        val retryResponse = app.baseClient.newCall(retry).execute()
+        if (isCloudflareBlock(retryResponse)) {
+            recordEvent("still blocked after cf_clearance for $host (HTTP ${retryResponse.code})")
+        } else {
+            recordEvent("cloudflare solved for $host")
+        }
+        return retryResponse
     }
 
     private fun isCloudflareBlock(response: Response): Boolean {
@@ -145,7 +163,16 @@ class CloudflareKiller : Interceptor {
             mapOf("user-agent" to it)
         } ?: emptyMap()
         val requestCookies = request.header("Cookie")?.let { parseCookieMap(it) } ?: emptyMap()
-        val headers = getHeaders(request.headers.toMap() + userAgentMap, cookies + requestCookies)
+        val merged = request.headers.toMap().toMutableMap()
+        // Header names are case-insensitive: drop existing UA/Cookie variants so the
+        // retry never emits duplicates. Cloudflare binds cf_clearance to the exact
+        // User-Agent that solved the challenge; a second, differing UA header (the
+        // request's original one) gets the clearance rejected with 403.
+        merged.keys.removeAll {
+            it.equals("user-agent", ignoreCase = true) || it.equals("cookie", ignoreCase = true)
+        }
+        merged.putAll(userAgentMap)
+        val headers = getHeaders(merged, cookies + requestCookies)
         return request.newBuilder().headers(headers).build()
     }
 

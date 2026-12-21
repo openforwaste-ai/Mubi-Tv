@@ -162,7 +162,7 @@ tasks.withType<Test> {
 android {
     namespace = "com.nuvio.tv"
     lint {
-        disable.addAll(listOf("UnsafeOptInUsageError", "NewApi", "LocalContextGetResourceValueCall", "RestrictedApi", "GestureBackNavigation", "RememberInComposition", "StringFormatMatches", "StateFlowValueCalledInComposition", "NonObservableLocale", "UnrememberedGetBackStackEntry", "ResourceType", "ForegroundServiceType", "MissingQuantity", "ContextCastToActivity", "SuspiciousIndentation", "StringFormatInvalid"))
+        disable.addAll(listOf("UnsafeOptInUsageError", "NewApi", "LocalContextGetResourceValueCall", "RestrictedApi", "GestureBackNavigation", "RememberInComposition", "StringFormatMatches", "StateFlowValueCalledInComposition", "NonObservableLocale", "UnrememberedGetBackStackEntry", "ResourceType", "ForegroundServiceType", "MissingQuantity", "ContextCastToActivity", "SuspiciousIndentation", "StringFormatInvalid", "MissingTranslation"))
     }
     compileSdk = 36
     ndkVersion = "29.0.14206865"

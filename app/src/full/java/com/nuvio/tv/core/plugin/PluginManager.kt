@@ -60,13 +60,20 @@ private const val MAX_CONCURRENT_SCRAPERS = 10
 private const val DEFAULT_EXTERNAL_REPO_URL =
     "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json"
 
+/**
+ * Extensions confirmed dead on device tests (provider domain NXDOMAIN with no
+ * working replacement). Skipped at download time only; already-downloaded
+ * copies are untouched and remain user-removable.
+ */
+private val DEAD_EXTENSION_NAMES = setOf("desicinemas")
+
 private const val MAX_RESULT_ITEMS = 150
 private const val MAX_RESPONSE_SIZE = 5 * 1024 * 1024L
 // Outer safety-net timeout for scrapers. The runner now internally caps loadLinks
 // at 60s and returns partial links. This outer cap only fires if the runner hangs
 // outside of loadLinks (e.g. slow TMDB enrichment, slow search). Generous to avoid
 // cancelling the runner's coroutine before it can return accumulated links.
-private const val SCRAPER_TIMEOUT_MS = 120_000L
+private const val SCRAPER_TIMEOUT_MS = 180_000L
 private const val MANIFEST_SUFFIX = "/manifest.json"
 private val pluginUserAgent = "Nuvio/${BuildConfig.VERSION_NAME.ifBlank { "dev" }} NuvioTV/1.0"
 
@@ -499,7 +506,7 @@ class PluginManager @Inject constructor(
             description = parseResult.description,
             enabled = true,
             lastUpdated = System.currentTimeMillis(),
-            scraperCount = parseResult.plugins.size,
+            scraperCount = parseResult.plugins.count { it.name.trim().lowercase() !in DEAD_EXTENSION_NAMES },
             type = RepositoryType.EXTERNAL_DEX
         )
 
@@ -724,7 +731,7 @@ class PluginManager @Inject constructor(
         val updatedRepo = repo.copy(
             name = parseResult.name,
             lastUpdated = System.currentTimeMillis(),
-            scraperCount = parseResult.plugins.size
+            scraperCount = parseResult.plugins.count { it.name.trim().lowercase() !in DEAD_EXTENSION_NAMES }
         )
         dataStore.updateRepository(updatedRepo)
 
@@ -1388,7 +1395,18 @@ class PluginManager @Inject constructor(
         val newScrapers = java.util.Collections.synchronizedList(mutableListOf<ScraperInfo>())
 
         // Download all extensions in parallel with limited concurrency
-        val jobs = plugins.map { plugin ->
+        val activePlugins = plugins.filter { plugin ->
+            val dead = plugin.name.trim().lowercase() in DEAD_EXTENSION_NAMES ||
+                plugin.internalName.trim().lowercase() in DEAD_EXTENSION_NAMES
+            if (dead) {
+                Log.d(TAG, "Skipping dead extension (site unreachable): ${plugin.name}")
+            }
+            !dead
+        }
+        if (activePlugins.size != plugins.size) {
+            Log.d(TAG, "Skipped ${plugins.size - activePlugins.size} dead extension(s) during download")
+        }
+        val jobs = activePlugins.map { plugin ->
             async {
                 downloadSemaphore.withPermit {
                     try {
