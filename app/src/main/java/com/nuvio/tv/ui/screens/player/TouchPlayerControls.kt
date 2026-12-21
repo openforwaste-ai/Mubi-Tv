@@ -94,8 +94,8 @@ private fun wallClockEndsIn(remainingMs: Long, speed: Float): String {
 @Composable
 private fun SeekPill(
     label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
     Box(
         modifier
