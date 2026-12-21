@@ -75,18 +75,26 @@ jobs:
           if bad:
               print("### Failing tests")
               print("\n".join(bad))
+              for line in bad[:50]:
+                  print("::error title=Failing unit test::" + line[2:].replace("\n", " ")[:400])
           lint = []
+          all_lint = []
           for f in glob.glob("app/build/**/lint-results*.txt", recursive=True):
               for line in open(f, errors="ignore"):
-                  if re.search(r": (Error|Fatal):", line) and ("/ui/mobile/" in line or "TouchPlayerControls" in line):
-                      lint.append("- " + line.strip()[:300])
+                  if re.search(r": (Error|Fatal):", line):
+                      all_lint.append(line.strip())
+                      if "/ui/mobile/" in line or "TouchPlayerControls" in line:
+                          lint.append("- " + line.strip()[:300])
           if lint:
               print("### Lint errors")
               print("\n".join(sorted(set(lint))[:60]))
+          for line in sorted(set(all_lint))[:50]:
+              print("::error title=Lint error::" + line[:400])
           log = os.path.join(os.environ["RUNNER_TEMP"], "gradle.log")
           text = open(log, errors="ignore").read() if os.path.exists(log) else ""
           m = re.search(r"\* What went wrong:\n(.{0,900})", text, re.S)
           if m:
+              print("::error title=Gradle failure::" + m.group(1).replace("\n", " ")[:400])
               print("### Gradle said")
               print("```")
               print(m.group(1))
