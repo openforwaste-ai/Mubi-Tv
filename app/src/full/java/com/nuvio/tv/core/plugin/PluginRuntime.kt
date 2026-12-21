@@ -52,33 +52,29 @@ class PluginRuntime @Inject constructor() {
     private val gson: Gson = GsonBuilder().create()
 
     private val httpClient = OkHttpClient.Builder()
+        // Outermost guard (mirrors CloudStream's RequestsHelper): an extension
+        // interceptor throwing a non-IO error must not crash this thread.
+        .addInterceptor { chain ->
+            try {
+                chain.proceed(chain.request())
+            } catch (e: java.io.IOException) {
+                throw e
+            } catch (t: Throwable) {
+                throw java.io.IOException(t)
+            }
+        }
+        // Solve Cloudflare challenges (403/503) via WebView so provider page
+        // fetches get real content instead of empty challenge HTML.
+        .addInterceptor(com.lagradost.cloudstream3.network.CloudflareKiller())
         .dns(pluginDns())
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
-        .cookieJar(object : okhttp3.CookieJar {
-            private val store = java.util.concurrent.ConcurrentHashMap<String, MutableList<okhttp3.Cookie>>()
-            override fun saveFromResponse(url: okhttp3.HttpUrl, cookies: List<okhttp3.Cookie>) {
-                val host = url.host
-                val existing = store[host]
-                if (existing == null) {
-                    store[host] = cookies.toMutableList()
-                } else {
-                    synchronized(existing) {
-                        existing.removeAll { old -> cookies.any { it.name == old.name } }
-                        existing.addAll(cookies)
-                    }
-                }
-            }
-            override fun loadForRequest(url: okhttp3.HttpUrl): MutableList<okhttp3.Cookie> {
-                val existing = store[url.host] ?: return mutableListOf()
-                return synchronized(existing) {
-                    existing.filter { it.matches(url) }
-                }.toMutableList()
-            }
-        })
+        // Shared with the player client and stream resolver so session cookies
+        // (and cf_clearance from WebView solves) obtained while scraping carry over.
+        .cookieJar(com.nuvio.tv.NuvioApplication.extensionCookieJar)
         .dispatcher(okhttp3.Dispatcher(
             java.util.concurrent.Executors.newCachedThreadPool { runnable ->
                 Thread({

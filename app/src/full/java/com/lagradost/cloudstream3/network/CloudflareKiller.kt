@@ -30,7 +30,17 @@ fun getHeaders(
 
 /**
  * CloudflareKiller bypasses Cloudflare challenges using WebView.
- * Matches CloudStream's real implementation from RequestsHelper.kt + CloudflareKiller.kt.
+ * Based on CloudStream's implementation, hardened for use as a
+ * client-wide interceptor on the shared extension HTTP client:
+ *
+ * - Retries with solved cookies are tagged, so a retry re-entering this
+ *   interceptor passes straight through instead of looping forever
+ *   (upstream's proceed-via-newCall recursed when installed client-wide).
+ * - The original blocked response is returned untouched when solving
+ *   fails (an OkHttp interceptor may only call proceed once, and the
+ *   upstream fall-through re-proceeded and threw).
+ * - Hosts whose solve recently failed are negatively cached briefly so
+ *   dead/geo-blocked sites don't trigger a WebView solve per request.
  */
 @AnyThread
 class CloudflareKiller : Interceptor {
@@ -38,6 +48,7 @@ class CloudflareKiller : Interceptor {
         const val TAG = "CloudflareKiller"
         private val ERROR_CODES = listOf(403, 503)
         private val CLOUDFLARE_SERVERS = listOf("cloudflare-nginx", "cloudflare")
+        private const val FAIL_TTL_MS = 10 * 60 * 1000L
 
         fun parseCookieMap(cookie: String): Map<String, String> {
             return cookie.split(";").associate {
@@ -55,6 +66,11 @@ class CloudflareKiller : Interceptor {
 
     val savedCookies: MutableMap<String, Map<String, String>> = mutableMapOf()
 
+    private val failedHosts = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * Gets the headers with cookies, webview user agent included!
+     * */
     fun getCookieHeaders(url: String): Headers {
         val userAgentHeaders = WebViewResolver.webViewUserAgent?.let {
             mapOf("user-agent" to it)
@@ -63,91 +79,109 @@ class CloudflareKiller : Interceptor {
         return getHeaders(userAgentHeaders, savedCookies[URI(url).host] ?: emptyMap())
     }
 
-    override fun intercept(chain: Interceptor.Chain): Response = runBlocking {
+    override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
 
-        when (val cookies = savedCookies[request.url.host]) {
-            null -> {
-                val response = chain.proceed(request)
-                if (!(response.header("Server") in CLOUDFLARE_SERVERS && response.code in ERROR_CODES)) {
-                    return@runBlocking response
-                } else {
-                    response.close()
-                    bypassCloudflare(request)?.let {
-                        Log.d(TAG, "Succeeded bypassing cloudflare: ${request.url}")
-                        return@runBlocking it
-                    }
-                }
-            }
-            else -> {
-                return@runBlocking proceed(request, cookies)
-            }
+        // Retry that already carries solved cookies: pass through.
+        if (request.tag(CloudflareKiller::class.java) != null) {
+            return chain.proceed(request)
         }
 
-        Log.w(TAG, "Failed cloudflare at: ${request.url}")
-        return@runBlocking chain.proceed(request)
+        val host = request.url.host
+        val knownCookies = savedCookies[host]
+        val firstRequest = if (knownCookies != null) {
+            withCookies(request, knownCookies)
+        } else {
+            request
+        }
+        val response = chain.proceed(firstRequest)
+        if (!isCloudflareBlock(response)) return response
+
+        val lastFail = failedHosts[host]
+        if (lastFail != null && System.currentTimeMillis() - lastFail < FAIL_TTL_MS) {
+            Log.d(TAG, "Skipping cloudflare solve for $host (recently failed)")
+            return response
+        }
+
+        val solved = try {
+            runBlocking { solveCookies(request) }
+        } catch (e: Exception) {
+            Log.e(TAG, "Cloudflare solve failed for ${request.url}: ${e.message}")
+            false
+        }
+        if (!solved) {
+            failedHosts[host] = System.currentTimeMillis()
+            Log.w(TAG, "Failed cloudflare at: ${request.url}")
+            return response
+        }
+
+        Log.d(TAG, "Succeeded bypassing cloudflare: ${request.url}")
+        failedHosts.remove(host)
+        response.close()
+        val retry = withCookies(request, savedCookies[host].orEmpty())
+            .newBuilder()
+            .tag(CloudflareKiller::class.java, true)
+            .build()
+        return app.baseClient.newCall(retry).execute()
     }
 
-    private fun getWebViewCookie(url: String): String? {
+    private fun isCloudflareBlock(response: Response): Boolean {
+        if (response.code !in ERROR_CODES) return false
+        if (response.header("Server") in CLOUDFLARE_SERVERS) return true
+        // Some Cloudflare challenges arrive without the Server header; sniff the body.
         return try {
-            CookieManager.getInstance()?.getCookie(url)
-        } catch (_: Exception) { null }
+            val body = response.peekBody(8192).string()
+            body.contains("challenge-platform") ||
+                body.contains("cf_chl") ||
+                body.contains("Just a moment") ||
+                body.contains("challenges.cloudflare.com")
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun withCookies(request: Request, cookies: Map<String, String>): Request {
+        val userAgentMap = WebViewResolver.webViewUserAgent?.let {
+            mapOf("user-agent" to it)
+        } ?: emptyMap()
+        val requestCookies = request.header("Cookie")?.let { parseCookieMap(it) } ?: emptyMap()
+        val headers = getHeaders(request.headers.toMap() + userAgentMap, cookies + requestCookies)
+        return request.newBuilder().headers(headers).build()
     }
 
     private fun trySolveWithSavedCookies(request: Request): Boolean {
-        return getWebViewCookie(request.url.toString())?.let { cookie ->
-            cookie.contains("cf_clearance").also { solved ->
+        val cookie = try {
+            CookieManager.getInstance()?.getCookie(request.url.toString())
+        } catch (_: Exception) {
+            null
+        }
+        return cookie?.let { c ->
+            c.contains("cf_clearance").also { solved ->
                 if (solved) {
                     Log.d(TAG, "Found cf_clearance cookie for ${request.url.host}")
-                    savedCookies[request.url.host] = parseCookieMap(cookie)
+                    savedCookies[request.url.host] = parseCookieMap(c)
                 }
             }
         } ?: false
     }
 
-    private suspend fun proceed(request: Request, cookies: Map<String, String>): Response {
-        val userAgentMap = WebViewResolver.getWebViewUserAgent()?.let {
-            mapOf("user-agent" to it)
-        } ?: emptyMap()
-
-        val requestCookies = request.header("Cookie")?.let { parseCookieMap(it) } ?: emptyMap()
-        val headers = getHeaders(
-            request.headers.toMap() + userAgentMap,
-            cookies + requestCookies
-        )
-        return app.baseClient.newCall(
-            request.newBuilder()
-                .headers(headers)
-                .build()
-        ).execute()
-    }
-
-    private suspend fun bypassCloudflare(request: Request): Response? {
-        val url = request.url.toString()
-
-        if (!trySolveWithSavedCookies(request)) {
-            Log.d(TAG, "Loading webview to solve cloudflare for ${request.url}")
-            try {
-                WebViewResolver(
-                    interceptUrl = Regex(".^"),
-                    userAgent = null,
-                    useOkhttp = false,
-                    additionalUrls = listOf(Regex("."))
-                ).resolveUsingWebView(url) {
-                    trySolveWithSavedCookies(request)
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "WebView bypass failed: ${e.message}")
-                return null
+    private suspend fun solveCookies(request: Request): Boolean {
+        if (trySolveWithSavedCookies(request)) return true
+        Log.d(TAG, "Loading webview to solve cloudflare for ${request.url}")
+        try {
+            WebViewResolver(
+                interceptUrl = Regex(".^"),
+                userAgent = null,
+                useOkhttp = false,
+                additionalUrls = listOf(Regex("."))
+            ).resolveUsingWebView(request.url.toString()) {
+                trySolveWithSavedCookies(request)
             }
+        } catch (e: Exception) {
+            Log.e(TAG, "WebView bypass failed: ${e.message}")
+            return false
         }
-
-        val cookies = savedCookies[request.url.host]
-        if (cookies == null) {
-            Log.w(TAG, "No cf_clearance obtained for ${request.url.host}")
-            return null
-        }
-        return proceed(request, cookies)
+        return trySolveWithSavedCookies(request)
     }
 
     private fun Headers.toMap(): Map<String, String> {

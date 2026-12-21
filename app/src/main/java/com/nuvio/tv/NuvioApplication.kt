@@ -67,6 +67,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var plexArtworkSigner: Lazy<PlexArtworkSigner>
     @Inject lateinit var siloArtworkRefresher: Lazy<SiloArtworkRefresher>
     @Inject lateinit var homeCatalogPrefetcher: Lazy<HomeCatalogPrefetcher>
+    @Inject lateinit var pluginManager: com.nuvio.tv.core.plugin.PluginManager
 
     private val appStartupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val deferredServicesStarted = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -130,6 +131,12 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         })
         SentryInitializer.start(this, sentrySettingsDataStore)
         PluginRuntimeHooks.onApplicationCreate(this)
+        // One-time install of the bundled default extension repository
+        // (user-removable from the Plugins screen; never re-added after removal).
+        appStartupScope.launch {
+            runCatching { pluginManager.seedDefaultRepositoryIfNeeded() }
+                .onFailure { android.util.Log.w("NuvioApplication", "Default repo seed failed: ${it.message}") }
+        }
         // Load locale synchronously so it's available before Activity.attachBaseContext.
         // SharedPreferences reads are fast (cached in memory after first access).
         val tag = getSharedPreferences("app_locale", Context.MODE_PRIVATE)

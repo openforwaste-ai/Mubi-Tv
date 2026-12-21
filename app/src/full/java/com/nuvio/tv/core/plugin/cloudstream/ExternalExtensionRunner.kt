@@ -152,8 +152,26 @@ class ExternalExtensionRunner @Inject constructor(
             diagnostics.addStep("No playable data (episode) for sample")
             return emptyList()
         }
-        val links = mutableListOf<ExtractorLink>()
-        val subtitles = mutableListOf<SubtitleFile>()
+        val links = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
+        val subtitles = java.util.Collections.synchronizedList(mutableListOf<SubtitleFile>())
+        // Trace HTTP made by loadLinks (page fetches + extractor calls) so a
+        // provider returning success=true with 0 links can be diagnosed.
+        val httpLog = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val originalClient = app.baseClient
+        app.baseClient = originalClient.newBuilder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                httpLog.add("→ ${req.method} ${req.url}")
+                try {
+                    val resp = chain.proceed(req)
+                    httpLog.add("← ${resp.code} (${resp.body?.contentLength() ?: "?"} bytes)")
+                    resp
+                } catch (e: Exception) {
+                    httpLog.add("← FAILED: ${e.javaClass.simpleName}: ${e.message?.take(80)}")
+                    throw e
+                }
+            }
+            .build()
         val ok = try {
             withTimeoutOrNull(LOADLINKS_TIMEOUT_MS) {
                 api.loadLinks(
@@ -166,8 +184,17 @@ class ExternalExtensionRunner @Inject constructor(
         } catch (e: Throwable) {
             diagnostics.addStep("loadLinks threw: ${e.javaClass.simpleName}: ${e.message?.take(120)}")
             false
+        } finally {
+            app.baseClient = originalClient
         }
         diagnostics.addStep("loadLinks: success=$ok, ${links.size} links, ${subtitles.size} subs")
+        if (httpLog.isEmpty()) {
+            diagnostics.addStep("loadLinks HTTP: no requests")
+        } else {
+            diagnostics.addStep("loadLinks HTTP: ${httpLog.size / 2} request(s)")
+            httpLog.take(8).forEach { diagnostics.addStep("  $it") }
+            if (httpLog.size > 8) diagnostics.addStep("  ... and ${httpLog.size - 8} more")
+        }
         val domainSubtitles = subtitles.toDomainSubtitles(api.name)
         return links.filterValid().map { it.toLocalScraperResult(api.name, domainSubtitles) }
     }
@@ -259,8 +286,8 @@ class ExternalExtensionRunner @Inject constructor(
         diagnostics.addStep("TmdbLink JSON: ${data.take(120)}")
 
         diagnostics.addStep("Calling loadLinks()...")
-        val links = mutableListOf<ExtractorLink>()
-        val subtitles = mutableListOf<SubtitleFile>()
+        val links = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
+        val subtitles = java.util.Collections.synchronizedList(mutableListOf<SubtitleFile>())
 
         // Instrument loadExtractor to log each call's result
         data class ExtractorCall(val url: String, var matched: Boolean = false, var linkCount: Int = 0, var error: String? = null)
@@ -453,8 +480,8 @@ class ExternalExtensionRunner @Inject constructor(
         }
 
         diagnostics.addStep("Calling loadLinks()...")
-        val links = mutableListOf<ExtractorLink>()
-        val subtitles = mutableListOf<SubtitleFile>()
+        val links = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
+        val subtitles = java.util.Collections.synchronizedList(mutableListOf<SubtitleFile>())
 
         val success = api.loadLinks(
             data = data,

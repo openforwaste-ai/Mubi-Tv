@@ -57,6 +57,9 @@ private const val TAG = "PluginManager"
 // providers overlap with fast ones instead of batching in groups of 5. OkHttp's
 // dispatcher + the providers' own internal parallelism stay the real bottleneck.
 private const val MAX_CONCURRENT_SCRAPERS = 10
+private const val DEFAULT_EXTERNAL_REPO_URL =
+    "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json"
+
 private const val MAX_RESULT_ITEMS = 150
 private const val MAX_RESPONSE_SIZE = 5 * 1024 * 1024L
 // Outer safety-net timeout for scrapers. The runner now internally caps loadLinks
@@ -312,6 +315,36 @@ class PluginManager @Inject constructor(
     }
     
     /**
+     * One-time seeding of the bundled default CloudStream extension repository.
+     * Runs once per install (success is remembered device-wide). If the user
+     * removes the repository it is never re-added — removable by design.
+     * Retries on later launches only when the seed attempt itself failed
+     * (e.g. offline on first launch).
+     */
+    suspend fun seedDefaultRepositoryIfNeeded() {
+        if (dataStore.defaultRepoSeeded) return
+        try {
+            val alreadyPresent = dataStore.repositories.first()
+                .any { normalizeUrl(it.url) == normalizeUrl(DEFAULT_EXTERNAL_REPO_URL) }
+            if (alreadyPresent) {
+                dataStore.defaultRepoSeeded = true
+                return
+            }
+            val result = addRepository(DEFAULT_EXTERNAL_REPO_URL)
+            val seeded = result.isSuccess && dataStore.repositories.first()
+                .any { normalizeUrl(it.url) == normalizeUrl(DEFAULT_EXTERNAL_REPO_URL) }
+            if (seeded) {
+                dataStore.defaultRepoSeeded = true
+                Log.d(TAG, "Default extension repository seeded: $DEFAULT_EXTERNAL_REPO_URL")
+            } else {
+                Log.w(TAG, "Default extension repository seed did not stick; will retry next launch")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Default extension repository seed failed: ${e.message}")
+        }
+    }
+
+    /**
      * Add a new repository from manifest URL.
      * Auto-detects format: tries NuvioTV manifest first, then external repo format.
      */
@@ -542,9 +575,10 @@ class PluginManager @Inject constructor(
             removeMissingLocal
         }
 
+        val seedNormalizedUrl = normalizeUrl(DEFAULT_EXTERNAL_REPO_URL)
         if (shouldRemoveMissingLocal) {
             initialLocalRepos
-                .filter { normalizeUrl(it.url) !in remoteUrlSet }
+                .filter { normalizeUrl(it.url) !in remoteUrlSet && normalizeUrl(it.url) != seedNormalizedUrl }
                 .forEach { repo ->
                     Log.d(TAG, "reconcile: removing local repo not in remote: ${repo.name} (${repo.url})")
                     removeRepositoryLocked(repo.id)
@@ -570,7 +604,19 @@ class PluginManager @Inject constructor(
         val extras = currentRepos
             .filter { normalizeUrl(it.url) !in remoteUrlSet }
 
-        val reordered = if (shouldRemoveMissingLocal) remoteOrderedRepos else remoteOrderedRepos + extras
+        val seedRepo = currentByNormalizedUrl[seedNormalizedUrl]
+        val reordered = if (shouldRemoveMissingLocal) {
+            // The bundled default repo is exempt from remote pruning: sync must
+            // never silently delete it (the user can still remove it manually,
+            // in which case it is simply absent here and stays gone).
+            if (seedRepo != null && remoteOrderedRepos.none { it.id == seedRepo.id }) {
+                remoteOrderedRepos + seedRepo
+            } else {
+                remoteOrderedRepos
+            }
+        } else {
+            remoteOrderedRepos + extras
+        }
         if (reordered.map { it.id } != currentRepos.map { it.id }) {
             dataStore.saveRepositories(reordered)
         }

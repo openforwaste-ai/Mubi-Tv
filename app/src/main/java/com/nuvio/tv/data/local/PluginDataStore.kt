@@ -81,6 +81,17 @@ class PluginDataStore @Inject constructor(
     private val groupStreamsByRepositoryKey = booleanPreferencesKey(GROUP_STREAMS_BY_REPOSITORY)
     private val pluginProviderPlaysKey = stringPreferencesKey("plugin_provider_plays")
     private val scraperSettingsKey = stringPreferencesKey("scraper_settings")
+
+    private val seedPrefs: android.content.SharedPreferences by lazy {
+        context.getSharedPreferences("plugin_seed_flags", Context.MODE_PRIVATE)
+    }
+
+    /** One-time default-repository seeding flag (device-global, not per-profile). */
+    var defaultRepoSeeded: Boolean
+        get() = seedPrefs.getBoolean("phisher_default_repo_seeded", false)
+        set(value) {
+            seedPrefs.edit().putBoolean("phisher_default_repo_seeded", value).apply()
+        }
     private val pluginProviderPlaysAdapter = moshi.adapter<List<String>>(
         Types.newParameterizedType(List::class.java, String::class.java)
     )
