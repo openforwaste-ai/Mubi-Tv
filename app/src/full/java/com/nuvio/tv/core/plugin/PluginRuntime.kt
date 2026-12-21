@@ -129,6 +129,10 @@ class PluginRuntime @Inject constructor() {
      * is swapped; each Requests instance keeps its responseParser and
      * defaultHeaders. Idempotent.
      */
+    @OptIn(
+        com.lagradost.cloudstream3.Prerelease::class,
+        com.lagradost.cloudstream3.UnsafeSSL::class
+    )
     fun installLibraryAppClient() {
         if (libraryAppInstalled) return
         try {
