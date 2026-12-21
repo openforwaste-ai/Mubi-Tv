@@ -2,7 +2,6 @@ name: Nuvio CI
 on:
   workflow_dispatch:
   push:
-    paths: [project.zip, .github/workflows/build.yml]
 jobs:
   run:
     name: ${{ matrix.title }}
@@ -18,21 +17,12 @@ jobs:
           - { title: Lint, task: ':app:lintFullDebug' }
     steps:
       - uses: actions/checkout@v4
-      - name: Get source and apply changes
-        run: |
-          unzip -o project.zip -d "$RUNNER_TEMP/p"
-          git clone --depth 1 -b v1.2.0-beta.8 https://github.com/gadgetcue/NuvioTV-Cinema.git src
-      - name: Apply changes
-        if: matrix.patch != 'no'
-        working-directory: src
-        run: python3 "$RUNNER_TEMP/p/patch.py"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - name: Run Gradle
-        working-directory: src
         env:
           LOCAL_PROPERTIES: ${{ secrets.LOCAL_PROPERTIES }}
         run: |
@@ -46,8 +36,8 @@ jobs:
           TMDB_RAW=$(grep -E '^TMDB_API_KEY=' local.properties | head -n1 | cut -d= -f2- | tr -d '" \t\r' || true)
           sed -i -E '/^[[:space:]]*TMDB_API_KEY[[:space:]]*=/d' local.properties
           if [[ "$TMDB_RAW" =~ ^[0-9A-Fa-f]{32}$ ]]; then echo "TMDB_API_KEY=$TMDB_RAW" >> local.properties; else echo 'TMDB_API_KEY=c1694f27616e8412a9f325b25329421f' >> local.properties; fi
-          PASS=$(cat "$RUNNER_TEMP/p/signing.pass")
-          export NUVIO_RELEASE_STORE_FILE="$RUNNER_TEMP/p/signing.jks" NUVIO_RELEASE_KEY_ALIAS=nuvio
+          PASS=$(cat signing.pass)
+          export NUVIO_RELEASE_STORE_FILE="$GITHUB_WORKSPACE/signing.jks" NUVIO_RELEASE_KEY_ALIAS=nuvio
           export NUVIO_RELEASE_STORE_PASSWORD="$PASS" NUVIO_RELEASE_KEY_PASSWORD="$PASS"
           if [[ "${{ matrix.title }}" == Unit* ]]; then
             for k in TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID; do grep -q "^$k=" local.properties || echo "$k=test" >> local.properties; done
@@ -63,7 +53,6 @@ jobs:
           ./gradlew ${{ matrix.task }} --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"; exit ${PIPESTATUS[0]}
       - name: List the problems found
         if: always()
-        working-directory: src
         run: |
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import glob, os, re, sys, xml.etree.ElementTree as ET
@@ -112,13 +101,13 @@ jobs:
         if: matrix.title == 'Build APK'
         with:
           name: nuvio-universal-apk
-          path: src/app/build/outputs/apk/full/release/*universal*.apk
+          path: app/build/outputs/apk/full/release/*universal*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always() && matrix.title != 'Build APK'
         with:
           name: ${{ matrix.title }} report
           path: |
-            src/app/build/reports/tests/
-            src/app/build/reports/lint-results-fullDebug.html
+            app/build/reports/tests/
+            app/build/reports/lint-results-fullDebug.html
           if-no-files-found: ignore
