@@ -109,6 +109,60 @@ async function mintJwt() {
   }
 }
 
+async function searchPageWithToken(token, keyword, page) {
+  if (!token) return null;
+  const r = await fetchJson(`${API}/wefeed-h5api-bff/subject/search`, {
+    method: "POST",
+    headers: commonHeaders(SITE + "/", {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      "X-Request-Lang": "en",
+    }),
+    body: { keyword, page, perPage: 0, subjectType: 0 },
+    timeoutMs: 12000,
+  });
+  if (r.status === 401 || r.status === 403) return "UNAUTHORIZED";
+  if (!r.ok || !r.data) return null;
+  const items = r.data?.data?.items;
+  return Array.isArray(items) ? items : null;
+}
+
+/**
+ * Mint a fresh identity that lands in the MAJORITY rank bucket: mint up to
+ * 3 candidate tokens, fetch one search page with each, keep the candidate
+ * whose result order matches at least one other (majority vote). Falls
+ * back to the first successfully minted token.
+ */
+async function calibrateMajorityJwt() {
+  const candidates = [];
+  for (let i = 0; i < 3; i++) {
+    const tok = await mintJwt();
+    if (tok) candidates.push(tok);
+  }
+  if (!candidates.length) return null;
+  if (candidates.length === 1) return candidates[0];
+  const orders = [];
+  for (const tok of candidates) {
+    const items = await searchPageWithToken(tok, "odyssey", 1);
+    orders.push(Array.isArray(items) ? items.map((i) => String(i?.subjectId || "")).join(",") : null);
+  }
+  const counts = new Map();
+  for (const sig of orders) if (sig) counts.set(sig, (counts.get(sig) || 0) + 1);
+  let bestSig = null;
+  let bestN = 0;
+  for (const [sig, n] of counts) {
+    if (n > bestN) {
+      bestN = n;
+      bestSig = sig;
+    }
+  }
+  if (bestSig && bestN >= 2) {
+    const idx = orders.indexOf(bestSig);
+    if (idx >= 0) return candidates[idx];
+  }
+  return candidates[0];
+}
+
 async function ensureJwt(force = false) {
   const weekMs = 7 * 24 * 3600 * 1000;
   if (
@@ -118,7 +172,7 @@ async function ensureJwt(force = false) {
   ) {
     return jwtCache.token;
   }
-  const token = await mintJwt();
+  const token = await calibrateMajorityJwt();
   if (token) {
     jwtCache = { token, expiresAt: jwtExpiry(token) };
     return token;
@@ -133,24 +187,13 @@ async function ensureJwt(force = false) {
 async function searchSubjects(keyword, page = 1) {
   let token = await ensureJwt();
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (!token) break;
-    const r = await fetchJson(`${API}/wefeed-h5api-bff/subject/search`, {
-      method: "POST",
-      headers: commonHeaders(SITE + "/", {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        "X-Request-Lang": "en",
-      }),
-      body: { keyword, page, perPage: 0, subjectType: 0 },
-      timeoutMs: 12000,
-    });
-    if (r.status === 401 || r.status === 403) {
+    if (!token) return [];
+    const res = await searchPageWithToken(token, keyword, page);
+    if (res === "UNAUTHORIZED") {
       token = await ensureJwt(true);
       continue;
     }
-    if (!r.ok || !r.data) return [];
-    const items = r.data?.data?.items;
-    return Array.isArray(items) ? items : [];
+    return Array.isArray(res) ? res : [];
   }
   return [];
 }
@@ -297,7 +340,7 @@ function yearOk(year, sy) {
 async function rankCandidates(title, year, wantTv) {
   const seen = new Set();
   const ranked = [];
-  for (let page = 1; page <= 3; page++) {
+  for (let page = 1; page <= 10; page++) {
     const results = await searchSubjects(title, page);
     if (!results.length) break;
     for (const s of results) {
@@ -574,10 +617,10 @@ async function handle(req, res) {
       const year = parseInt(q.get("year") || "2018", 10) || null;
       const wantTv = q.get("type") === "series";
       const pages = [];
-      for (let pg = 1; pg <= 3; pg++) {
+      for (let pg = 1; pg <= 10; pg++) {
         const items = await searchSubjects(title, pg).catch(() => []);
         pages.push(
-          (items || []).slice(0, 15).map((s) => ({
+          (items || []).slice(0, 10).map((s) => ({
             title: s.title,
             year: subjectYear(s),
             subjectType: s.subjectType,
