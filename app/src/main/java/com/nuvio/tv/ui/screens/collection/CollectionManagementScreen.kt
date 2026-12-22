@@ -284,6 +284,12 @@ fun CollectionManagementScreen(
                 ) {
                     Text(stringResource(R.string.collections_import))
                 }
+                NuvioButton(
+                    onClick = { viewModel.addTmdbDiscoverPack() },
+                    enabled = headerActionsEnabled
+                ) {
+                    Text(stringResource(R.string.collections_add_tmdb_pack))
+                }
                 val firstCollectionEditRequester = uiState.collections.firstOrNull()?.id?.let { firstId ->
                     itemFocusRequesters.getOrPut(firstId) { FocusRequester() }
                 }

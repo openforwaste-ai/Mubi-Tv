@@ -1208,7 +1208,9 @@ class CollectionEditorViewModel @Inject constructor(
         TmdbPresetSource("Prime Video", TmdbCollectionSource(TmdbCollectionSourceType.NETWORK, "Prime Video", 1024, TmdbCollectionMediaType.TV)),
         TmdbPresetSource("Hulu", TmdbCollectionSource(TmdbCollectionSourceType.NETWORK, "Hulu", 453, TmdbCollectionMediaType.TV)),
         TmdbPresetSource("Apple TV+", TmdbCollectionSource(TmdbCollectionSourceType.NETWORK, "Apple TV+", 2552, TmdbCollectionMediaType.TV))
-    )
+    ) + com.nuvio.tv.domain.model.tmdbDiscoverPresetSources
+        .filter { it.second.sourceType == TmdbCollectionSourceType.DISCOVER }
+        .map { TmdbPresetSource(it.first, it.second) }
 
     fun showGenrePicker(index: Int) {
         _uiState.update { state ->

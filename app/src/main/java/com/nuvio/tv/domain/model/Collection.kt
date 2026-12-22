@@ -116,6 +116,131 @@ data class TmdbCollectionFilters(
     val withoutWatchProviders: String? = null
 )
 
+/**
+ * One-tap TMDB preset rows (title to source), all filtered through TMDB
+ * Discover/company/network endpoints: popular & top-rated rails, movie
+ * genre rails, anime, studios and networks. Used for the "Discover" pack
+ * collection and as extra presets in the collection editor.
+ */
+val tmdbDiscoverPresetSources: List<Pair<String, TmdbCollectionSource>> = listOf(
+    "Popular Movies" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Popular Movies",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        sortBy = TmdbCollectionSort.POPULAR_DESC.value
+    ),
+    "Top Rated Movies" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Top Rated Movies",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        sortBy = TmdbCollectionSort.VOTE_AVERAGE_DESC.value,
+        filters = TmdbCollectionFilters(voteCountGte = 1000)
+    ),
+    "Popular TV Shows" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Popular TV Shows",
+        mediaType = TmdbCollectionMediaType.TV,
+        sortBy = TmdbCollectionSort.POPULAR_DESC.value
+    ),
+    "Top Rated TV Shows" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Top Rated TV Shows",
+        mediaType = TmdbCollectionMediaType.TV,
+        sortBy = TmdbCollectionSort.VOTE_AVERAGE_DESC.value,
+        filters = TmdbCollectionFilters(voteCountGte = 300)
+    ),
+    "Action" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Action",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "28")
+    ),
+    "Adventure" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Adventure",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "12")
+    ),
+    "Animation" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Animation",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "16")
+    ),
+    "Anime" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Anime",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "16", withOriginalLanguage = "ja")
+    ),
+    "Comedy" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Comedy",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "35")
+    ),
+    "Crime" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Crime",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "80")
+    ),
+    "Drama" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Drama",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "18")
+    ),
+    "Horror" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Horror",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "27")
+    ),
+    "Romance" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Romance",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "10749")
+    ),
+    "Sci-Fi" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Sci-Fi",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "878")
+    ),
+    "Thriller" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Thriller",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "53")
+    ),
+    "Marvel Studios" to TmdbCollectionSource(
+        TmdbCollectionSourceType.COMPANY, "Marvel Studios", 420, TmdbCollectionMediaType.MOVIE
+    ),
+    "Walt Disney Pictures" to TmdbCollectionSource(
+        TmdbCollectionSourceType.COMPANY, "Walt Disney Pictures", 2, TmdbCollectionMediaType.MOVIE
+    ),
+    "Pixar" to TmdbCollectionSource(
+        TmdbCollectionSourceType.COMPANY, "Pixar", 3, TmdbCollectionMediaType.MOVIE
+    ),
+    "Lucasfilm" to TmdbCollectionSource(
+        TmdbCollectionSourceType.COMPANY, "Lucasfilm", 1, TmdbCollectionMediaType.MOVIE
+    ),
+    "Warner Bros." to TmdbCollectionSource(
+        TmdbCollectionSourceType.COMPANY, "Warner Bros.", 174, TmdbCollectionMediaType.MOVIE
+    ),
+    "Paramount Pictures" to TmdbCollectionSource(
+        TmdbCollectionSourceType.COMPANY, "Paramount Pictures", 4, TmdbCollectionMediaType.MOVIE
+    ),
+    "Universal Pictures" to TmdbCollectionSource(
+        TmdbCollectionSourceType.COMPANY, "Universal Pictures", 33, TmdbCollectionMediaType.MOVIE
+    ),
+    "Netflix" to TmdbCollectionSource(
+        TmdbCollectionSourceType.NETWORK, "Netflix", 213, TmdbCollectionMediaType.TV
+    ),
+    "HBO" to TmdbCollectionSource(
+        TmdbCollectionSourceType.NETWORK, "HBO", 49, TmdbCollectionMediaType.TV
+    ),
+    "Disney+" to TmdbCollectionSource(
+        TmdbCollectionSourceType.NETWORK, "Disney+", 2739, TmdbCollectionMediaType.TV
+    ),
+    "Prime Video" to TmdbCollectionSource(
+        TmdbCollectionSourceType.NETWORK, "Prime Video", 1024, TmdbCollectionMediaType.TV
+    ),
+    "Hulu" to TmdbCollectionSource(
+        TmdbCollectionSourceType.NETWORK, "Hulu", 453, TmdbCollectionMediaType.TV
+    ),
+    "Apple TV+" to TmdbCollectionSource(
+        TmdbCollectionSourceType.NETWORK, "Apple TV+", 2552, TmdbCollectionMediaType.TV
+    )
+)
+
 @Immutable
 data class CollectionFolder(
     val id: String,

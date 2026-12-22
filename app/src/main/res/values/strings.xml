@@ -2828,6 +2828,8 @@
     <string name="collections_empty">No collections yet. Create one to organize your catalogs.</string>
     <string name="collections_new">New Collection</string>
     <string name="collections_import">Import</string>
+    <string name="collections_add_tmdb_pack">Add TMDB rows</string>
+    <string name="collections_tmdb_pack_title">Discover</string>
     <string name="collections_export_file">Export File</string>
     <string name="collections_saved_downloads">Saved to Downloads</string>
     <string name="collections_export_failed">Export failed</string>
