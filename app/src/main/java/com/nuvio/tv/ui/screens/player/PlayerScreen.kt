@@ -1500,8 +1500,11 @@ fun PlayerScreen(
             message = if (uiState.isEpisodeAutoPlaySearching) {
                 stringResource(R.string.stream_finding_source).takeIf { uiState.showPlayerLoadingStatus }
             } else {
-                uiState.loadingMessage.takeIf { uiState.showPlayerLoadingStatus || uiState.isTorrentStream }
+                // Windowed (half-screen) player: the "Preparing stream..."
+                // message and spinner live inside the video box, not below it.
+                uiState.loadingMessage.takeIf { touchWindowed || uiState.showPlayerLoadingStatus || uiState.isTorrentStream }
             },
+            spinner = touchWindowed,
             progress = uiState.loadingProgress.takeUnless { uiState.isEpisodeAutoPlaySearching },
             // While windowed the loading page stays inside the video box;
             // the panel below (incl. the Now playing row) remains visible.

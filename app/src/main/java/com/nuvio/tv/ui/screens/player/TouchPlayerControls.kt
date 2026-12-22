@@ -320,15 +320,34 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         val window = activity?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         val savedBrightness = window?.attributes?.screenBrightness
+        @Suppress("DEPRECATION")
+        val savedStatusBarColor = window?.statusBarColor
+        @Suppress("DEPRECATION")
+        val savedNavigationBarColor = window?.navigationBarColor
         if (window != null && Build.VERSION.SDK_INT >= 28) {
             val lp = window.attributes
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             window.attributes = lp
         }
+        // Edge-to-edge with transparent system bars while the player is open
+        // (fullscreen and windowed/half-screen alike): the video runs under
+        // the bars instead of below a black strip with clock and battery.
+        if (window != null) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        }
+        controller?.isAppearanceLightStatusBars = false
+        controller?.isAppearanceLightNavigationBars = false
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
             controller?.show(WindowInsetsCompat.Type.systemBars())
+            if (window != null) {
+                WindowCompat.setDecorFitsSystemWindows(window, true)
+                savedStatusBarColor?.let { window.statusBarColor = it }
+                savedNavigationBarColor?.let { window.navigationBarColor = it }
+            }
             if (window != null && savedBrightness != null) {
                 val lp = window.attributes
                 lp.screenBrightness = savedBrightness
@@ -712,9 +731,6 @@ private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Uni
                 Spacer(Modifier.width(4.dp))
                 Text("\u25BE", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
             }
-        }
-        state.loadingMessage?.takeIf { it.isNotBlank() }?.let { msg ->
-            Text(msg, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1)
         }
     }
 }
