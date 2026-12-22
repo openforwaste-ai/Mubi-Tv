@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.player
 import android.widget.Toast
 import androidx.annotation.StringRes
 import com.nuvio.tv.R
+import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.data.mediaserver.ServerPlaybackSession
 import com.nuvio.tv.data.mediaserver.ServerTrack
 import com.nuvio.tv.data.mediaserver.labelRes
@@ -84,7 +85,18 @@ internal suspend fun PlayerRuntimeController.streamAddonsFor(videoId: String): L
 /** [addons]' names in stream-source order, with built-in Usenet where the user placed it. */
 internal suspend fun PlayerRuntimeController.streamSourceOrder(addons: List<Addon>): List<String> {
     val above = withContext(Dispatchers.IO) { runCatching { usenetSourceSettings.read(profileId).addonsAbove }.getOrNull() }
-    return com.nuvio.tv.core.usenet.BuiltInUsenetOrder.sourceOrder(addons, above)
+    val baseOrder = com.nuvio.tv.core.usenet.BuiltInUsenetOrder.sourceOrder(addons, above)
+    val pluginNames = if (AppFeaturePolicy.pluginsEnabled) {
+        runCatching { pluginManager.scrapers.first().filter { it.enabled }.map { it.name } }.getOrDefault(emptyList())
+    } else {
+        emptyList()
+    }
+    val all = (baseOrder + pluginNames).distinct()
+    val priority = runCatching { playerSettingsDataStore.playerSettings.first().priorityStreamSources }
+        .getOrDefault(emptyList())
+    if (priority.isEmpty()) return all
+    val prioritySet = priority.toSet()
+    return priority.filter { it in all } + all.filterNot { it in prioritySet }
 }
 
 internal fun PlayerRuntimeController.serverSourceNames(type: String, videoId: String): List<String> =

@@ -36,6 +36,8 @@ internal fun PlaybackSettingsSections(
     onOpenDialog: (PlaybackDialog) -> Unit,
     onMemorySettingChanged: () -> Unit,
     onClearTorrentCache: () -> Unit,
+    installedAddonNames: List<String> = emptyList(),
+    enabledPluginNames: List<String> = emptyList(),
     initialFocusRequester: FocusRequester? = null
 ) {
     val sections = visiblePlaybackSections(playerSettings)
@@ -76,7 +78,9 @@ internal fun PlaybackSettingsSections(
                         onUpdate = onUpdate,
                         onOpenDialog = onOpenDialog,
                         onMemorySettingChanged = onMemorySettingChanged,
-                        onClearTorrentCache = onClearTorrentCache
+                        onClearTorrentCache = onClearTorrentCache,
+                        installedAddonNames = installedAddonNames,
+                        enabledPluginNames = enabledPluginNames
                     )
                 }
             }
@@ -96,14 +100,16 @@ private fun PlaybackSectionContent(
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit,
     onMemorySettingChanged: () -> Unit,
-    onClearTorrentCache: () -> Unit
+    onClearTorrentCache: () -> Unit,
+    installedAddonNames: List<String>,
+    enabledPluginNames: List<String>
 ) {
     when (section) {
         PlaybackSection.PLAYER -> PlaybackPlayerSection(playerSettings, releaseDecoderOnBackground, onUpdate, onOpenDialog)
-        PlaybackSection.STREAM_SELECTION -> PlaybackStreamSelectionSection(playerSettings, onUpdate, onOpenDialog)
+        PlaybackSection.STREAM_SELECTION -> PlaybackStreamSelectionSection(playerSettings, onUpdate, onOpenDialog, installedAddonNames, enabledPluginNames)
         PlaybackSection.UP_NEXT -> PlaybackUpNextSection(playerSettings, onUpdate, onOpenDialog)
         PlaybackSection.SKIP_SEGMENTS -> PlaybackSkipSegmentsSection(playerSettings, onUpdate)
-        PlaybackSection.PLAYER_INTERFACE -> PlaybackPlayerInterfaceSection(playerSettings, onUpdate)
+        PlaybackSection.PLAYER_INTERFACE -> PlaybackPlayerInterfaceSection(playerSettings, onUpdate, onOpenDialog)
         PlaybackSection.AUDIO -> PlaybackAudioSection(playerSettings, onUpdate, onOpenDialog)
         PlaybackSection.SUBTITLES -> PlaybackSubtitlesSection(playerSettings, onUpdate, onOpenDialog)
         PlaybackSection.VIDEO -> PlaybackVideoSection(playerSettings, transparentLetterbox, zeroDoviLevel5, onUpdate, onOpenDialog)
@@ -143,6 +149,14 @@ internal fun PlaybackSettingsDialogs(
         PlaybackDialog.P2P_CONSENT -> P2pConsentDialog(
             onEnableP2p = {
                 onUpdate { setP2pEnabled(true) }
+                onDismiss()
+            },
+            onDismiss = onDismiss
+        )
+        PlaybackDialog.SKIP_BUTTON_LENGTH -> SkipButtonLengthDialog(
+            currentSeconds = settings.skipButtonLengthSeconds,
+            onSecondsSelected = { seconds ->
+                onUpdate { setSkipButtonLengthSeconds(seconds) }
                 onDismiss()
             },
             onDismiss = onDismiss

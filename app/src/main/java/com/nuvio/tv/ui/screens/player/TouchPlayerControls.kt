@@ -92,26 +92,25 @@ private fun wallClockEndsIn(remainingMs: Long, speed: Float): String {
 }
 
 /**
- * Screenshot-1 transport pill: "Replay 10" / "Forward 10" (or "+30" for the 30s variant).
- * The label is centered inside each half circle — horizontal padding sizes the pill, so the
- * text stays optically centered instead of being off-center at the seam.
+ * Circular seek button flanking play/pause (AniLife placement): jumps by the
+ * configured skip length, label shows the current value (e.g. "-30s").
  */
 @Composable
-private fun SeekPill(
+private fun SeekCircleButton(
     label: String,
-    modifier: Modifier = Modifier,
+    compact: Boolean,
     onClick: () -> Unit
 ) {
     Box(
-        modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(50))
+        Modifier
+            .size(if (compact) 48.dp else 56.dp)
+            .clip(CircleShape)
             .background(Color(0xCC000000))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp),
+            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = Color.White, fontSize = if (compact) 11.sp else 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -314,9 +313,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         config.screenWidthDp > config.screenHeightDp
     // Portrait windowed player (video is a 16:9 box at the top): compact chrome.
     val compact = windowed || !isLandscape
-    // Landscape windowed box is wide (like the reference): keep the full
-    // transport row and +30s pill there; portrait box keeps play-only centre.
-    val wideCompact = windowed && isLandscape
 
     // Video only: hide the status and navigation bars while the player is open.
     DisposableEffect(activity) {
@@ -397,6 +393,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     }
 
     val locked = state.controlsLocked
+    val skipMs = state.skipButtonSeconds.coerceIn(5, 300) * 1000L
     val duration = timeline.duration
     val position = if (drag != null && duration > 0) {
         (drag!!.coerceIn(0f, 1f) * duration).toLong()
@@ -434,8 +431,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             // Like VLC: left third = back 10s, middle = play/pause, right third = forward 10s.
                             val third = size.width / 3f
                             when {
-                                it.x < third -> send(PlayerEvent.OnSeekBy(-10_000L))
-                                it.x > third * 2 -> send(PlayerEvent.OnSeekBy(10_000L))
+                                it.x < third -> send(PlayerEvent.OnSeekBy(-skipMs))
+                                it.x > third * 2 -> send(PlayerEvent.OnSeekBy(skipMs))
                                 else -> send(PlayerEvent.OnPlayPause)
                             }
                         }
@@ -508,13 +505,13 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 Icon(Icons.Filled.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(26.dp))
             }
             Column(Modifier.padding(top = 6.dp)) {
-                if (!compact && seriesTitle.isNotBlank()) {
+                if (!windowed && seriesTitle.isNotBlank()) {
                     Text(
                         seriesTitle, color = Color.White, fontSize = 20.sp,
                         fontWeight = FontWeight.Bold, maxLines = 1
                     )
                 }
-                if (!compact && episodeLabel.isNotBlank()) {
+                if (!windowed && episodeLabel.isNotBlank()) {
                     Text(
                         episodeLabel, color = Color.White.copy(alpha = 0.92f), fontSize = 14.sp,
                         maxLines = 1
@@ -554,34 +551,29 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             }
         }
 
-        // ---- Center transport row (compact portrait: play/pause only) ----
-        if (compact && !wideCompact) {
-            Box(Modifier.align(Alignment.Center)) {
-                BigPlayPause(state.isPlaying, buttonSize = 64.dp) { send(PlayerEvent.OnPlayPause) }
-            }
-        } else {
+        // ---- Center transport row (full row in every orientation: circular
+        // seek buttons flank the play button, AniLife-style) ----
         Row(
             Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 24.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             RoundIconButton(Icons.Filled.SkipPrevious, "Previous episode", enabled = hasPrevious) {
                 send(PlayerEvent.OnPreviousEpisode)
             }
-            SeekPill("-10s") { send(PlayerEvent.OnSeekBy(-10_000L)) }
-            BigPlayPause(state.isPlaying) { send(PlayerEvent.OnPlayPause) }
-            SeekPill("+10s") { send(PlayerEvent.OnSeekBy(10_000L)) }
+            if (state.skipButtonEnabled) {
+                SeekCircleButton("-${state.skipButtonSeconds}s", compact) {
+                    send(PlayerEvent.OnSeekBy(-skipMs))
+                }
+            }
+            BigPlayPause(state.isPlaying, buttonSize = if (compact) 64.dp else 84.dp) { send(PlayerEvent.OnPlayPause) }
+            if (state.skipButtonEnabled) {
+                SeekCircleButton("+${state.skipButtonSeconds}s", compact) {
+                    send(PlayerEvent.OnSeekBy(skipMs))
+                }
+            }
             RoundIconButton(Icons.Filled.SkipNext, "Next episode", enabled = hasNext) {
                 send(PlayerEvent.OnNextEpisode)
-            }
-        }
-        }
-        // ---- "+30S" floating pill (right of center row) — jumps 30s as in reference ----
-        if (!compact || wideCompact) {
-            Box(
-                Modifier.align(Alignment.CenterEnd).padding(end = 28.dp).offset(y = (-56).dp)
-            ) {
-                SeekPill("+30s") { send(PlayerEvent.OnSeekBy(30_000L)) }
             }
         }
 
@@ -673,7 +665,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
 // PlayerUiState (already populated by the metadata controller).
 // ---------------------------------------------------------------------------
 
-/** Source chip row: "↓ <provider> ▾" + "DUB" language chip + status text. */
+/** Source chip row: "↓ <provider> ▾" + status text. */
 @Composable
 private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Unit) {
     val name = state.currentStreamName?.takeIf { it.isNotBlank() }
@@ -694,14 +686,6 @@ private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Uni
                 Spacer(Modifier.width(4.dp))
                 Text("\u25BE", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
             }
-        }
-        // Language chip: dub/sub state inferred from subtitle presence.
-        val langLabel = if (state.subtitleTracks.isEmpty()) "DUB" else "SUB"
-        Box(
-            Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF2A2A2E))
-                .padding(horizontal = 14.dp, vertical = 9.dp)
-        ) {
-            Text(langLabel, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         state.loadingMessage?.takeIf { it.isNotBlank() }?.let { msg ->
             Text(msg, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1)

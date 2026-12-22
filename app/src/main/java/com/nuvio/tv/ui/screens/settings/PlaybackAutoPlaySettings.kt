@@ -78,7 +78,9 @@ import java.util.Locale
 internal fun PlaybackStreamSelectionSection(
     settings: PlayerSettings,
     onUpdate: PlaybackSettingsUpdate,
-    onOpenDialog: (PlaybackDialog) -> Unit
+    onOpenDialog: (PlaybackDialog) -> Unit,
+    installedAddonNames: List<String>,
+    enabledPluginNames: List<String>
 ) {
     val effectiveAutoPlaySource = if (
         !AppFeaturePolicy.pluginsEnabled &&
@@ -228,6 +230,29 @@ internal fun PlaybackStreamSelectionSection(
             subtitle = null,
             value = formatReuseCacheDuration(settings.streamReuseLastLinkCacheHours),
             onClick = { onOpenDialog(PlaybackDialog.REUSE_LAST_LINK_CACHE) }
+        )
+    }
+
+    SettingsSectionLabel(
+        text = stringResource(R.string.playback_source_priority),
+        description = stringResource(R.string.playback_source_priority_sub)
+    )
+    val prioritySources = settings.priorityStreamSources
+    val allPrioritySources = (installedAddonNames + enabledPluginNames).distinct()
+    for (source in allPrioritySources) {
+        val priorityIndex = prioritySources.indexOf(source)
+        SettingsActionRow(
+            title = source,
+            subtitle = null,
+            value = if (priorityIndex >= 0) "#${priorityIndex + 1}" else null,
+            onClick = {
+                val updated = when {
+                    priorityIndex >= 0 -> prioritySources - source
+                    prioritySources.size < 3 -> prioritySources + source
+                    else -> prioritySources.dropLast(1) + source
+                }
+                onUpdate { setPriorityStreamSources(updated) }
+            }
         )
     }
 }

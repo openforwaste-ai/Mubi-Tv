@@ -79,5 +79,6 @@ internal enum class PlaybackDialog {
     MPV_HARDWARE_DECODE_MODE,
     P2P_CONSENT,
     TORRENT_PROFILE,
-    TORRENT_CACHE_SIZE
+    TORRENT_CACHE_SIZE,
+    SKIP_BUTTON_LENGTH
 }

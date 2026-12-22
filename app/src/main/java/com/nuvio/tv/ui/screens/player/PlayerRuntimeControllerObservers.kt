@@ -305,6 +305,12 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
         playerSettingsDataStore.playerSettings.collect { settings ->
             currentPlayerSettingsForReport = settings
             hasObservedPlayerSettings = true
+            _uiState.update {
+                it.copy(
+                    skipButtonEnabled = settings.skipButtonEnabled,
+                    skipButtonSeconds = settings.skipButtonLengthSeconds
+                )
+            }
             val currentState = _uiState.value
             val showOnlyPreferredLanguagesChanged =
                 currentState.subtitleStyle.filtersToPreferredLanguages != settings.subtitleStyle.filtersToPreferredLanguages

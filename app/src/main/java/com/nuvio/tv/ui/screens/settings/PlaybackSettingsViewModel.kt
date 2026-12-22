@@ -204,6 +204,18 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setSkipIntroEnabled(enabled)
     }
 
+    suspend fun setSkipButtonEnabled(enabled: Boolean) {
+        playerSettingsDataStore.setSkipButtonEnabled(enabled)
+    }
+
+    suspend fun setSkipButtonLengthSeconds(seconds: Int) {
+        playerSettingsDataStore.setSkipButtonLengthSeconds(seconds)
+    }
+
+    suspend fun setPriorityStreamSources(sources: List<String>) {
+        playerSettingsDataStore.setPriorityStreamSources(sources)
+    }
+
     suspend fun setParentalGuideEnabled(enabled: Boolean) {
         playerSettingsDataStore.setParentalGuideEnabled(enabled)
     }

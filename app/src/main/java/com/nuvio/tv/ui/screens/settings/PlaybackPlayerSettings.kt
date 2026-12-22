@@ -149,7 +149,8 @@ private fun AutoSkipToggle(
 @Composable
 internal fun PlaybackPlayerInterfaceSection(
     settings: PlayerSettings,
-    onUpdate: PlaybackSettingsUpdate
+    onUpdate: PlaybackSettingsUpdate,
+    onOpenDialog: (PlaybackDialog) -> Unit
 ) {
     val internalPlayer = settings.playerPreference != PlayerPreference.EXTERNAL
 
@@ -179,6 +180,20 @@ internal fun PlaybackPlayerInterfaceSection(
         checked = settings.osdClockEnabled,
         onToggle = { onUpdate { setOsdClockEnabled(!settings.osdClockEnabled) } },
         enabled = internalPlayer
+    )
+    SettingsToggleRow(
+        title = stringResource(R.string.playback_skip_button),
+        subtitle = stringResource(R.string.playback_skip_button_sub),
+        checked = settings.skipButtonEnabled,
+        onToggle = { onUpdate { setSkipButtonEnabled(!settings.skipButtonEnabled) } },
+        enabled = internalPlayer
+    )
+    SettingsActionRow(
+        title = stringResource(R.string.playback_skip_button_length),
+        subtitle = stringResource(R.string.playback_skip_button_length_sub),
+        value = "${settings.skipButtonLengthSeconds}s",
+        enabled = internalPlayer && settings.skipButtonEnabled,
+        onClick = { onOpenDialog(PlaybackDialog.SKIP_BUTTON_LENGTH) }
     )
     SettingsToggleRow(
         title = stringResource(R.string.playback_parental_guide),
@@ -270,6 +285,27 @@ internal fun InternalPlayerEngineDialog(
         options = options,
         selectedValue = currentEngine,
         onOptionSelected = onEngineSelected,
+        onDismiss = onDismiss,
+        width = 420.dp,
+        maxHeight = 320.dp
+    )
+}
+
+@Composable
+internal fun SkipButtonLengthDialog(
+    currentSeconds: Int,
+    onSecondsSelected: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf(10, 20, 30, 45, 60, 90, 120).map { seconds ->
+        SettingsPickerOption(seconds, "${seconds}s")
+    }
+
+    SettingsSingleChoiceDialog(
+        title = stringResource(R.string.playback_skip_button_length),
+        options = options,
+        selectedValue = currentSeconds,
+        onOptionSelected = onSecondsSelected,
         onDismiss = onDismiss,
         width = 420.dp,
         maxHeight = 320.dp

@@ -108,6 +108,8 @@ fun PlaybackSettingsContent(
         ) {
             PlaybackSettingsSections(
                 playerSettings = playerSettings,
+                installedAddonNames = installedAddonNames,
+                enabledPluginNames = enabledPluginNames,
                 p2p = p2p,
                 transparentLetterbox = transparentLetterbox,
                 zeroDoviLevel5 = zeroDoviLevel5,

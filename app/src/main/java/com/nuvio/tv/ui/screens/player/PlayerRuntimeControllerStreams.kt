@@ -693,6 +693,8 @@ private fun PlayerRuntimeController.applyStreamMetadata(stream: Stream) {
     currentVideoWidth = null
     currentVideoHeight = null
     currentVideoBitrate = null
+    lastPlayedResolution = parseStreamResolution(stream.name) ?: parseStreamResolution(stream.description)
+    lastPlayedStreamTokens = bracketTokensOf(stream.name) + bracketTokensOf(stream.description)
     persistBingeGroup(stream.behaviorHints?.bingeGroup, stream.behaviorHints?.filename, stream.infoHash)
 }
 
@@ -1320,6 +1322,29 @@ internal fun PlayerRuntimeController.playEpisodeWithCurrentServer(video: Video) 
     )
 }
 
+private fun bracketTokensOf(text: String?): Set<String> =
+    Regex("\\[([^\\]]+)]").findAll(text.orEmpty())
+        .map { it.groupValues[1].trim().lowercase() }
+        .toSet()
+
+private fun parseStreamResolution(text: String?): Int? {
+    if (text.isNullOrBlank()) return null
+    val lower = text.lowercase()
+    Regex("(\\d{3,4})\\s?p\\b").find(lower)?.groupValues?.get(1)?.toIntOrNull()
+        ?.takeIf { it in 144..4320 }?.let { return it }
+    return when {
+        "2160" in lower || "4k" in lower -> 2160
+        "1080" in lower -> 1080
+        "720" in lower -> 720
+        "480" in lower -> 480
+        "360" in lower -> 360
+        else -> null
+    }
+}
+
+private fun Stream.parsedResolution(): Int? =
+    parseStreamResolution(name) ?: parseStreamResolution(description)
+
 /**
  * Pick the stream from [preferredAddonName] (falling back to the current
  * binge group), preferring the same server tag (e.g. [Pixeldrain]) as the
@@ -1331,12 +1356,13 @@ private fun PlayerRuntimeController.selectPreferredServerStream(
     preferredAddonName: String
 ): Stream? {
     if (streams.isEmpty() || preferredAddonName.isBlank()) return null
-    fun tokensOf(text: String?): Set<String> =
-        Regex("\\[([^\\]]+)]").findAll(text.orEmpty())
-            .map { it.groupValues[1].trim().lowercase() }
-            .toSet()
     val state = _uiState.value
-    val currentTokens = tokensOf(state.currentStreamName) + tokensOf(state.currentStreamDescription)
+    val currentTokens = lastPlayedStreamTokens.ifEmpty {
+        bracketTokensOf(state.currentStreamName) + bracketTokensOf(state.currentStreamDescription)
+    }
+    val currentResolution = lastPlayedResolution
+        ?: parseStreamResolution(state.currentStreamName)
+        ?: parseStreamResolution(state.currentStreamDescription)
     val sameAddon = streams.filter { it.addonName.equals(preferredAddonName, ignoreCase = true) }
     val bingeGroup = currentStreamBingeGroup
     val pool = sameAddon.ifEmpty {
@@ -1347,10 +1373,24 @@ private fun PlayerRuntimeController.selectPreferredServerStream(
         }
     }
     if (pool.isEmpty()) return null
-    if (currentTokens.isEmpty()) return pool.first()
-    return pool.maxByOrNull { stream ->
-        (tokensOf(stream.name) + tokensOf(stream.description)).count { it in currentTokens }
-    } ?: pool.first()
+    // Same flavour as the episode that is playing: strongest bracket-token
+    // overlap ([1080p], [DUB], codec...), then the rendition closest to the
+    // current resolution (exact, then nearest above, then nearest below) --
+    // never silently drop to the lowest quality on the next episode.
+    fun resolutionPenalty(stream: Stream): Int {
+        val res = stream.parsedResolution() ?: return 100_000
+        val target = currentResolution ?: return 0
+        return when {
+            res == target -> 0
+            res > target -> (res - target) / 10
+            else -> target - res
+        }
+    }
+    return pool.sortedWith(
+        compareByDescending<Stream> { stream ->
+            (bracketTokensOf(stream.name) + bracketTokensOf(stream.description)).count { it in currentTokens }
+        }.thenBy { resolutionPenalty(it) }
+    ).firstOrNull() ?: pool.first()
 }
 
 internal fun PlayerRuntimeController.loadStreamsForEpisode(
@@ -1456,6 +1496,8 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(
         val installedAddonNames = installedAddonOrder.toSet()
         val preferredServerNames = serverStreams.preferredSourceNames(type, video.id)
         var debridPreparationLaunched = false
+        var switchedToEpisodeStream = false
+        val prioritySources = playerSettings?.priorityStreamSources?.toSet() ?: emptySet()
 
         // The episode list and the fallback picker search every source. Plugin-only
         // continuation stays on automatic next-episode playback and prefetch.
@@ -1503,6 +1545,31 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(
                         installedAddonNames = installedAddonNames,
                     ) { debridPreparationLaunched = true }
                     scheduleEpisodeBadgeApplication()
+                    // Act on partial results (AniLife-style): as soon as the
+                    // current server's streams for this episode arrive, switch
+                    // to them instead of waiting for the slowest source.
+                    if (!switchedToEpisodeStream) {
+                        val earlyStream = when {
+                            preferredAddonName != null ->
+                                selectPreferredServerStream(allStreams, preferredAddonName)
+                            autoPlaySettings != null && (
+                                prioritySources.isEmpty() ||
+                                    addonStreams.any { it.addonName in prioritySources }
+                                ) ->
+                                selectEpisodeAutoPlayStream(video, autoPlaySettings, allStreams)
+                            else -> null
+                        }
+                        if (earlyStream != null) {
+                            switchedToEpisodeStream = true
+                            switchToEpisodeStream(
+                                stream = earlyStream,
+                                forcedTargetVideo = video,
+                                isAutoPlay = true,
+                                autoSelection = SourceFallbackHandoff.TriedSources.None
+                            )
+                            episodeStreamsJob?.cancel()
+                        }
+                    }
                 }
 
                 is NetworkResult.Error -> {
@@ -1519,6 +1586,7 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(
                 }
             }
         }
+        if (!switchedToEpisodeStream) {
         markRemainingEpisodeSourceChipsAsError()
         val preferredStream = preferredAddonName?.let {
             selectPreferredServerStream(_uiState.value.episodeAllStreams, it)
@@ -1561,6 +1629,7 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(
                     isLoadingEpisodeStreams = false
                 )
             }
+        }
         }
     }
 }
@@ -2366,6 +2435,17 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                                     timeoutElapsed -> trySelectStream(result.data)
                                     playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode ->
                                         tryBingeGroupOnly(result.data)
+                                    _uiState.value.currentStreamAddonName != null -> {
+                                        val ordered = StreamAutoPlaySelector.orderAddonStreams(
+                                            result.data.withoutAddonsWhenContinuingPlugin(currentStreamBingeGroup),
+                                            sourceOrder,
+                                            preferredServerNames
+                                        )
+                                        selectPreferredServerStream(
+                                            ordered.flattenInSearchOrder(),
+                                            _uiState.value.currentStreamAddonName.orEmpty()
+                                        )
+                                    }
                                     else -> null
                                 }
                                 if (candidate != null) recordSelection(candidate)
