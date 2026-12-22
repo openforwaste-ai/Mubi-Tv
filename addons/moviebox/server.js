@@ -331,6 +331,24 @@ function yearOk(year, sy) {
   return Math.abs(sy - year) <= 1;
 }
 
+/** Score one search/SSR subject against the wanted title. Returns a ranked
+ *  candidate or null when it fails the type/title/year gates. */
+function scoreCandidate(s, title, year, wantTv) {
+  const typeOk = wantTv === null ? true : wantTv ? s.subjectType === 2 : s.subjectType === 1;
+  if (!typeOk) return null;
+  const match = titleMatchScore(title, s.title || "");
+  if (match < 70) return null;
+  const sy = subjectYear(s);
+  // Same-work suffix variants (re-release/dub/CAM): candidate title starts
+  // with the full wanted title, e.g. "Avengers Endgame: Encore" for wanted
+  // "Avengers Endgame". Year may differ for those; sequel titles (Part Two
+  // vs Part Three) never prefix-match.
+  const prefixMatch = normalizeTitle(s.title || "").startsWith(normalizeTitle(title) + " ");
+  if (!yearOk(year, sy) && !prefixMatch) return null;
+  const yearBonus = year && sy ? (sy === year ? 8 : 3) : 0;
+  return { detailPath: s.detailPath, title: s.title || "", year: sy, score: match + yearBonus };
+}
+
 /**
  * Rank search candidates for a Cinemeta title. Walks several BFF search
  * pages, keeps only type-matching subjects whose title actually matches
@@ -346,21 +364,8 @@ async function rankCandidates(title, year, wantTv) {
     for (const s of results) {
       if (!s.detailPath || seen.has(s.detailPath)) continue;
       seen.add(s.detailPath);
-      const typeOk = wantTv === null ? true : wantTv ? s.subjectType === 2 : s.subjectType === 1;
-      if (!typeOk) continue;
-      const match = titleMatchScore(title, s.title || "");
-      if (match < 70) continue;
-      const sy = subjectYear(s);
-      // Same-work suffix variants (re-release/dub/CAM): the candidate title
-      // starts with the full wanted title, e.g. wanted "Avengers Endgame"
-      // vs candidate "Avengers Endgame: Encore" (MovieBox's Endgame copy
-      // lives under the Encore entry). Year may differ for those; sequel
-      // titles (Part Two vs Part Three) never prefix-match.
-      const norm = normalizeTitle(s.title || "");
-      const prefixMatch = norm.startsWith(normalizeTitle(title) + " ");
-      if (!yearOk(year, sy) && !prefixMatch) continue;
-      const yearBonus = year && sy ? (sy === year ? 8 : 3) : 0;
-      ranked.push({ detailPath: s.detailPath, title: s.title || "", year: sy, score: match + yearBonus });
+      const c = scoreCandidate(s, title, year, wantTv);
+      if (c) ranked.push(c);
     }
     if (ranked.some((r) => r.score >= 100)) break;
   }
@@ -373,8 +378,7 @@ async function rankCandidates(title, year, wantTv) {
  * endpoint's own title/year/type must match the request, not just the
  * search snippet. Returns { detailPath, detail } or null.
  */
-async function resolveVerifiedSubject(title, year, wantTv) {
-  const candidates = await rankCandidates(title, year, wantTv);
+async function verifyCandidates(candidates, title, year, wantTv) {
   for (const c of candidates) {
     const detail = await fetchDetail(c.detailPath);
     if (!detail) continue;
@@ -391,8 +395,126 @@ async function resolveVerifiedSubject(title, year, wantTv) {
     console.log(`[moviebox] resolved "${title}" -> "${subject.title}" (${subjectYear(subject)}) via ${c.detailPath}`);
     return { detailPath: c.detailPath, detail };
   }
-  if (candidates.length) {
-    console.log(`[moviebox] no verified subject for "${title}" (candidates: ${candidates.map((c) => c.title).join(", ")})`);
+  return null;
+}
+
+// --- SSR website-search fallback -------------------------------------------
+// The BFF search ranking varies per anonymous JWT and sometimes buries
+// popular titles beyond page 10. The website's own SSR search result pages
+// (same catalog, deterministic) are the fallback.
+
+function resolveNuxtArray(nuxt, obj) {
+  if (obj === null || obj === undefined) return null;
+  if (typeof obj !== "object") return obj;
+  if (Array.isArray(obj)) return obj.map((v) => resolveNuxtArray(nuxt, v));
+  const result = {};
+  for (const [key, val] of Object.entries(obj)) {
+    if (typeof val === "number" && val >= 0 && val < nuxt.length) {
+      const resolved = nuxt[val];
+      result[key] =
+        typeof resolved === "object" && resolved !== null ? resolveNuxtArray(nuxt, resolved) : resolved;
+    } else if (typeof val === "object" && val !== null) {
+      result[key] = resolveNuxtArray(nuxt, val);
+    } else {
+      result[key] = val;
+    }
+  }
+  return result;
+}
+
+function extractSubjectsFromNuxt(nuxt) {
+  const results = [];
+  const seen = new Set();
+  for (let i = 0; i < nuxt.length; i++) {
+    const item = nuxt[i];
+    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+    const hasId = "subjectId" in item || "subjectID" in item || "detailPath" in item;
+    if (!hasId || !("title" in item)) continue;
+    const resolved = resolveNuxtArray(nuxt, item);
+    if (!resolved?.title || !resolved?.detailPath) continue;
+    const sid = String(resolved.subjectId || resolved.id || resolved.detailPath);
+    if (seen.has(sid)) continue;
+    seen.add(sid);
+    results.push({
+      title: resolved.title,
+      detailPath: resolved.detailPath,
+      subjectType: resolved.subjectType,
+      subjectId: resolved.subjectId,
+      releaseDate: resolved.releaseDate || "",
+    });
+  }
+  return results;
+}
+
+async function ssrSearchSubjects(keyword) {
+  const encoded = encodeURIComponent(keyword);
+  const urls = [
+    `${SITE}/search-result?keyword=${encoded}`,
+    `${SITE}/search?keyword=${encoded}`,
+    `https://movieboxonline.net/search-result?keyword=${encoded}`,
+    `https://netnaija.film/search-result?keyword=${encoded}`,
+    `https://officialmoviebox.com/newWeb/searchResult?keyword=${encoded}`,
+  ];
+  for (const u of urls) {
+    try {
+      const r = await fetch(u, {
+        headers: { "User-Agent": UA, Accept: "text/html" },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!r.ok) continue;
+      const html = await r.text();
+      const m = html.match(/<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+      if (!m) continue;
+      const subjects = extractSubjectsFromNuxt(JSON.parse(m[1]));
+      if (subjects.length) return subjects;
+    } catch {
+      // try next site
+    }
+  }
+  return [];
+}
+
+async function ssrRankCandidates(title, year, wantTv) {
+  const variants = [];
+  const addVariant = (v) => {
+    const s = String(v || "").trim();
+    if (s && !variants.includes(s)) variants.push(s);
+  };
+  addVariant(title);
+  addVariant(normalizeTitle(title));
+  addVariant(title.split(":").slice(1).join(":").trim());
+  const seen = new Set();
+  const ranked = [];
+  for (const v of variants) {
+    const items = await ssrSearchSubjects(v);
+    for (const s of items) {
+      if (!s.detailPath || seen.has(s.detailPath)) continue;
+      seen.add(s.detailPath);
+      const c = scoreCandidate(s, title, year, wantTv);
+      if (c) ranked.push(c);
+    }
+    if (ranked.length) break;
+  }
+  ranked.sort((x, y) => y.score - x.score);
+  return ranked.slice(0, 4);
+}
+
+/**
+ * Resolve a Cinemeta title to a VERIFIED MovieBox subject: the detail
+ * endpoint's own title/year/type must match the request, not just the
+ * search snippet. BFF search first, SSR website search as fallback.
+ * Returns { detailPath, detail } or null.
+ */
+async function resolveVerifiedSubject(title, year, wantTv) {
+  const bffCandidates = await rankCandidates(title, year, wantTv);
+  const verified = await verifyCandidates(bffCandidates, title, year, wantTv);
+  if (verified) return verified;
+  const ssrCandidates = await ssrRankCandidates(title, year, wantTv);
+  const verifiedSsr = await verifyCandidates(ssrCandidates, title, year, wantTv);
+  if (verifiedSsr) return verifiedSsr;
+  const all = [...bffCandidates, ...ssrCandidates];
+  if (all.length) {
+    console.log(`[moviebox] no verified subject for "${title}" (candidates: ${all.map((c) => c.title).join(", ")})`);
   }
   return null;
 }
