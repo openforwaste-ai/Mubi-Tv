@@ -2,6 +2,8 @@
 // bundle the non-host-provided jars (Jackson) into the .cs3 dex with d8.
 tasks.register("printRuntimeClasspath") {
     doLast {
-        configurations.named("runtimeClasspath").get().files.forEach { println(it.absolutePath) }
+        val conf = configurations.findByName("releaseRuntimeClasspath")
+            ?: configurations.named("runtimeClasspath").get()
+        conf.files.forEach { println(it.absolutePath) }
     }
 }
