@@ -26,6 +26,7 @@ import com.nuvio.tv.data.repository.PlaybackIssueErrorInput
 import com.nuvio.tv.data.repository.PlaybackIssuePlaybackSettingsInput
 import com.nuvio.tv.data.repository.PlaybackIssueReportInput
 import com.nuvio.tv.data.repository.SkipInterval
+import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.WatchProgress
 import java.io.IOException
 import kotlinx.coroutines.delay
@@ -1662,6 +1663,21 @@ fun PlayerRuntimeController.hideControls() {
 
 internal fun Player.isBufferingWithPlayIntent(): Boolean =
     playbackState == Player.STATE_BUFFERING && playWhenReady
+
+fun PlayerRuntimeController.navigateToEpisode(video: Video) {
+    val info = NextEpisodeInfo(
+        videoId = video.id,
+        season = video.season ?: 1,
+        episode = video.episode ?: 1,
+        title = video.title,
+        thumbnail = video.thumbnail,
+        overview = video.overview,
+        released = video.released,
+        hasAired = PlayerNextEpisodeRules.hasEpisodeAired(video.released),
+        unairedMessage = null,
+    )
+    _uiState.update { it.copy(nextEpisodeNavTarget = info) }
+}
 
 fun PlayerRuntimeController.clearNextEpisodeNavTarget() {
     _uiState.update { it.copy(nextEpisodeNavTarget = null) }

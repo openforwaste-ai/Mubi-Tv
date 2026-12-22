@@ -134,9 +134,9 @@ private fun RoundIconButton(
 
 /** Large outlined play/pause (the reference center button): white ring, dark fill. */
 @Composable
-private fun BigPlayPause(playing: Boolean, onClick: () -> Unit) {
+private fun BigPlayPause(playing: Boolean, buttonSize: androidx.compose.ui.unit.Dp = 84.dp, onClick: () -> Unit) {
     Box(
-        Modifier.size(84.dp)
+        Modifier.size(buttonSize)
             .clip(CircleShape)
             .background(Color(0x99000000))
             .border(2.dp, Color.White, CircleShape)
@@ -144,7 +144,7 @@ private fun BigPlayPause(playing: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         if (playing) {
-            Canvas(Modifier.size(34.dp)) {
+            Canvas(Modifier.size(buttonSize * 0.4f)) {
                 drawRect(Color.White, Offset(size.width * 0.12f, 0f), Size(size.width * 0.28f, size.height))
                 drawRect(Color.White, Offset(size.width * 0.60f, 0f), Size(size.width * 0.28f, size.height))
             }
@@ -152,7 +152,7 @@ private fun BigPlayPause(playing: Boolean, onClick: () -> Unit) {
             Icon(
                 Icons.Filled.PlayArrow, "Play",
                 tint = Color.White,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.size(buttonSize * 0.48f)
             )
         }
     }
@@ -278,7 +278,7 @@ private fun TouchSeekBar(
 }
 
 @Composable
-fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit) {
+fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, modifier: Modifier = Modifier.fillMaxSize()) {
     val state by viewModel.uiState.collectAsState()
     val timeline by viewModel.playbackTimeline.collectAsState()
     val view = LocalView.current
@@ -300,6 +300,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit) {
     val config = LocalConfiguration.current
     val isLandscape = config.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ||
         config.screenWidthDp > config.screenHeightDp
+    // Portrait windowed player (video is a 16:9 box at the top): compact chrome.
+    val compact = !isLandscape
 
     // Video only: hide the status and navigation bars while the player is open.
     DisposableEffect(activity) {
@@ -398,7 +400,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit) {
     val hasNext = state.nextEpisode != null
 
     Box(
-        Modifier.fillMaxSize()
+        modifier
             .pointerInput(locked) {
                 detectTapGestures(
                     onTap = {
@@ -465,7 +467,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit) {
             Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(132.dp)
+                .height(if (compact) 84.dp else 132.dp)
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Black.copy(alpha = 0.62f),
@@ -488,13 +490,13 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit) {
                 Icon(Icons.Filled.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(26.dp))
             }
             Column(Modifier.padding(top = 6.dp)) {
-                if (seriesTitle.isNotBlank()) {
+                if (!compact && seriesTitle.isNotBlank()) {
                     Text(
                         seriesTitle, color = Color.White, fontSize = 20.sp,
                         fontWeight = FontWeight.Bold, maxLines = 1
                     )
                 }
-                if (episodeLabel.isNotBlank()) {
+                if (!compact && episodeLabel.isNotBlank()) {
                     Text(
                         episodeLabel, color = Color.White.copy(alpha = 0.92f), fontSize = 14.sp,
                         maxLines = 1
@@ -532,7 +534,12 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit) {
             }
         }
 
-        // ---- Center transport row ----
+        // ---- Center transport row (compact portrait: play/pause only) ----
+        if (compact) {
+            Box(Modifier.align(Alignment.Center)) {
+                BigPlayPause(state.isPlaying, buttonSize = 64.dp) { send(PlayerEvent.OnPlayPause) }
+            }
+        } else {
         Row(
             Modifier.align(Alignment.Center),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -548,11 +555,14 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit) {
                 send(PlayerEvent.OnNextEpisode)
             }
         }
+        }
         // ---- "+30S" floating pill (right of center row) — jumps 30s as in reference ----
-        Box(
-            Modifier.align(Alignment.CenterEnd).padding(end = 28.dp).offset(y = (-56).dp)
-        ) {
-            SeekPill("+30s") { send(PlayerEvent.OnSeekBy(30_000L)) }
+        if (!compact) {
+            Box(
+                Modifier.align(Alignment.CenterEnd).padding(end = 28.dp).offset(y = (-56).dp)
+            ) {
+                SeekPill("+30s") { send(PlayerEvent.OnSeekBy(30_000L)) }
+            }
         }
 
         // ---- Bottom gradient scrim + seekbar + action rows ----
@@ -567,7 +577,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit) {
                     )
                 )
                 .displayCutoutPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 8.dp)
+                .padding(start = 20.dp, end = 20.dp, top = if (compact) 12.dp else 28.dp, bottom = 8.dp)
         ) {
             TouchSeekBar(
                 durationMs = duration,
@@ -679,7 +689,7 @@ private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Uni
  * existing panel/navigation events so playback switching stays host-driven.
  */
 @Composable
-fun PortraitPlayerPanel(state: PlayerUiState, send: (PlayerEvent) -> Unit) {
+fun PortraitPlayerPanel(state: PlayerUiState, send: (PlayerEvent) -> Unit, onEpisodeClick: (Video) -> Unit) {
     val accent = Color(0xFFFFC107)
     var expanded by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("") }
@@ -811,7 +821,7 @@ fun PortraitPlayerPanel(state: PlayerUiState, send: (PlayerEvent) -> Unit) {
                         Modifier.fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (isCurrent) Color(0xFF3A3320) else Color.Transparent)
-                            .clickable { send(PlayerEvent.OnShowEpisodesPanel) }
+                            .clickable(enabled = !isCurrent) { onEpisodeClick(ep) }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {

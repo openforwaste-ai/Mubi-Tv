@@ -44,6 +44,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import com.nuvio.tv.domain.model.Video
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -241,6 +242,9 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun clearNextEpisodeNavTarget() = controller.clearNextEpisodeNavTarget()
+
+    /** Portrait panel episode tap: navigate to that episode via the host exit. */
+    fun navigateToEpisode(video: Video) = controller.navigateToEpisode(video)
 
     fun stopAndRelease() {
         postPlayRecommendationController.stop()

@@ -99,6 +99,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.AbsoluteAlignment
@@ -1448,23 +1449,40 @@ fun PlayerScreen(
             )
         }
 
-        if (com.nuvio.tv.ui.mobile.isTouchDevice()) TouchPlayerControls(viewModel) { exitPlayer() }
-        // Portrait only: below-player panel (title/synopsis/source/episodes) like the reference.
-        val isPortraitNow = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
-            android.content.res.Configuration.ORIENTATION_PORTRAIT
-        if (uiState.showControls && isPortraitNow && com.nuvio.tv.ui.mobile.isTouchDevice()) {
-            // Below-player panel in portrait (reference layout). Nuvio's video is
-            // full-frame, so the panel floats as a bottom-anchored sheet over the
-            // lower video area with its own scroll; hiding controls hides it too.
-            Box(
-                Modifier.align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.55f)
-                    .background(Color.Black.copy(alpha = 0.92f))
-            ) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    PortraitPlayerPanel(uiState) { ev -> viewModel.onEvent(ev) }
-                    Spacer(Modifier.height(24.dp))
+        if (com.nuvio.tv.ui.mobile.isTouchDevice()) {
+            // AniLife-style portrait ("half screen"): the 16:9 surface already sits
+            // at the top of the root box, so confine the touch chrome to that box
+            // and lay the detail/episodes panel out in the space below it (always
+            // visible, independently scrollable), like the reference player.
+            val playerConfig = androidx.compose.ui.platform.LocalConfiguration.current
+            val isPortraitNow = playerConfig.orientation ==
+                android.content.res.Configuration.ORIENTATION_PORTRAIT
+            val surfaceHeightDp = (playerConfig.screenWidthDp * 9f / 16f).dp
+            TouchPlayerControls(
+                viewModel = viewModel,
+                onExit = { exitPlayer() },
+                modifier = if (isPortraitNow) {
+                    Modifier.align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .height(surfaceHeightDp)
+                        .clipToBounds()
+                } else {
+                    Modifier.fillMaxSize()
+                }
+            )
+            if (isPortraitNow && uiState.error == null) {
+                Column(
+                    Modifier.align(Alignment.TopStart)
+                        .padding(top = surfaceHeightDp)
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    PortraitPlayerPanel(
+                        state = uiState,
+                        send = { ev -> viewModel.onEvent(ev) },
+                        onEpisodeClick = { video -> viewModel.navigateToEpisode(video) }
+                    )
+                    Spacer(Modifier.height(32.dp))
                 }
             }
         }
