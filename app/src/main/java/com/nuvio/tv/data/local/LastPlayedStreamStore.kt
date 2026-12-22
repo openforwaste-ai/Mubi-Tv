@@ -52,8 +52,14 @@ class LastPlayedStreamStore @Inject constructor(
         runCatching {
             val encoded = encode(stream)
             appContext.lastPlayedStreamsDataStore.edit { prefs ->
-                candidateContentKeys(contentId, videoId).forEach { candidate ->
-                    prefs[keyFor(candidate, videoId)] = encoded
+                for (candidate in candidateContentKeys(contentId, videoId)) {
+                    for (videoCandidate in candidateVideoKeys(videoId)) {
+                        // The (base, base) pair is not title-specific for
+                        // prefixed ids (tmdb:603 -> base "tmdb"); skipping it
+                        // keeps every written key unique to its title.
+                        if (candidate == videoBase(videoId) && videoCandidate == videoBase(videoId)) continue
+                        prefs[keyFor(candidate, videoCandidate)] = encoded
+                    }
                 }
             }
         }
@@ -63,18 +69,29 @@ class LastPlayedStreamStore @Inject constructor(
         return runCatching {
             val prefs = appContext.lastPlayedStreamsDataStore.data.first()
             for (candidate in candidateContentKeys(contentId, videoId)) {
-                val raw = prefs[keyFor(candidate, videoId)] ?: continue
-                decode(raw)?.let { return@runCatching it }
+                for (videoCandidate in candidateVideoKeys(videoId)) {
+                    if (candidate == videoBase(videoId) && videoCandidate == videoBase(videoId)) continue
+                    val raw = prefs[keyFor(candidate, videoCandidate)] ?: continue
+                    decode(raw)?.let { return@runCatching it }
+                }
             }
             null
         }.getOrNull()
     }
 
+    private fun videoBase(videoId: String): String = videoId.substringBefore(":")
+
     private fun candidateContentKeys(contentId: String, videoId: String): List<String> =
         listOfNotNull(
             contentId.takeIf { it.isNotBlank() },
-            videoId.substringBefore(":").takeIf { it.isNotBlank() },
+            videoBase(videoId).takeIf { it.isNotBlank() },
             videoId.takeIf { it.isNotBlank() }
+        ).distinct()
+
+    private fun candidateVideoKeys(videoId: String): List<String> =
+        listOfNotNull(
+            videoId.takeIf { it.isNotBlank() },
+            videoBase(videoId).takeIf { it.isNotBlank() }
         ).distinct()
 
     private fun keyFor(contentId: String, videoId: String) =

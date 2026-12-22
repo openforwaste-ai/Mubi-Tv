@@ -59,6 +59,15 @@ internal fun PlayerRuntimeController.rememberLastPlayedStream(
             addonLogo = addonLogo
         )
         val saved = runCatching { lastPlayedStreamStore.save(contentKey, videoKey, remembered) }
+        // Continue Watching rows carry the provider-normalized content id (a
+        // tracking provider may resolve tmdb:... into its own id space), so
+        // also remember the stream under that id — otherwise resume after an
+        // app restart can no longer find the memory and falls back to search.
+        runCatching {
+            watchProgressRepository.normalizeParentContentId(contentKey, videoKey, profileId)
+        }.getOrDefault(contentKey).takeIf { it != contentKey }?.let { normalizedKey ->
+            runCatching { lastPlayedStreamStore.save(normalizedKey, videoKey, remembered) }
+        }
         Log.d(
             "NuvioLastStream",
             "capture content=$contentKey video=$videoKey addon=$addonName " +
