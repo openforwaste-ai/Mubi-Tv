@@ -567,6 +567,38 @@ async function handle(req, res) {
       return sendJson(res, 200, manifest);
     }
 
+    // Diagnostics: raw search pages + matcher verdict for a title.
+    if (path === "/debug") {
+      const q = url.searchParams;
+      const title = q.get("title") || "Avengers: Infinity War";
+      const year = parseInt(q.get("year") || "2018", 10) || null;
+      const wantTv = q.get("type") === "series";
+      const pages = [];
+      for (let pg = 1; pg <= 3; pg++) {
+        const items = await searchSubjects(title, pg).catch(() => []);
+        pages.push(
+          (items || []).slice(0, 15).map((s) => ({
+            title: s.title,
+            year: subjectYear(s),
+            subjectType: s.subjectType,
+            detailPath: s.detailPath,
+            subjectId: s.subjectId,
+          }))
+        );
+      }
+      const ranked = await rankCandidates(title, year, wantTv).catch(() => []);
+      const verified = await resolveVerifiedSubject(title, year, wantTv).catch(() => null);
+      return sendJson(res, 200, {
+        title,
+        year,
+        wantTv,
+        pages,
+        ranked,
+        verifiedPath: verified?.detailPath || null,
+        verifiedTitle: verified?.detail?.subject?.title || null,
+      });
+    }
+
     let m;
     if ((m = path.match(/^\/catalog\/([^/]+)\/([^/]+)\.json$/))) {
       const type = decodeURIComponent(m[1]);
