@@ -1492,13 +1492,17 @@ fun PlayerScreen(
         }
 
         LoadingOverlay(
+            // Windowed: the streams panel lives below the box, so the box
+            // still shows its spinner/message while a source is searched,
+            // picked, or the next episode prepares.
             visible = (uiState.showLoadingOverlay || uiState.showEpisodeAutoPlayLoadingOverlay) &&
-                uiState.error == null && !uiState.showEpisodeStreams && !postPlayRecommendationState.isVisible,
+                uiState.error == null && (!uiState.showEpisodeStreams || touchWindowed) &&
+                !postPlayRecommendationState.isVisible,
             backdropUrl = uiState.backdrop,
             logoUrl = uiState.logo,
             title = uiState.title,
             message = if (uiState.isEpisodeAutoPlaySearching) {
-                stringResource(R.string.stream_finding_source).takeIf { uiState.showPlayerLoadingStatus }
+                stringResource(R.string.stream_finding_source).takeIf { touchWindowed || uiState.showPlayerLoadingStatus }
             } else {
                 // Windowed (half-screen) player: the "Preparing stream..."
                 // message and spinner live inside the video box, not below it.

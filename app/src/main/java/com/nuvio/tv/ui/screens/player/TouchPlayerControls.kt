@@ -336,6 +336,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             WindowCompat.setDecorFitsSystemWindows(window, false)
             window.statusBarColor = android.graphics.Color.TRANSPARENT
             window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            // Extend the window beyond the system bars so the video sits
+            // under them (no black strip) in windowed mode too — toggling
+            // decorFits alone is ignored once the window is attached.
+            window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
         }
         controller?.isAppearanceLightStatusBars = false
         controller?.isAppearanceLightNavigationBars = false
@@ -344,6 +348,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         onDispose {
             controller?.show(WindowInsetsCompat.Type.systemBars())
             if (window != null) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
                 WindowCompat.setDecorFitsSystemWindows(window, true)
                 savedStatusBarColor?.let { window.statusBarColor = it }
                 savedNavigationBarColor?.let { window.navigationBarColor = it }
