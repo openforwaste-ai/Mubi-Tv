@@ -868,6 +868,9 @@ fun PortraitPlayerPanel(
     var expanded by remember { mutableStateOf(false) }
     var showCastDetails by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("") }
+    // Cast strip is for movies (series panels are filled by Episodes);
+    // tapping the series-name row opens the cast screen, series only.
+    val panelIsSeries = state.currentSeason != null || state.episodes.isNotEmpty()
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
         // Episode title (large) + score/episode line
         val epTitle = state.currentEpisode?.let { ep ->
@@ -875,10 +878,7 @@ fun PortraitPlayerPanel(
             "Episode $ep: $t"
         } ?: state.currentEpisodeTitle ?: state.title
         if (epTitle.isNotBlank()) {
-            Text(
-                epTitle, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2,
-                modifier = Modifier.clickable { showCastDetails = true }
-            )
+            Text(epTitle, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2)
         }
         val yearBit = state.releaseYear?.takeIf { it.isNotBlank() }
         val epBit = state.currentEpisode?.let {
@@ -933,7 +933,7 @@ fun PortraitPlayerPanel(
                 Column(Modifier.weight(1f)) {
                     Text(
                         seriesName, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                        modifier = Modifier.clickable { showCastDetails = true }
+                        modifier = Modifier.clickable(enabled = panelIsSeries) { showCastDetails = true }
                     )
                     val members = state.episodes.size.takeIf { it > 0 }?.let { "$it episodes" }
                     if (members != null) {
@@ -1007,7 +1007,7 @@ fun PortraitPlayerPanel(
         if (state.castMembers.isNotEmpty() || recommendations.isNotEmpty()) {
             // Cast row fills the movie panel below the suggestions.
             val cast = state.castMembers.take(12)
-            if (cast.isNotEmpty()) {
+            if (cast.isNotEmpty() && !panelIsSeries) {
                 Spacer(Modifier.height(22.dp))
                 Text("Cast", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
