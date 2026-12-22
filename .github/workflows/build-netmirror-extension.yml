@@ -1,8 +1,8 @@
 name: Build NetMirror Extension
 
-# Builds netmirror-extension/ into a .cs3 and publishes it (with plugins.json
-# and repo.json) into cloudstream-repo/ on this branch, so Nuvio can install
-# it like any other CloudStream repo:
+# Builds netmirror-extension/ manually (AGP library -> classes.jar -> d8 ->
+# NetMirror.cs3) and publishes it with plugins.json + repo.json into
+# cloudstream-repo/ on this branch, Phisher-style:
 #   cloudstreamrepo://raw.githubusercontent.com/openforwaste-ai/Nuvio/<branch>/cloudstream-repo/repo.json
 # NOTE: after PR merge, update the branch trigger + URLs to `main`.
 
@@ -38,16 +38,16 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools platforms;android-35
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build extension (.cs3 + plugins.json)
+      - name: Build extension classes
         run: |
           cd netmirror-extension
           chmod +x gradlew
-          ./gradlew make makePluginsJson --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"; exit ${PIPESTATUS[0]}
+          ./gradlew :NetMirror:assembleRelease :NetMirror:printRuntimeClasspath --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"; exit ${PIPESTATUS[0]}
 
       - name: Upload build log
         if: always()
@@ -68,43 +68,68 @@ jobs:
           git commit -m "debug: netmirror build log [skip ci]" || true
           git push origin "HEAD:${{ github.ref_name }}" || true
 
+      - name: Dex and package NetMirror.cs3
+        run: |
+          set -e
+          CLASSES_JAR=$(find netmirror-extension -path "*aar_main_jar/release/classes.jar" | head -n1)
+          echo "classes.jar: $CLASSES_JAR"
+          test -n "$CLASSES_JAR"
+          # Bundle only Jackson (+ kotlin-reflect); everything else is provided by the host app.
+          BUNDLE_JARS=$(grep -E "^/" "$RUNNER_TEMP/gradle-build.log" | grep -E "jackson|kotlin-reflect" | sort -u | tr '\n' ' ')
+          echo "bundling jars: $BUNDLE_JARS"
+          mkdir -p .cs3stage/dex
+          "$ANDROID_HOME/build-tools/35.0.0/d8" --lib "$ANDROID_HOME/platforms/android-35/android.jar" --output .cs3stage/dex "$CLASSES_JAR" $BUNDLE_JARS
+          ls -la .cs3stage/dex/
+          cat > .cs3stage/manifest.json <<'JSON'
+          {"pluginClassName":"com.nuvio.netmirror.NetMirrorPlugin","name":"NetMirror","version":1,"requiresResources":false}
+          JSON
+          cp .cs3stage/dex/classes*.dex .cs3stage/
+          (cd .cs3stage && zip -q ../NetMirror.cs3 classes*.dex manifest.json)
+          ls -la NetMirror.cs3
+          unzip -l NetMirror.cs3
+
       - name: Stage cloudstream-repo files
         env:
           BRANCH_NAME: ${{ github.ref_name }}
         run: |
           mkdir -p cloudstream-repo
-          find netmirror-extension -name "*.cs3" -exec cp {} cloudstream-repo/ \;
-          PLUGINS_JSON=$(find netmirror-extension -name "plugins.json" | head -n1)
-          echo "plugins.json at: $PLUGINS_JSON"
-          cp "$PLUGINS_JSON" cloudstream-repo/plugins.json
-          # Point plugin download URLs at the raw files on this branch.
+          cp NetMirror.cs3 cloudstream-repo/
           BRANCH_NAME="$BRANCH_NAME" python3 - <<'PYEOF'
-          import json, os
+          import hashlib, json, os
           branch = os.environ["BRANCH_NAME"]
-          path = "cloudstream-repo/plugins.json"
-          with open(path) as f:
-              plugins = json.load(f)
-          for p in plugins:
-              fname = p["url"].rsplit("/", 1)[-1]
-              p["url"] = (
-                  "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/"
-                  f"{branch}/cloudstream-repo/{fname}"
-              )
-          with open(path, "w") as f:
+          cs3 = "cloudstream-repo/NetMirror.cs3"
+          data = open(cs3, "rb").read()
+          plugins = [{
+              "url": f"https://raw.githubusercontent.com/openforwaste-ai/Nuvio/{branch}/cloudstream-repo/NetMirror.cs3",
+              "status": 1,
+              "version": 1,
+              "name": "NetMirror",
+              "internalName": "NetMirror",
+              "authors": ["Nuvio"],
+              "description": "NetMirror (netmirror.movie) - Netflix, Prime Video and Hotstar mirrors in multiple languages",
+              "fileSize": len(data),
+              "repositoryUrl": "https://github.com/openforwaste-ai/Nuvio",
+              "language": "hi",
+              "tvTypes": ["Movie", "TvSeries"],
+              "iconUrl": "https://netmirror.movie/images/og-netmirror.jpg?v=1",
+              "apiVersion": 1,
+              "fileHash": "sha256-" + hashlib.sha256(data).hexdigest(),
+          }]
+          with open("cloudstream-repo/plugins.json", "w") as f:
               json.dump(plugins, f, indent=4)
-          print("rewrote urls for branch:", branch)
-          PYEOF
-          cat > cloudstream-repo/repo.json <<EOF2
-          {
-              "name": "Nuvio NetMirror",
+          repo = {
+              "name": "NetMirror",
               "description": "NetMirror (netmirror.movie) - Netflix, Prime Video and Hotstar mirrors",
               "manifestVersion": 1,
-              "pluginLists": [
-                  "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/${BRANCH_NAME}/cloudstream-repo/plugins.json"
-              ]
+              "pluginLists": [f"https://raw.githubusercontent.com/openforwaste-ai/Nuvio/{branch}/cloudstream-repo/plugins.json"],
           }
-          EOF2
+          with open("cloudstream-repo/repo.json", "w") as f:
+              json.dump(repo, open("cloudstream-repo/repo.json.tmp", "w"), indent=4)
+          os.rename("cloudstream-repo/repo.json.tmp", "cloudstream-repo/repo.json")
+          print("staged", cs3, len(data), "bytes")
+          PYEOF
           ls -la cloudstream-repo/
+          cat cloudstream-repo/repo.json
 
       - name: Commit built extension
         run: |

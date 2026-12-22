@@ -1,24 +1,7 @@
-// use an integer for version numbers (bump on every published build)
-version = 1
-
-cloudstream {
-    language = "hi"
-
-    description = "NetMirror (netmirror.movie) - Netflix, Prime Video and Hotstar mirrors in multiple languages"
-    authors = listOf("Nuvio")
-
-    /**
-     * Status int as the following:
-     * 0: Down
-     * 1: Ok
-     * 2: Slow
-     * 3: Beta only
-     * */
-    status = 1
-    tvTypes = listOf(
-        "Movie",
-        "TvSeries"
-    )
-
-    iconUrl = "https://netmirror.movie/images/og-netmirror.jpg?v=1"
+// Prints the resolved runtime classpath (one jar path per line) so CI can
+// bundle the non-host-provided jars (Jackson) into the .cs3 dex with d8.
+tasks.register("printRuntimeClasspath") {
+    doLast {
+        configurations.named("runtimeClasspath").get().files.forEach { println(it.absolutePath) }
+    }
 }
