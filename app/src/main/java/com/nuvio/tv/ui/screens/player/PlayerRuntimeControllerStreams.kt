@@ -1305,10 +1305,59 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(video: Video, forceRe
     loadStreamsForEpisode(video, forceRefresh, manualSelection = true)
 }
 
+/**
+ * Below-player panel episode tap (AniLife-style): continue on the same
+ * server/addon that is playing the current episode instead of exiting the
+ * player and re-searching every source. Falls back to the stream picker
+ * when that server has no stream for the requested episode.
+ */
+internal fun PlayerRuntimeController.playEpisodeWithCurrentServer(video: Video) {
+    loadStreamsForEpisode(
+        video = video,
+        forceRefresh = false,
+        manualSelection = true,
+        preferredAddonName = _uiState.value.currentStreamAddonName
+    )
+}
+
+/**
+ * Pick the stream from [preferredAddonName] (falling back to the current
+ * binge group), preferring the same server tag (e.g. [Pixeldrain]) as the
+ * stream that is currently playing, then list order (addons order their
+ * streams best-first, and the caller already sorted by source order).
+ */
+private fun PlayerRuntimeController.selectPreferredServerStream(
+    streams: List<Stream>,
+    preferredAddonName: String
+): Stream? {
+    if (streams.isEmpty() || preferredAddonName.isBlank()) return null
+    fun tokensOf(text: String?): Set<String> =
+        Regex("\\[([^\\]]+)]").findAll(text.orEmpty())
+            .map { it.groupValues[1].trim().lowercase() }
+            .toSet()
+    val state = _uiState.value
+    val currentTokens = tokensOf(state.currentStreamName) + tokensOf(state.currentStreamDescription)
+    val sameAddon = streams.filter { it.addonName.equals(preferredAddonName, ignoreCase = true) }
+    val bingeGroup = currentStreamBingeGroup
+    val pool = sameAddon.ifEmpty {
+        if (bingeGroup.isNullOrBlank()) {
+            emptyList()
+        } else {
+            streams.filter { it.behaviorHints?.bingeGroup == bingeGroup }
+        }
+    }
+    if (pool.isEmpty()) return null
+    if (currentTokens.isEmpty()) return pool.first()
+    return pool.maxByOrNull { stream ->
+        (tokensOf(stream.name) + tokensOf(stream.description)).count { it in currentTokens }
+    } ?: pool.first()
+}
+
 internal fun PlayerRuntimeController.loadStreamsForEpisode(
     video: Video,
     forceRefresh: Boolean,
-    manualSelection: Boolean
+    manualSelection: Boolean,
+    preferredAddonName: String? = null
 ) {
     streamRepository.setLocalPluginSearchPaused(false)
     val type = contentType
@@ -1339,6 +1388,18 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(
         val state = _uiState.value
         val hasCachedPayload = state.episodeAllStreams.isNotEmpty() || state.episodeStreamsError != null
         if (!forceRefresh && requestKey == episodeStreamsCacheRequestKey && hasCachedPayload) {
+            if (preferredAddonName != null) {
+                val preferredStream = selectPreferredServerStream(state.episodeAllStreams, preferredAddonName)
+                if (preferredStream != null) {
+                    switchToEpisodeStream(
+                        stream = preferredStream,
+                        forcedTargetVideo = video,
+                        isAutoPlay = true,
+                        autoSelection = SourceFallbackHandoff.TriedSources.None
+                    )
+                    return@launch
+                }
+            }
             if (autoPlaySettings != null) {
                 val selectedStream = selectEpisodeAutoPlayStream(
                     video = video,
@@ -1459,7 +1520,17 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(
             }
         }
         markRemainingEpisodeSourceChipsAsError()
-        if (autoPlaySettings != null) {
+        val preferredStream = preferredAddonName?.let {
+            selectPreferredServerStream(_uiState.value.episodeAllStreams, it)
+        }
+        if (preferredStream != null) {
+            switchToEpisodeStream(
+                stream = preferredStream,
+                forcedTargetVideo = video,
+                isAutoPlay = true,
+                autoSelection = SourceFallbackHandoff.TriedSources.None
+            )
+        } else if (autoPlaySettings != null) {
             val selectedStream = selectEpisodeAutoPlayStream(
                 video = video,
                 settings = autoPlaySettings,
@@ -1479,6 +1550,16 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(
                         isLoadingEpisodeStreams = false
                     )
                 }
+            }
+        } else if (preferredAddonName != null) {
+            // The current server has no stream for this episode: fall back to
+            // the picker so the user can choose another source.
+            _uiState.update {
+                it.finishEpisodeAutoPlaySearch(showStreamPicker = true).copy(
+                    showEpisodeStreams = true,
+                    showEpisodesPanel = true,
+                    isLoadingEpisodeStreams = false
+                )
             }
         }
     }

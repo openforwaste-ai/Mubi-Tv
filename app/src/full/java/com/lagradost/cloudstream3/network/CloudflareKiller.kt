@@ -99,7 +99,7 @@ class CloudflareKiller : Interceptor {
         }
 
         val host = request.url.host
-        val knownCookies = savedCookies[host]
+        val knownCookies = savedCookies[host] ?: savedCookies[parentDomain(host)]
         val firstRequest = if (knownCookies != null) {
             withCookies(request, knownCookies)
         } else {
@@ -134,7 +134,25 @@ class CloudflareKiller : Interceptor {
             .newBuilder()
             .tag(CloudflareKiller::class.java, this)
             .build()
-        val retryResponse = app.baseClient.newCall(retry).execute()
+        var retryResponse = app.baseClient.newCall(retry).execute()
+        if (isCloudflareBlock(retryResponse)) {
+            // Clearance obtained but rejected (often: solved via a deep API URL
+            // whose challenge page never fully rendered). Solve once more via the
+            // host root and retry a single final time.
+            val resolvedAgain = try {
+                runBlocking { solveCookies(request) }
+            } catch (_: Exception) {
+                false
+            }
+            if (resolvedAgain) {
+                retryResponse.close()
+                val retry2 = withCookies(request, savedCookies[host].orEmpty())
+                    .newBuilder()
+                    .tag(CloudflareKiller::class.java, this)
+                    .build()
+                retryResponse = app.baseClient.newCall(retry2).execute()
+            }
+        }
         if (isCloudflareBlock(retryResponse)) {
             recordEvent("still blocked after cf_clearance for $host (HTTP ${retryResponse.code})")
         } else {
@@ -176,39 +194,71 @@ class CloudflareKiller : Interceptor {
         return request.newBuilder().headers(headers).build()
     }
 
+    /** eTLD+1-ish parent of [host] ("a.b.co.uk" -> "b.co.uk" best-effort), or [host] itself. */
+    private fun parentDomain(host: String): String {
+        val labels = host.split(".").filter { it.isNotBlank() }
+        if (labels.size <= 2) return host
+        val lastTwo = labels.takeLast(2).joinToString(".")
+        val twoLevelSuffixes = setOf("co.uk", "com.au", "co.in", "com.br", "co.jp", "com.cn")
+        return if (lastTwo in twoLevelSuffixes && labels.size > 3) labels.takeLast(3).joinToString(".") else lastTwo
+    }
+
     private fun trySolveWithSavedCookies(request: Request): Boolean {
-        val cookie = try {
-            CookieManager.getInstance()?.getCookie(request.url.toString())
+        val manager = try {
+            CookieManager.getInstance()
         } catch (_: Exception) {
             null
+        } ?: return false
+        val host = request.url.host
+        val scheme = request.url.scheme
+        // cf_clearance may be set for the exact host, the host root, or a parent
+        // domain; gather from all of them so sibling subdomains can reuse it.
+        val urls = listOf(
+            request.url.toString(),
+            "$scheme://$host/",
+            "$scheme://${parentDomain(host)}/"
+        )
+        val merged = mutableMapOf<String, String>()
+        for (url in urls) {
+            manager.getCookie(url)?.let { merged.putAll(parseCookieMap(it)) }
         }
-        return cookie?.let { c ->
-            c.contains("cf_clearance").also { solved ->
-                if (solved) {
-                    Log.d(TAG, "Found cf_clearance cookie for ${request.url.host}")
-                    savedCookies[request.url.host] = parseCookieMap(c)
-                }
-            }
-        } ?: false
+        if (!merged.containsKey("cf_clearance")) return false
+        Log.d(TAG, "Found cf_clearance cookie for $host")
+        savedCookies[host] = merged
+        savedCookies[parentDomain(host)] = merged
+        try {
+            manager.flush()
+        } catch (_: Exception) {
+        }
+        return true
     }
 
     private suspend fun solveCookies(request: Request): Boolean {
         if (trySolveWithSavedCookies(request)) return true
         Log.d(TAG, "Loading webview to solve cloudflare for ${request.url}")
-        try {
-            WebViewResolver(
-                interceptUrl = Regex(".^"),
-                userAgent = null,
-                useOkhttp = false,
-                additionalUrls = listOf(Regex("."))
-            ).resolveUsingWebView(request.url.toString()) {
-                trySolveWithSavedCookies(request)
+        // Deep API/resource URLs often don't render the challenge page in a
+        // WebView (e.g. .png endpoints), so fall back to the host root, where
+        // the interstitial actually runs and sets cf_clearance.
+        val rootUrl = "${request.url.scheme}://${request.url.host}/"
+        val targets = mutableListOf(request.url.toString())
+        if (rootUrl != request.url.toString()) targets.add(rootUrl)
+        for ((index, target) in targets.withIndex()) {
+            if (index > 0) kotlinx.coroutines.delay(800)
+            try {
+                WebViewResolver(
+                    interceptUrl = Regex(".^"),
+                    userAgent = null,
+                    useOkhttp = false,
+                    additionalUrls = listOf(Regex("."))
+                ).resolveUsingWebView(target) {
+                    trySolveWithSavedCookies(request)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "WebView bypass failed for $target: ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "WebView bypass failed: ${e.message}")
-            return false
+            if (trySolveWithSavedCookies(request)) return true
         }
-        return trySolveWithSavedCookies(request)
+        return false
     }
 
     private fun Headers.toMap(): Map<String, String> {

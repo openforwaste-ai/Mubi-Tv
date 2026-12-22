@@ -65,7 +65,7 @@ private const val DEFAULT_EXTERNAL_REPO_URL =
  * working replacement). Skipped at download time only; already-downloaded
  * copies are untouched and remain user-removable.
  */
-private val DEAD_EXTENSION_NAMES = setOf("desicinemas")
+private val DEAD_EXTENSION_NAMES = setOf("desicinemas", "netmirror")
 
 private const val MAX_RESULT_ITEMS = 150
 private const val MAX_RESPONSE_SIZE = 5 * 1024 * 1024L

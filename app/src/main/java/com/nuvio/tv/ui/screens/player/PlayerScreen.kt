@@ -1159,27 +1159,70 @@ fun PlayerScreen(
             }
         }
         val fallbackSubtitleLiftPx = with(LocalDensity.current) { SUBTITLE_CONTROLS_LIFT.toPx() }
-        val playerSurfaceModifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(end = postPlayRecommendationPlayerPadding, top = postPlayRecommendationPlayerPadding)
-            .fillMaxWidth(postPlayRecommendationPlayerWidth)
-            .aspectRatio(16f / 9f)
-            .clip(playerSurfaceShape)
-            .border(
-                BorderStroke(1.dp, Color.White.copy(alpha = postPlayRecommendationPlayerBorderAlpha)),
-                playerSurfaceShape
-            )
-            .then(
-                if (transparentLetterbox && playerSurfaceIsFullscreen) Modifier
-                else Modifier.background(Color.Black)
-            )
-            .zIndex(
-                if (postPlayRecommendationState.isVisible || postPlayRecommendationPlayerWidth < 0.999f) {
-                    2.2f
-                } else {
-                    0f
-                }
-            )
+        // Touch (phone/tablet, NOT TV) windowed mode, like the reference
+        // player, in portrait AND landscape: a 16:9 video box at the top of
+        // the screen with the detail/episodes panel below it. Portrait: the
+        // box spans the full width. Landscape: the box height is capped at
+        // 60% of the screen height (width follows the 16:9 ratio, centred).
+        // TV (leanback) and the post-play shrink keep existing behaviour.
+        val isTouchUi = com.nuvio.tv.ui.mobile.isTouchDevice()
+        val windowedConfig = androidx.compose.ui.platform.LocalConfiguration.current
+        val windowedIsPortrait = windowedConfig.orientation ==
+            android.content.res.Configuration.ORIENTATION_PORTRAIT
+        val windowedBoxWidthDp = if (windowedIsPortrait) {
+            windowedConfig.screenWidthDp.dp
+        } else {
+            minOf(
+                windowedConfig.screenWidthDp.toFloat(),
+                windowedConfig.screenHeightDp * 0.60f * (16f / 9f)
+            ).dp
+        }
+        val windowedBoxHeightDp = windowedBoxWidthDp * 9f / 16f
+        val touchWindowed = isTouchUi &&
+            !postPlayRecommendationState.isVisible &&
+            postPlayRecommendationPlayerWidth >= 0.999f
+        // Confines full-screen popups (audio/subtitles/settings) to the video
+        // box while windowed; plain fillMaxSize otherwise.
+        val windowedOverlayBox = if (touchWindowed) {
+            Modifier.align(Alignment.TopCenter)
+                .width(windowedBoxWidthDp)
+                .height(windowedBoxHeightDp)
+                .clipToBounds()
+        } else {
+            Modifier.fillMaxSize()
+        }
+        val playerSurfaceModifier = if (touchWindowed) {
+            Modifier.align(Alignment.TopCenter)
+                .width(windowedBoxWidthDp)
+                .height(windowedBoxHeightDp)
+                .clip(playerSurfaceShape)
+                .then(
+                    if (transparentLetterbox) Modifier else Modifier.background(Color.Black)
+                )
+                .zIndex(0f)
+        } else {
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(end = postPlayRecommendationPlayerPadding, top = postPlayRecommendationPlayerPadding)
+                .fillMaxWidth(postPlayRecommendationPlayerWidth)
+                .aspectRatio(16f / 9f)
+                .clip(playerSurfaceShape)
+                .border(
+                    BorderStroke(1.dp, Color.White.copy(alpha = postPlayRecommendationPlayerBorderAlpha)),
+                    playerSurfaceShape
+                )
+                .then(
+                    if (transparentLetterbox && playerSurfaceIsFullscreen) Modifier
+                    else Modifier.background(Color.Black)
+                )
+                .zIndex(
+                    if (postPlayRecommendationState.isVisible || postPlayRecommendationPlayerWidth < 0.999f) {
+                        2.2f
+                    } else {
+                        0f
+                    }
+                )
+        }
 
         if (!exitDispatched &&
             !postPlayRecommendationState.isTrailerPlaying &&
@@ -1449,38 +1492,36 @@ fun PlayerScreen(
             )
         }
 
-        if (com.nuvio.tv.ui.mobile.isTouchDevice()) {
-            // AniLife-style portrait ("half screen"): the 16:9 surface already sits
-            // at the top of the root box, so confine the touch chrome to that box
-            // and lay the detail/episodes panel out in the space below it (always
-            // visible, independently scrollable), like the reference player.
-            val playerConfig = androidx.compose.ui.platform.LocalConfiguration.current
-            val isPortraitNow = playerConfig.orientation ==
-                android.content.res.Configuration.ORIENTATION_PORTRAIT
-            val surfaceHeightDp = (playerConfig.screenWidthDp * 9f / 16f).dp
+        if (isTouchUi) {
+            // AniLife-style windowed player (phones/tablets, portrait AND
+            // landscape): touch chrome confined to the 16:9 video box at the
+            // top, detail/episodes panel laid out below it in normal flow
+            // (always visible, independently scrollable). TV: full-screen only.
+            LaunchedEffect(Unit) { viewModel.loadEpisodes() }
             TouchPlayerControls(
                 viewModel = viewModel,
                 onExit = { exitPlayer() },
-                modifier = if (isPortraitNow) {
-                    Modifier.align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .height(surfaceHeightDp)
+                windowed = touchWindowed,
+                modifier = if (touchWindowed) {
+                    Modifier.align(Alignment.TopCenter)
+                        .width(windowedBoxWidthDp)
+                        .height(windowedBoxHeightDp)
                         .clipToBounds()
                 } else {
                     Modifier.fillMaxSize()
                 }
             )
-            if (isPortraitNow && uiState.error == null) {
+            if (touchWindowed && uiState.error == null) {
                 Column(
                     Modifier.align(Alignment.TopStart)
-                        .padding(top = surfaceHeightDp)
+                        .padding(top = windowedBoxHeightDp)
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                 ) {
                     PortraitPlayerPanel(
                         state = uiState,
                         send = { ev -> viewModel.onEvent(ev) },
-                        onEpisodeClick = { video -> viewModel.navigateToEpisode(video) }
+                        onEpisodeClick = { video -> viewModel.playEpisodeFromPanel(video) }
                     )
                     Spacer(Modifier.height(32.dp))
                 }
@@ -1704,6 +1745,7 @@ fun PlayerScreen(
 
         val showClockOverlay = uiState.showControls &&
             uiState.osdClockEnabled &&
+            !isTouchUi &&
             uiState.error == null &&
             !uiState.showLoadingOverlay &&
             !uiState.showPauseOverlay &&
@@ -2195,7 +2237,7 @@ fun PlayerScreen(
             modifier = playerControlsDim
         ) {
             Box(
-                modifier = Modifier.fillMaxSize()
+                modifier = windowedOverlayBox
             ) {
                 val isUsingMpv = uiState.internalPlayerEngine == InternalPlayerEngine.MVP_PLAYER
                 val supportsAssStyleCustomization = uiState.isAssSubtitleSelected && isUsingMpv
@@ -2221,8 +2263,7 @@ fun PlayerScreen(
 
         // Audio track dialog
         if (cinemaStyle) {
-            val menuPlacement = Modifier
-                .fillMaxSize()
+            val menuPlacement = windowedOverlayBox
                 .zIndex(2.6f)
                 .then(playerControlsDim)
             CinemaAudioMenu(uiState, { viewModel.onEvent(it) }, menuPlacement)
@@ -2251,8 +2292,7 @@ fun PlayerScreen(
                 },
                 onNightModeChange = { viewModel.onEvent(PlayerEvent.OnSetNightMode(it)) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = windowedOverlayBox
                     .zIndex(2.6f)
                     .then(playerControlsDim)
             )
@@ -2281,8 +2321,7 @@ fun PlayerScreen(
                 onOpenSyncPanel = { viewModel.onEvent(PlayerEvent.OnOpenSubtitleSyncPanel) },
                 onEvent = { viewModel.onEvent(it) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = windowedOverlayBox
                     .zIndex(2.6f)
                     .then(playerControlsDim)
             )
@@ -2330,8 +2369,7 @@ fun PlayerScreen(
                 !(uiState.showSpeedDialog || uiState.showDiscTitlesDialog) &&
                 !uiState.showMoreDialog,
             onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissSubtitleTimingDialog) },
-            modifier = Modifier
-                .fillMaxSize()
+            modifier = windowedOverlayBox
                 .zIndex(2.35f)
                 .then(playerControlsDim),
             captureKeys = false,

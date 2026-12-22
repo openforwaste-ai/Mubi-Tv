@@ -1,8 +1,0 @@
-{
-    "name": "NetMirror",
-    "description": "NetMirror (netmirror.movie) - Netflix, Prime Video and Hotstar mirrors",
-    "manifestVersion": 1,
-    "pluginLists": [
-        "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/cloudstream-repo/plugins.json"
-    ]
-}

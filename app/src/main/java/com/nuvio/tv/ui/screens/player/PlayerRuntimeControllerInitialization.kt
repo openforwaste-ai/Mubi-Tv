@@ -198,6 +198,10 @@ internal fun PlayerRuntimeController.initializePlayer(
         _uiState.update { it.copy(error = context.getString(R.string.player_error_no_stream_url), showLoadingOverlay = false) }
         return
     }
+    // Eagerly load the episode list for series so the below-player panel (and
+    // prev/next) have data as soon as playback starts, without opening the
+    // episodes panel first. Guarded inside (series only, once).
+    loadEpisodesIfNeeded()
     mpvMediaLoadPrepared = false
     styledSubtitles.clear()
     val afrPreflightToken = afrPreflightGate.token()

@@ -54,6 +54,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.nuvio.tv.domain.model.Video
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import com.nuvio.tv.ui.screens.detail.formatReleaseDate
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
@@ -278,7 +281,7 @@ private fun TouchSeekBar(
 }
 
 @Composable
-fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, modifier: Modifier = Modifier.fillMaxSize()) {
+fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed: Boolean = false, modifier: Modifier = Modifier.fillMaxSize()) {
     val state by viewModel.uiState.collectAsState()
     val timeline by viewModel.playbackTimeline.collectAsState()
     val view = LocalView.current
@@ -301,7 +304,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, modifier
     val isLandscape = config.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ||
         config.screenWidthDp > config.screenHeightDp
     // Portrait windowed player (video is a 16:9 box at the top): compact chrome.
-    val compact = !isLandscape
+    val compact = windowed || !isLandscape
+    // Landscape windowed box is wide (like the reference): keep the full
+    // transport row and +30s pill there; portrait box keeps play-only centre.
+    val wideCompact = windowed && isLandscape
 
     // Video only: hide the status and navigation bars while the player is open.
     DisposableEffect(activity) {
@@ -535,7 +541,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, modifier
         }
 
         // ---- Center transport row (compact portrait: play/pause only) ----
-        if (compact) {
+        if (compact && !wideCompact) {
             Box(Modifier.align(Alignment.Center)) {
                 BigPlayPause(state.isPlaying, buttonSize = 64.dp) { send(PlayerEvent.OnPlayPause) }
             }
@@ -557,7 +563,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, modifier
         }
         }
         // ---- "+30S" floating pill (right of center row) — jumps 30s as in reference ----
-        if (!compact) {
+        if (!compact || wideCompact) {
             Box(
                 Modifier.align(Alignment.CenterEnd).padding(end = 28.dp).offset(y = (-56).dp)
             ) {
@@ -736,10 +742,20 @@ fun PortraitPlayerPanel(state: PlayerUiState, send: (PlayerEvent) -> Unit, onEpi
                     Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF3A3A3E)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        seriesName.take(1).uppercase(),
-                        color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold
-                    )
+                    val backdropUrl = state.backdrop?.takeIf { it.isNotBlank() }
+                    if (backdropUrl != null) {
+                        AsyncImage(
+                            model = backdropUrl,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Text(
+                            seriesName.take(1).uppercase(),
+                            color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -781,7 +797,7 @@ fun PortraitPlayerPanel(state: PlayerUiState, send: (PlayerEvent) -> Unit, onEpi
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val seasonLabel = state.currentSeason?.let { "Season $it \u25BE" } ?: "All \u25BE"
+                val seasonLabel = (state.episodesSelectedSeason ?: state.currentSeason)?.let { "Season $it \u25BE" } ?: "All \u25BE"
                 Box(
                     Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2A2E))
                         .clickable { send(PlayerEvent.OnShowEpisodesPanel) }
@@ -810,42 +826,88 @@ fun PortraitPlayerPanel(state: PlayerUiState, send: (PlayerEvent) -> Unit, onEpi
                 }
             }
             Spacer(Modifier.height(12.dp))
-            // Episode list (filter applied locally; tap opens existing episodes panel flow)
+            // Episode list (filter applied locally). Rows mirror the side-panel
+            // episode list: thumbnail with S/E badge, title, air date and a
+            // two-line overview. Tap plays the episode on the current server.
             val filtered = if (filter.isBlank()) state.episodes else state.episodes.filter {
                 it.title.contains(filter, ignoreCase = true)
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                filtered.take(40).forEach { ep ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                filtered.take(100).forEach { ep ->
                     val isCurrent = ep.id == state.currentVideoId
+                    val epDate = ep.released?.let { formatReleaseDate(it) }?.takeIf { it.isNotBlank() }
                     Row(
                         Modifier.fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (isCurrent) Color(0xFF3A3320) else Color.Transparent)
+                            .background(if (isCurrent) Color(0xFF3A3320) else Color(0xFF1C1C1F))
                             .clickable(enabled = !isCurrent) { onEpisodeClick(ep) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        val badge = ep.episode?.let { "EP %03d".format(it) } ?: "EP"
                         Box(
-                            Modifier.clip(RoundedCornerShape(8.dp))
-                                .background(if (isCurrent) accent else Color(0xFF3A3A3E))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                            Modifier.width(130.dp).height(90.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF2A2A2E))
                         ) {
-                            Text(
-                                badge,
-                                color = if (isCurrent) Color.Black else Color.White,
-                                fontSize = 12.sp, fontWeight = FontWeight.Bold
-                            )
+                            val thumb = ep.thumbnail?.takeIf { it.isNotBlank() }
+                            if (thumb != null) {
+                                AsyncImage(
+                                    model = thumb,
+                                    contentDescription = ep.title,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                            val code = if (ep.season != null && ep.episode != null) {
+                                "S${ep.season} E${ep.episode}"
+                            } else {
+                                ep.episode?.let { "EP %03d".format(it) }
+                            }
+                            if (code != null) {
+                                Box(
+                                    Modifier.align(Alignment.BottomStart)
+                                        .padding(6.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color.Black.copy(alpha = 0.75f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(code, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                            if (isCurrent) {
+                                Box(
+                                    Modifier.align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.7f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Filled.PlayArrow, "Now playing", tint = accent, modifier = Modifier.size(14.dp))
+                                }
+                            }
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(ep.title, color = Color.White, fontSize = 15.sp, maxLines = 1)
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(ep.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            if (epDate != null) {
+                                Text(epDate, color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp)
+                            }
+                            val epOverview = ep.overview?.takeIf { it.isNotBlank() }
+                            if (epOverview != null) {
+                                Text(
+                                    epOverview,
+                                    color = Color.White.copy(alpha = 0.75f),
+                                    fontSize = 13.sp,
+                                    maxLines = 2
+                                )
+                            }
                             if (isCurrent) {
                                 Text("Now playing", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             }
-                        }
-                        if (isCurrent) {
-                            Icon(Icons.Filled.PlayArrow, "Now playing", tint = accent, modifier = Modifier.size(20.dp))
                         }
                     }
                 }

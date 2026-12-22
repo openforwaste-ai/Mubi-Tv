@@ -246,6 +246,12 @@ class PlayerViewModel @Inject constructor(
     /** Portrait panel episode tap: navigate to that episode via the host exit. */
     fun navigateToEpisode(video: Video) = controller.navigateToEpisode(video)
 
+    /** Below-player panel episode tap: switch in-player on the current server. */
+    fun playEpisodeFromPanel(video: Video) = controller.playEpisodeWithCurrentServer(video)
+
+    /** Kick off the (guarded, once) episode-list load for series. */
+    fun loadEpisodes() = controller.loadEpisodesIfNeeded()
+
     fun stopAndRelease() {
         postPlayRecommendationController.stop()
         controller.stopAndRelease()
