@@ -2835,6 +2835,11 @@ private fun MetaDetailsContent(
                         } else {
                             null
                         },
+                        onPlayFromBeginningClick = if (!shufflePoolEmpty && isPlayEnabled && nextToWatch?.isResume == true) {
+                            { heroPlayStartFromBeginningClick() }
+                        } else {
+                            null
+                        },
                         isInLibrary = isInLibrary,
                         onToggleLibrary = onToggleLibrary,
                         onLibraryLongPress = onLibraryLongPress,

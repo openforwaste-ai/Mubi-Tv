@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import android.util.Log
 import com.nuvio.tv.data.local.LastPlayedStream
 import kotlinx.coroutines.launch
 
@@ -19,7 +20,8 @@ internal fun PlayerRuntimeController.rememberLastPlayedStream(
     val videoKey = currentVideoId?.takeIf { it.isNotBlank() } ?: return
     if (addonName.isNullOrBlank()) return
     scope.launch {
-        val addonBaseUrl = streamAddonsFor(videoKey)
+        val addonBaseUrl = runCatching { streamAddonsFor(videoKey) }
+            .getOrDefault(emptyList())
             .firstOrNull { it.displayName.equals(addonName, true) || it.name.equals(addonName, true) }
             ?.baseUrl
         val remembered = LastPlayedStream(
@@ -30,6 +32,11 @@ internal fun PlayerRuntimeController.rememberLastPlayedStream(
             infoHash = infoHash,
             fileIdx = fileIdx
         )
-        runCatching { lastPlayedStreamStore.save(contentKey, videoKey, remembered) }
+        val saved = runCatching { lastPlayedStreamStore.save(contentKey, videoKey, remembered) }
+        Log.d(
+            "NuvioLastStream",
+            "capture content=$contentKey video=$videoKey addon=$addonName " +
+                "hasBaseUrl=${addonBaseUrl != null} infoHash=${infoHash != null} saved=${saved.isSuccess}"
+        )
     }
 }

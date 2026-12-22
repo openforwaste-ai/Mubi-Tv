@@ -123,6 +123,7 @@ fun HeroContentSection(
     onPlayClick: () -> Unit,
     isPlayEnabled: Boolean = true,
     onPlayLongPress: (() -> Unit)? = null,
+    onPlayFromBeginningClick: (() -> Unit)? = null,
     isInLibrary: Boolean,
     onToggleLibrary: () -> Unit,
     onLibraryLongPress: () -> Unit,
@@ -324,6 +325,16 @@ fun HeroContentSection(
                                     onPlayFocusRestored()
                                 }
                             )
+
+                            if (onPlayFromBeginningClick != null) {
+                                PlayButton(
+                                    text = stringResource(R.string.cw_action_start_from_beginning),
+                                    enabled = isPlayEnabled,
+                                    onClick = onPlayFromBeginningClick,
+                                    onFocusRestored = onHeroActionFocused,
+                                    showIcon = false
+                                )
+                            }
 
                             if (cinema && trailerAvailable) {
                                 PlayButton(

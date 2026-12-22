@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -859,6 +860,105 @@ fun PortraitPlayerPanel(
                                 recMeta,
                                 color = Color.White.copy(alpha = 0.55f),
                                 fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (recommendations.isNotEmpty()) {
+            // Cast row fills the movie panel below the suggestions.
+            val cast = state.castMembers.take(12)
+            if (cast.isNotEmpty()) {
+                Spacer(Modifier.height(22.dp))
+                Text("Cast", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    cast.forEach { member ->
+                        Column(
+                            Modifier.width(72.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                Modifier.size(72.dp).clip(CircleShape).background(Color(0xFF2A2A2E)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val photo = member.photo?.takeIf { it.isNotBlank() }
+                                if (photo != null) {
+                                    AsyncImage(
+                                        model = photo,
+                                        contentDescription = member.name,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    Text(
+                                        member.name.take(1).uppercase(),
+                                        color = Color.White,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                            Text(
+                                member.name,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                textAlign = TextAlign.Center
+                            )
+                            val character = member.character?.takeIf { it.isNotBlank() }
+                            if (character != null) {
+                                Text(
+                                    character,
+                                    color = Color.White.copy(alpha = 0.55f),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            // Same suggestions as landscape backdrop cards, so the panel
+            // keeps filling instead of ending in blank space.
+            val backdropRecs = recommendations.filter { !it.backdrop.isNullOrBlank() }
+            if (backdropRecs.isNotEmpty()) {
+                Spacer(Modifier.height(22.dp))
+                Text("More to Explore", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    backdropRecs.forEach { rec ->
+                        Column(
+                            Modifier.width(200.dp).clickable { onRecommendationClick(rec) },
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                Modifier.width(200.dp).height(112.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF2A2A2E))
+                            ) {
+                                AsyncImage(
+                                    model = rec.backdrop,
+                                    contentDescription = rec.title,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                            Text(
+                                rec.title,
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
                             )
                         }

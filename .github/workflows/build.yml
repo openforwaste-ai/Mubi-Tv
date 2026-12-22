@@ -97,6 +97,12 @@ jobs:
           if not (bad or lint or m or cerr):
               print("No problems found.")
           PY
+      - run: |
+          APK=$(ls app/build/outputs/apk/full/release/*universal*.apk | head -1)
+          echo "APK: $APK ($(stat -c%s "$APK") bytes)"
+          unzip -l "$APK" | grep -E "lib/[^/]+/" | awk '{print $4}' | cut -d/ -f2 | sort | uniq -c
+          unzip -l "$APK" | sort -rn | head -20
+        if: matrix.title == 'Build APK'
       - uses: actions/upload-artifact@v4
         if: matrix.title == 'Build APK'
         with:

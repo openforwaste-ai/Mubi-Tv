@@ -59,6 +59,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -434,17 +435,48 @@ class StreamScreenViewModel @Inject constructor(
         val cid = contentId?.takeIf { it.isNotBlank() } ?: return null
         if (videoId.isBlank()) return null
         if (serverStreams.isNativeRequest(videoId)) return null
-        val remembered = lastPlayedStreamStore.load(cid, videoId) ?: return null
+        val remembered = lastPlayedStreamStore.load(cid, videoId)
+        if (remembered == null) {
+            Log.d("NuvioLastStream", "fast-path miss: no memory for content=$cid video=$videoId")
+            return null
+        }
         val installed = addonRepository.getInstalledAddons().first().enabledAddons()
         val addon = installed.firstOrNull { candidate ->
             (remembered.addonBaseUrl != null &&
                 candidate.baseUrl.equals(remembered.addonBaseUrl, ignoreCase = true)) ||
                 candidate.displayName.equals(remembered.addonName, ignoreCase = true) ||
-                candidate.name.equals(remembered.addonName, ignoreCase = true)
-        } ?: return null
+                candidate.name.equals(remembered.addonName, ignoreCase = true) ||
+                candidate.id.equals(remembered.addonName, ignoreCase = true)
+        } ?: installed.firstOrNull { candidate ->
+            remembered.addonName.isNotBlank() &&
+                (candidate.displayName.contains(remembered.addonName, ignoreCase = true) ||
+                    remembered.addonName.contains(candidate.displayName, ignoreCase = true))
+        }
+        if (addon == null) {
+            Log.d(
+                "NuvioLastStream",
+                "fast-path miss: addon not installed addon=${remembered.addonName} " +
+                    "hasBaseUrl=${remembered.addonBaseUrl != null} installed=${installed.map { it.displayName }}"
+            )
+            return null
+        }
         val result = streamRepository.getStreamsFromAddon(addon, contentType, videoId)
-        val streams = (result as? NetworkResult.Success)?.data?.takeIf { it.isNotEmpty() } ?: return null
-        return matchRememberedStream(streams, remembered)
+        val streams = (result as? NetworkResult.Success)?.data?.takeIf { it.isNotEmpty() }
+        if (streams == null) {
+            Log.d(
+                "NuvioLastStream",
+                "fast-path miss: addon fetch failed/empty addon=${addon.displayName} " +
+                    "result=${result?.let { it::class.simpleName }}"
+            )
+            return null
+        }
+        val matched = matchRememberedStream(streams, remembered)
+        Log.d(
+            "NuvioLastStream",
+            "fast-path ${if (matched != null) "HIT" else "miss"}: addon=${addon.displayName} " +
+                "streams=${streams.size} matched=${matched?.name}"
+        )
+        return matched
     }
 
     private fun matchRememberedStream(
@@ -643,22 +675,29 @@ class StreamScreenViewModel @Inject constructor(
                 )
             }
 
-            // Resume fast-path (see tryRememberedStream): same server, same
-            // quality, immediately -- no all-source search for content that
-            // is already in progress.
-            if (!manualSelection && !autoPlayHandledForSession && !resolvedAutoPlayTarget) {
-                val rememberedStream = withTimeoutOrNull(12_000L) { tryRememberedStream() }
-                if (rememberedStream != null) {
-                    autoPlayHandledForSession = true
-                    resolvedAutoPlayTarget = true
-                    updateUiStateIfChanged {
-                        it.copy(
-                            autoPlayStream = rememberedStream,
-                            isDirectAutoPlayFlow = true,
-                            showDirectAutoPlayOverlay = true,
-                            autoPlayDecided = true
-                        )
-                    }
+            // Resume fast-path (see tryRememberedStream): fetch only the
+            // addon that last played this video, concurrently with the
+            // normal search below. If the match lands first (or by the time
+            // the search settles), it wins and playback starts right away
+            // on the same server + quality.
+            val rememberedStreamDeferred = if (!manualSelection && !autoPlayHandledForSession) {
+                newScope.async {
+                    runCatching { withTimeoutOrNull(30_000L) { tryRememberedStream() } }.getOrNull()
+                }
+            } else {
+                null
+            }
+
+            fun applyRememberedStream(stream: com.nuvio.tv.domain.model.Stream) {
+                autoPlayHandledForSession = true
+                resolvedAutoPlayTarget = true
+                updateUiStateIfChanged {
+                    it.copy(
+                        autoPlayStream = stream,
+                        isDirectAutoPlayFlow = true,
+                        showDirectAutoPlayOverlay = true,
+                        autoPlayDecided = true
+                    )
                 }
             }
 
@@ -690,6 +729,15 @@ class StreamScreenViewModel @Inject constructor(
             } else null
 
             fun applySuccess(addonStreamGroups: List<AddonStreams>, isAllLoaded: Boolean) {
+                if (!autoPlayHandledForSession && !resolvedAutoPlayTarget &&
+                    rememberedStreamDeferred?.isCompleted == true
+                ) {
+                    val rememberedStream = rememberedStreamDeferred.await()
+                    if (rememberedStream != null) {
+                        applyRememberedStream(rememberedStream)
+                        return
+                    }
+                }
                 val orderedAddonStreams = StreamAutoPlaySelector.orderAddonStreams(
                     addonStreamGroups,
                     sourceOrder,
@@ -1178,6 +1226,12 @@ class StreamScreenViewModel @Inject constructor(
             // being fetched — which makes OnResume think there is nothing
             // left to do when the user returns from the player.
             streamLoadInner.join()
+            if (!autoPlayHandledForSession && !resolvedAutoPlayTarget && rememberedStreamDeferred != null) {
+                val rememberedStream = rememberedStreamDeferred.await()
+                if (rememberedStream != null) {
+                    applyRememberedStream(rememberedStream)
+                }
+            }
             // Only mark completed if the coroutine was NOT cancelled.
             // ensureActive() throws CancellationException if the scope
             // was cancelled (e.g. user selected a stream and navigated
