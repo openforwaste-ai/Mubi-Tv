@@ -20,6 +20,7 @@ import com.nuvio.tv.data.repository.TraktRelatedService
 import com.nuvio.tv.data.simkl.SimklAuthRepository
 import com.nuvio.tv.data.simkl.SimklRelatedService
 import com.nuvio.tv.data.trailer.TrailerService
+import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.repository.MetaRepository
@@ -101,6 +102,11 @@ internal class PostPlayRecommendationController(
 
     private val _uiState = MutableStateFlow(PostPlayRecommendationUiState())
     val uiState: StateFlow<PostPlayRecommendationUiState> = _uiState.asStateFlow()
+
+    private val _panelRecommendations = MutableStateFlow<List<PostPlayRecommendation>>(emptyList())
+    val panelRecommendations: StateFlow<List<PostPlayRecommendation>> = _panelRecommendations.asStateFlow()
+
+    private var panelRecommendationsJob: Job? = null
 
     private var recommendationJob: Job? = null
     private var recommendationSelectionJob: Job? = null
@@ -204,6 +210,8 @@ internal class PostPlayRecommendationController(
     }
 
     fun stop() {
+        panelRecommendationsJob?.cancel()
+        panelRecommendationsJob = null
         clearRecommendationState()
         lastSnapshot = null
         lastPlaybackIdentity = null
@@ -405,6 +413,39 @@ internal class PostPlayRecommendationController(
             lastSnapshot?.let(::evaluate)
             prefetchRecommendationDetails(preferences)
             recommendationJob = null
+        }
+    }
+
+    /**
+     * "More Like This" suggestions for the below-player panel (movies).
+     * Reuses the post-play pipeline (current meta -> candidates -> resolved
+     * recommendations) but exposes the full resolved list for the panel row
+     * instead of the single post-play recommendation.
+     */
+    fun loadPanelRecommendations() {
+        if (panelRecommendationsJob != null || _panelRecommendations.value.isNotEmpty()) return
+        panelRecommendationsJob = scope.launch {
+            try {
+                val meta = loadCurrentMeta() ?: return@launch
+                val contentType = resolvePostPlayContentType(
+                    apiType = playbackController.contentType,
+                    fallback = meta.type
+                ) ?: return@launch
+                if (contentType != ContentType.MOVIE) return@launch
+                val candidates = loadCandidates(meta).take(12)
+                if (candidates.isEmpty()) return@launch
+                val preferences = loadRatingPreferences()
+                val resolved = candidates.mapNotNull { candidate ->
+                    runCatching { resolveCandidate(candidate).recommendation }.getOrNull()
+                }
+                _panelRecommendations.value = resolved.map {
+                    it.copy(showStandardRatings = preferences.showStandardRatings)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+            }
+            panelRecommendationsJob = null
         }
     }
 

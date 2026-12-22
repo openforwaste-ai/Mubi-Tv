@@ -248,6 +248,8 @@ fun PlayerScreen(
         }
     }
     val postPlayRecommendationState by viewModel.postPlayRecommendationUiState.collectAsState()
+    val panelRecommendations by viewModel.panelRecommendations.collectAsState()
+    LaunchedEffect(Unit) { viewModel.loadPanelRecommendations() }
     val effectiveAutoplayEnabled by viewModel.effectiveAutoplayEnabled.collectAsState(initial = false)
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
@@ -1491,7 +1493,7 @@ fun PlayerScreen(
 
         LoadingOverlay(
             visible = (uiState.showLoadingOverlay || uiState.showEpisodeAutoPlayLoadingOverlay) &&
-                uiState.error == null && !postPlayRecommendationState.isVisible,
+                uiState.error == null && !uiState.showEpisodeStreams && !postPlayRecommendationState.isVisible,
             backdropUrl = uiState.backdrop,
             logoUrl = uiState.logo,
             title = uiState.title,
@@ -1565,7 +1567,9 @@ fun PlayerScreen(
                     PortraitPlayerPanel(
                         state = uiState,
                         send = { ev -> viewModel.onEvent(ev) },
-                        onEpisodeClick = { video -> viewModel.playEpisodeFromPanel(video) }
+                        onEpisodeClick = { video -> viewModel.playEpisodeFromPanel(video) },
+                        recommendations = panelRecommendations,
+                        onRecommendationClick = { rec -> onPlayRecommendation(rec, true) }
                     )
                     Spacer(Modifier.height(32.dp))
                 }

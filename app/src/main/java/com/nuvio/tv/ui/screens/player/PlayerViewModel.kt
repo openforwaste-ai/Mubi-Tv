@@ -219,6 +219,11 @@ class PlayerViewModel @Inject constructor(
     val postPlayRecommendationUiState: StateFlow<PostPlayRecommendationUiState>
         get() = postPlayRecommendationController.uiState
 
+    val panelRecommendations: StateFlow<List<PostPlayRecommendation>>
+        get() = postPlayRecommendationController.panelRecommendations
+
+    fun loadPanelRecommendations() = postPlayRecommendationController.loadPanelRecommendations()
+
     val effectiveAutoplayEnabled = playerSettingsDataStore.playerSettings
         .map(StreamAutoPlayPolicy::isEffectivelyEnabled)
         .distinctUntilChanged()

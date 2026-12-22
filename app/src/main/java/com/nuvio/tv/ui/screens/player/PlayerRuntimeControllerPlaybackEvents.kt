@@ -2149,6 +2149,7 @@ fun PlayerRuntimeController.onEvent(
                     isLoadingEpisodeStreams = false
                 )
             }
+            restoreStreamAfterCancelledSwitch()
         }
         is PlayerEvent.OnEpisodeSeasonSelected -> {
             selectEpisodesSeason(event.season)

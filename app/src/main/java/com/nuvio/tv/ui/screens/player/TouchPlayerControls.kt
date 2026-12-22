@@ -431,8 +431,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             // Like VLC: left third = back 10s, middle = play/pause, right third = forward 10s.
                             val third = size.width / 3f
                             when {
-                                it.x < third -> send(PlayerEvent.OnSeekBy(-skipMs))
-                                it.x > third * 2 -> send(PlayerEvent.OnSeekBy(skipMs))
+                                it.x < third -> send(PlayerEvent.OnSeekBy(-10_000L))
+                                it.x > third * 2 -> send(PlayerEvent.OnSeekBy(10_000L))
                                 else -> send(PlayerEvent.OnPlayPause)
                             }
                         }
@@ -562,14 +562,14 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 send(PlayerEvent.OnPreviousEpisode)
             }
             if (state.skipButtonEnabled) {
-                SeekCircleButton("-${state.skipButtonSeconds}s", compact) {
-                    send(PlayerEvent.OnSeekBy(-skipMs))
+                SeekCircleButton("-10s", compact) {
+                    send(PlayerEvent.OnSeekBy(-10_000L))
                 }
             }
             BigPlayPause(state.isPlaying, buttonSize = if (compact) 64.dp else 84.dp) { send(PlayerEvent.OnPlayPause) }
             if (state.skipButtonEnabled) {
-                SeekCircleButton("+${state.skipButtonSeconds}s", compact) {
-                    send(PlayerEvent.OnSeekBy(skipMs))
+                SeekCircleButton("+10s", compact) {
+                    send(PlayerEvent.OnSeekBy(10_000L))
                 }
             }
             RoundIconButton(Icons.Filled.SkipNext, "Next episode", enabled = hasNext) {
@@ -616,7 +616,27 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TimePill(clock(position))
-                TimePill("-" + clock((duration - position).coerceAtLeast(0L)), emphasis = 0.68f)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (state.skipButtonEnabled) {
+                        Box(
+                            Modifier.clip(RoundedCornerShape(50))
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .clickable { send(PlayerEvent.OnSeekBy(skipMs)) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                "+${state.skipButtonSeconds.coerceIn(5, 300)}s",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    TimePill("-" + clock((duration - position).coerceAtLeast(0L)), emphasis = 0.68f)
+                }
             }
             Spacer(Modifier.height(6.dp))
             Row(
@@ -701,7 +721,13 @@ private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Uni
  * existing panel/navigation events so playback switching stays host-driven.
  */
 @Composable
-fun PortraitPlayerPanel(state: PlayerUiState, send: (PlayerEvent) -> Unit, onEpisodeClick: (Video) -> Unit) {
+fun PortraitPlayerPanel(
+    state: PlayerUiState,
+    send: (PlayerEvent) -> Unit,
+    onEpisodeClick: (Video) -> Unit,
+    recommendations: List<PostPlayRecommendation> = emptyList(),
+    onRecommendationClick: (PostPlayRecommendation) -> Unit = {}
+) {
     val accent = Color(0xFFFFC107)
     var expanded by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("") }
@@ -782,6 +808,59 @@ fun PortraitPlayerPanel(state: PlayerUiState, send: (PlayerEvent) -> Unit, onEpi
         // Source chips
         Spacer(Modifier.height(14.dp))
         PortraitSourceChips(state, send)
+        // Movie suggestions ("More Like This"): fills the panel for movies,
+        // which have no episode list below.
+        if (recommendations.isNotEmpty()) {
+            Spacer(Modifier.height(20.dp))
+            Text("More Like This", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                recommendations.forEach { rec ->
+                    Column(
+                        Modifier.width(110.dp).clickable { onRecommendationClick(rec) },
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            Modifier.width(110.dp).height(165.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF2A2A2E))
+                        ) {
+                            val poster = rec.poster?.takeIf { it.isNotBlank() }
+                            if (poster != null) {
+                                AsyncImage(
+                                    model = poster,
+                                    contentDescription = rec.title,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                        }
+                        Text(
+                            rec.title,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2
+                        )
+                        val recMeta = listOfNotNull(
+                            rec.releaseInfo?.takeIf { it.isNotBlank() },
+                            rec.rating?.let { "\u2605 %.1f".format(it) }
+                        ).joinToString("  \u00B7  ")
+                        if (recMeta.isNotBlank()) {
+                            Text(
+                                recMeta,
+                                color = Color.White.copy(alpha = 0.55f),
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
         // Episodes header
         if (state.episodes.isNotEmpty()) {
             Spacer(Modifier.height(20.dp))

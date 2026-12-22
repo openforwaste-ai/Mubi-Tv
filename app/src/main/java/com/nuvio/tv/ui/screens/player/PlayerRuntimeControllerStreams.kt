@@ -1393,6 +1393,55 @@ private fun PlayerRuntimeController.selectPreferredServerStream(
     ).firstOrNull() ?: pool.first()
 }
 
+/**
+ * AniLife-style instant episode switch: stop the current video on the spot
+ * (full player teardown, exactly like switchToEpisodeStreamCommon does) and
+ * show the loading screen while the next episode's stream is being found,
+ * instead of letting the current episode keep playing in the background.
+ * The snapshot is flushed here, while the position is still valid; the
+ * switch path skips its own flush via flushedAtCutUrl. If the user cancels
+ * (stream picker dismissed), restoreStreamAfterCancelledSwitch restarts
+ * the episode that was playing.
+ */
+internal fun PlayerRuntimeController.beginInstantEpisodeSwitch() {
+    if (flushedAtCutUrl == null && currentStreamUrl.isNotBlank()) {
+        flushPlaybackSnapshotForSwitchOrExit()
+        flushedAtCutUrl = currentStreamUrl
+    }
+    if (cutRestoreUrl.isNullOrBlank() && currentStreamUrl.isNotBlank()) {
+        cutRestoreUrl = currentStreamUrl
+        cutRestorePositionMs = currentPlaybackPositionMs() ?: 0L
+    }
+    releasePlayer(flushPlaybackState = false)
+    _uiState.update {
+        it.copy(
+            showLoadingOverlay = true,
+            isEpisodeAutoPlaySearching = true,
+            showPlayerLoadingStatus = true,
+            loadingMessage = context.getString(com.nuvio.tv.R.string.player_loading_preparing),
+            loadingProgress = null,
+            error = null
+        )
+    }
+}
+
+internal fun PlayerRuntimeController.restoreStreamAfterCancelledSwitch() {
+    val url = cutRestoreUrl ?: return
+    val position = cutRestorePositionMs
+    cutRestoreUrl = null
+    flushedAtCutUrl = null
+    if (currentStreamUrl != url) return
+    _uiState.update {
+        it.copy(
+            showLoadingOverlay = true,
+            isEpisodeAutoPlaySearching = false,
+            loadingMessage = context.getString(com.nuvio.tv.R.string.player_loading_preparing),
+            error = null
+        )
+    }
+    scheduleDeferredPlayerReinitialize(fromPositionMs = position)
+}
+
 internal fun PlayerRuntimeController.loadStreamsForEpisode(
     video: Video,
     forceRefresh: Boolean,
@@ -1406,6 +1455,9 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(
         return
     }
 
+    if (video.id != currentVideoId) {
+        beginInstantEpisodeSwitch()
+    }
     val requestKey = buildEpisodeRequestKey(type = type, video = video)
     episodeStreamsScope?.cancel()
     episodeStreamsScope = null
@@ -2021,7 +2073,12 @@ private fun PlayerRuntimeController.switchToEpisodeStreamCommon(
     stillWatchingPromptJob?.cancel()
     stillWatchingPromptJob = null
     streamRepository.setLocalPluginSearchPaused(true)
-    flushPlaybackSnapshotForSwitchOrExit()
+    val alreadyFlushedAtCut = flushedAtCutUrl != null && flushedAtCutUrl == currentStreamUrl
+    flushedAtCutUrl = null
+    cutRestoreUrl = null
+    if (!alreadyFlushedAtCut) {
+        flushPlaybackSnapshotForSwitchOrExit()
+    }
 
     val targetVideo = forcedTargetVideo
         ?: _uiState.value.episodes.firstOrNull { it.id == _uiState.value.episodeStreamsForVideoId }
@@ -2231,6 +2288,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
     ) {
         return
     }
+
+    beginInstantEpisodeSwitch()
 
     if (type.equals("cloud", ignoreCase = true)) {
         playNextCloudLibraryFile(nextVideo = nextVideo, userInitiated = userInitiated)

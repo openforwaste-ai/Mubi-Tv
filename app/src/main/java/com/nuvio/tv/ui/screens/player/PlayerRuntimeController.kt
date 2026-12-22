@@ -637,6 +637,11 @@ class PlayerRuntimeController(
     // episodes on the same server keeps the same quality/audio flavour.
     internal var lastPlayedResolution: Int? = null
     internal var lastPlayedStreamTokens: Set<String> = emptySet()
+    // Instant-cut episode switch: stream to return to if the switch is
+    // cancelled (picker dismissed), plus the snapshot-flush guard.
+    internal var cutRestoreUrl: String? = null
+    internal var cutRestorePositionMs: Long = 0L
+    internal var flushedAtCutUrl: String? = null
     internal var recordedPluginPlayIdentity: String? = null
     // Per-device delay + current stream's behaviorHints.audioDelayMs + the user's tweak on that stream.
     internal var audioDelayParts: AudioDelayParts = AudioDelayParts().withStream(navigationArgs.audioDelayMs ?: 0, navigationArgs.audioDelayLanguage)
