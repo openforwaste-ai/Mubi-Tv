@@ -624,6 +624,22 @@ async function handle(req, res) {
         } catch (e) {
           report.search = { error: String((e && e.message) || e) };
         }
+        // Probe alternate bases for the API paths (the resolved host may
+        // block this IP while a bootstrap domain serves the same API).
+        report.probes = [];
+        for (const b of [report.apiBase, "https://mobiledetects.com", "https://netmirror.movie"]) {
+          const r = await fetchJson(`${b}/newtv/search.php?s=${encodeURIComponent("Avengers Endgame")}`, {
+            headers: apiHeaders(),
+          });
+          report.probes.push({
+            base: b,
+            status: r.status,
+            ok: r.ok,
+            keys: r.data && typeof r.data === "object" ? Object.keys(r.data) : null,
+            count: Array.isArray(r.data?.searchResult) ? r.data.searchResult.length : null,
+            error: r.error || null,
+          });
+        }
       }
       report.ms = Date.now() - started;
       return sendJson(res, 200, report);
