@@ -7,6 +7,8 @@ import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.CatalogDescriptor
 import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.model.enabledAddons
+import com.nuvio.tv.data.local.LayoutPreferenceDataStore
+import kotlinx.coroutines.flow.first
 
 internal data class LocalHomeCatalogSettingsState(
     val orderKeys: List<String> = emptyList(),
@@ -165,4 +167,39 @@ private fun CatalogDescriptor.shouldShowOnHomeForSync(): Boolean {
         return false
     }
     return !hasExplicitShowInHome || showInHome
+}
+
+/**
+ * Disables every addon catalog on Home (used when the TMDB Discover pack
+ * becomes the default home feed). Unions into the persisted disabled set
+ * so per-catalog re-enables from Reorder Home Catalogs stay respected for
+ * anything not in this enumeration.
+ */
+internal suspend fun disableAllAddonCatalogsOnHome(
+    addons: List<Addon>,
+    layoutPreferenceDataStore: LayoutPreferenceDataStore
+) {
+    val keys = buildSet {
+        addons.forEach { addon ->
+            addon.catalogs
+                .filterNot { it.isSearchOnlyCatalog() }
+                .forEach { catalog ->
+                    add(homeCatalogKey(addon.id, catalog.apiType, catalog.id))
+                    add(
+                        homeLegacyDisabledCatalogKey(
+                            addonBaseUrl = addon.baseUrl,
+                            type = catalog.apiType,
+                            catalogId = catalog.id,
+                            catalogName = catalog.name
+                        )
+                    )
+                }
+        }
+    }
+    if (keys.isEmpty()) return
+    val current = layoutPreferenceDataStore.disabledHomeCatalogKeys.first().toSet()
+    val merged = current + keys
+    if (merged != current) {
+        layoutPreferenceDataStore.setDisabledHomeCatalogKeys(merged.toList())
+    }
 }

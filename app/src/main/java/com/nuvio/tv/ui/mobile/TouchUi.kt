@@ -81,7 +81,7 @@ object TouchUiBridge {
     val switchRequest = mutableIntStateOf(0)
     /** True while the bottom bar replaces the sidebar on a phone or tablet. */
     val pillActive = mutableStateOf(false)
-    /** True on Home and title pages, where the picture draws behind the status bar. */
+    /** True while the player route is showing: the root applies no inset padding there. */
     val playerRoute = mutableStateOf(false)
     fun edge(default: Dp): Dp = if (pillActive.value) 16.dp else default
 }

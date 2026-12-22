@@ -260,6 +260,8 @@ class HomeViewModel @Inject constructor(
     internal var collectionsCache: List<Collection> = emptyList()
     internal var tmdbHomeRowsCache: Map<String, CatalogRow> = emptyMap()
     internal var tmdbHomeRowsJob: kotlinx.coroutines.Job? = null
+    internal var tmdbDiscoverSeedAttempted: Boolean = false
+    internal var previousCollectionTitles: Set<String>? = null
     internal var homeCatalogOrderKeys: List<String> = emptyList()
     internal var disabledHomeCatalogKeys: Set<String> = emptySet()
     internal var followAddonsOrderEnabled: Boolean = false

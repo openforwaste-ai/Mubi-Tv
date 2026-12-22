@@ -10,6 +10,10 @@ import com.nuvio.tv.domain.model.CatalogRow
 import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.model.HomeLayout
 import com.nuvio.tv.domain.model.TmdbCollectionSource
+import com.nuvio.tv.core.sync.disableAllAddonCatalogsOnHome
+import com.nuvio.tv.domain.model.CollectionFolder
+import com.nuvio.tv.domain.model.FolderViewMode
+import com.nuvio.tv.domain.model.tmdbDiscoverPresetSources
 import com.nuvio.tv.domain.model.catalogRowStableKey
 import com.nuvio.tv.domain.model.enabledAddons
 import com.nuvio.tv.domain.model.legacyKey
@@ -70,6 +74,7 @@ internal fun HomeViewModel.observeCollectionsPipeline() {
                 rebuildCatalogOrder(addonsCache)
                 scheduleUpdateCatalogRows()
                 refreshTmdbHomeRowsPipeline()
+                maybeSeedTmdbDiscoverHome()
             }
     }
 }
@@ -103,22 +108,86 @@ internal fun HomeViewModel.refreshTmdbHomeRowsPipeline() {
     if (wantedKeys == tmdbHomeRowsCache.keys) return
     tmdbHomeRowsJob?.cancel()
     tmdbHomeRowsJob = viewModelScope.launch {
-        val resolved = linkedMapOf<String, CatalogRow>()
-        sources.forEach { source ->
-            val row = runCatching {
-                // resolve() emits Loading first — take the terminal result.
-                val result = resolver.resolve(source, 1)
-                    .first { it is NetworkResult.Success || it is NetworkResult.Error }
-                (result as? NetworkResult.Success)?.data
-            }.getOrNull() ?: return@forEach
-            // Home paging goes through addon catalogs; TMDB rows page via the
-            // filter page instead, so never offer skip-based load-more here.
-            resolved[row.catalogId] = row.copy(supportsSkip = false)
+        // Transient failures (offline first launch, slow TMDB) must not
+        // stick until some unrelated change retriggers a refresh: retry a
+        // few times before giving up for this cycle.
+        var resolved = linkedMapOf<String, CatalogRow>()
+        var attempt = 0
+        while (attempt < 3) {
+            attempt++
+            resolved = linkedMapOf()
+            sources.forEach { source ->
+                val row = runCatching {
+                    // resolve() emits Loading first — take the terminal result.
+                    val result = resolver.resolve(source, 1)
+                        .first { it is NetworkResult.Success || it is NetworkResult.Error }
+                    (result as? NetworkResult.Success)?.data
+                }.getOrNull() ?: return@forEach
+                // Home paging goes through addon catalogs; TMDB rows page via the
+                // filter page instead, so never offer skip-based load-more here.
+                resolved[row.catalogId] = row.copy(supportsSkip = false)
+            }
+            if (resolved.isNotEmpty()) break
+            if (attempt < 3) kotlinx.coroutines.delay(4000)
         }
         if (resolved.isNotEmpty()) {
             tmdbHomeRowsCache = resolved
             scheduleUpdateCatalogRows()
         }
+    }
+}
+
+/**
+ * Default home = TMDB Discover. On a truly fresh profile (no collections
+ * at all) the Discover pack is seeded automatically; whenever the pack
+ * appears later (seed or manual add from Collections), every addon
+ * catalog is disabled on Home by default so the Discover rows are the
+ * home feed. Users can re-enable individual catalogs in Reorder Home
+ * Catalogs — the persisted disabled set is only unioned here.
+ */
+internal fun HomeViewModel.maybeSeedTmdbDiscoverHome() {
+    val packTitle = appContext.getString(R.string.collections_tmdb_pack_title)
+    val titles = collectionsCache.map { it.title }.toSet()
+    val previousTitles = previousCollectionTitles
+    previousCollectionTitles = titles
+    if (previousTitles == null) {
+        if (titles.isEmpty()) seedTmdbDiscoverPackOnce(packTitle)
+        return
+    }
+    if (packTitle in titles && packTitle !in previousTitles) {
+        disableAddonCatalogsForTmdbDiscover()
+    }
+}
+
+private fun HomeViewModel.seedTmdbDiscoverPackOnce(packTitle: String) {
+    if (tmdbDiscoverSeedAttempted) return
+    tmdbDiscoverSeedAttempted = true
+    viewModelScope.launch {
+        if (collectionsDataStore.collections.first().isNotEmpty()) return@launch
+        collectionsDataStore.addCollection(
+            Collection(
+                id = collectionsDataStore.generateId(),
+                title = packTitle,
+                pinToTop = true,
+                viewMode = FolderViewMode.ROWS,
+                showAllTab = false,
+                folders = listOf(
+                    CollectionFolder(
+                        id = collectionsDataStore.generateId(),
+                        title = packTitle,
+                        sources = tmdbDiscoverPresetSources.map { it.second }
+                    )
+                )
+            )
+        )
+    }
+}
+
+private fun HomeViewModel.disableAddonCatalogsForTmdbDiscover() {
+    viewModelScope.launch {
+        val addons = addonRepository.getInstalledAddons().first().enabledAddons() +
+            serverCatalog.addons.first()
+        disableAllAddonCatalogsOnHome(addons, layoutPreferenceDataStore)
     }
 }
 
