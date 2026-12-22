@@ -83,9 +83,6 @@ class HomeViewModel @Inject constructor(
     internal val episodeShuffleStore: com.nuvio.tv.data.local.EpisodeShuffleStore,
     internal val episodeShuffle: com.nuvio.tv.domain.model.EpisodeShuffle,
     internal val collectionsDataStore: CollectionsDataStore,
-    // Nullable with a default so manual constructions (unit tests) keep working;
-    // Hilt always provides the real instance in the app.
-    internal val tmdbCollectionSourceResolver: com.nuvio.tv.core.tmdb.TmdbCollectionSourceResolver? = null,
     internal val layoutPreferenceDataStore: LayoutPreferenceDataStore,
     internal val playerSettingsDataStore: PlayerSettingsDataStore,
     internal val tmdbSettingsDataStore: TmdbSettingsDataStore,
@@ -111,7 +108,10 @@ class HomeViewModel @Inject constructor(
         tmdbService,
         tmdbMetadataService,
         mdbListRepository
-    )
+    ),
+    // Last param with a default: positional manual constructions (unit tests)
+    // keep working unchanged; Hilt always provides the real instance.
+    internal val tmdbCollectionSourceResolver: com.nuvio.tv.core.tmdb.TmdbCollectionSourceResolver? = null
 ) : ViewModel() {
     companion object {
         internal const val TAG = "HomeViewModel"
