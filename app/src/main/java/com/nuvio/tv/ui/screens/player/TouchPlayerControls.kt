@@ -222,26 +222,33 @@ private fun TouchSeekBar(
     modifier: Modifier = Modifier
 ) {
     val trackHeight = if (scrubbing) 6.dp else 4.dp
+    // Read duration through updated state so the gesture detectors never
+    // restart (cancelling an in-progress scrub) when the timeline ticks.
+    val currentDurationMs by rememberUpdatedState(durationMs)
     Box(
         modifier
             .fillMaxWidth()
             .height(32.dp)
-            .pointerInput(durationMs) {
+            .pointerInput(Unit) {
                 detectTapGestures { offset ->
-                    if (durationMs > 0) {
-                        onScrubTo((offset.x / size.width * durationMs).toLong())
+                    val d = currentDurationMs
+                    if (d > 0) {
+                        onScrubTo((offset.x / size.width * d).toLong())
+                        // Tap-to-seek: commit immediately (no drag follows).
+                        onScrubEnd()
                     }
                 }
             }
-            .pointerInput(durationMs) {
+            .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { onScrubStart() },
                     onDragEnd = { onScrubEnd() },
                     onDragCancel = { onScrubEnd() }
                 ) { change, _ ->
                     change.consume()
-                    if (durationMs > 0) {
-                        onScrubTo((change.position.x / size.width * durationMs).toLong())
+                    val d = currentDurationMs
+                    if (d > 0) {
+                        onScrubTo((change.position.x / size.width * d).toLong())
                     }
                 }
             },

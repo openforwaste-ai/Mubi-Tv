@@ -49,6 +49,14 @@ async function fetchJson(url, { method = "GET", headers = {}, body = null, timeo
       data = null;
     }
     return { ok: resp.ok, status: resp.status, headers: resp.headers, data };
+  } catch (e) {
+    return {
+      ok: false,
+      status: 0,
+      headers: new Headers(),
+      data: null,
+      error: String((e && e.message) || e),
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -185,12 +193,16 @@ const linksCache = new Map();
 const LINKS_TTL_MS = 60 * 60 * 1000;
 
 async function fetchLinks(detailPath, season = 0, episode = 0) {
+  const detail = await fetchDetail(detailPath);
+  if (!detail) return [];
+  return fetchLinksForDetail(detail, detailPath, season, episode);
+}
+
+async function fetchLinksForDetail(detail, detailPath, season = 0, episode = 0) {
   const cacheKey = `${detailPath}|${season}|${episode}`;
   const cached = linksCache.get(cacheKey);
   if (cached && Date.now() - cached.at < LINKS_TTL_MS) return cached.qualities;
 
-  const detail = await fetchDetail(detailPath);
-  if (!detail) return [];
   const subject = detail.subject;
   const isTv = subject.subjectType === 2;
   const se = isTv ? Math.max(parseInt(season, 10) || 1, 1) : 0;
@@ -246,31 +258,96 @@ function subjectYear(s) {
   return y || null;
 }
 
-async function findDetailPathByTitle(title, year, wantTv) {
-  const results = await searchSubjects(title, 1);
-  if (!results.length) return null;
-  const wanted = normalizeTitle(title);
-  let best = null;
-  let bestScore = -1;
-  for (const s of results) {
-    if (!s.detailPath) continue;
-    const isTv = s.subjectType === 2;
-    if (wantTv !== null && isTv !== wantTv) continue;
-    let score = 0;
-    if (normalizeTitle(s.title) === wanted) score += 4;
-    else if (normalizeTitle(s.title).startsWith(wanted) || wanted.startsWith(normalizeTitle(s.title))) score += 2;
-    const sy = subjectYear(s);
-    if (year && sy) {
-      if (sy === year) score += 3;
-      else if (Math.abs(sy - year) === 1) score += 1;
-      else score -= 2;
+function titleTokens(title) {
+  return normalizeTitle(title).split(" ").filter(Boolean);
+}
+
+/** 0..100 title similarity: exact (100) / same token set (92) / token
+ *  containment with decent overlap (70..90) / otherwise scaled Jaccard
+ *  (below the acceptance threshold). */
+function titleMatchScore(wantedTitle, candidateTitle) {
+  const a = normalizeTitle(wantedTitle);
+  const b = normalizeTitle(candidateTitle);
+  if (!a || !b) return 0;
+  if (a === b) return 100;
+  const ta = new Set(titleTokens(a));
+  const tb = new Set(titleTokens(b));
+  if (!ta.size || !tb.size) return 0;
+  let inter = 0;
+  for (const tok of ta) if (tb.has(tok)) inter++;
+  const union = ta.size + tb.size - inter;
+  const jaccard = inter / union;
+  const containment = inter / Math.min(ta.size, tb.size);
+  if (ta.size === tb.size && inter === ta.size) return 92;
+  if (containment >= 0.8 && jaccard >= 0.5) return Math.round(70 + jaccard * 20);
+  return Math.round(jaccard * 40);
+}
+
+function yearOk(year, sy) {
+  if (!year || !sy) return true;
+  return Math.abs(sy - year) <= 1;
+}
+
+/**
+ * Rank search candidates for a Cinemeta title. Walks several BFF search
+ * pages, keeps only type-matching subjects whose title actually matches
+ * (score >= 70) and whose year is within +/-1. Returning nothing is
+ * better than silently playing the wrong content.
+ */
+async function rankCandidates(title, year, wantTv) {
+  const seen = new Set();
+  const ranked = [];
+  for (let page = 1; page <= 3; page++) {
+    const results = await searchSubjects(title, page);
+    if (!results.length) break;
+    for (const s of results) {
+      if (!s.detailPath || seen.has(s.detailPath)) continue;
+      seen.add(s.detailPath);
+      const typeOk = wantTv === null ? true : wantTv ? s.subjectType === 2 : s.subjectType === 1;
+      if (!typeOk) continue;
+      const match = titleMatchScore(title, s.title || "");
+      if (match < 70) continue;
+      const sy = subjectYear(s);
+      if (!yearOk(year, sy)) continue;
+      const yearBonus = year && sy ? (sy === year ? 8 : 3) : 0;
+      ranked.push({ detailPath: s.detailPath, title: s.title || "", year: sy, score: match + yearBonus });
     }
-    if (score > bestScore) {
-      bestScore = score;
-      best = s;
-    }
+    if (ranked.some((r) => r.score >= 100)) break;
   }
-  return best?.detailPath || null;
+  ranked.sort((x, y) => y.score - x.score);
+  return ranked.slice(0, 4);
+}
+
+/**
+ * Resolve a Cinemeta title to a VERIFIED MovieBox subject: the detail
+ * endpoint's own title/year/type must match the request, not just the
+ * search snippet. Returns { detailPath, detail } or null.
+ */
+async function resolveVerifiedSubject(title, year, wantTv) {
+  const candidates = await rankCandidates(title, year, wantTv);
+  for (const c of candidates) {
+    const detail = await fetchDetail(c.detailPath);
+    if (!detail) continue;
+    const subject = detail.subject;
+    const typeOk = wantTv === null ? true : wantTv ? subject.subjectType === 2 : subject.subjectType === 1;
+    if (!typeOk) continue;
+    if (titleMatchScore(title, subject.title || "") < 70) {
+      console.log(`[moviebox] reject "${c.detailPath}": detail title "${subject.title}" does not match "${title}"`);
+      continue;
+    }
+    if (!yearOk(year, subjectYear(subject))) continue;
+    console.log(`[moviebox] resolved "${title}" -> "${subject.title}" (${subjectYear(subject)}) via ${c.detailPath}`);
+    return { detailPath: c.detailPath, detail };
+  }
+  if (candidates.length) {
+    console.log(`[moviebox] no verified subject for "${title}" (candidates: ${candidates.map((c) => c.title).join(", ")})`);
+  }
+  return null;
+}
+
+async function findDetailPathByTitle(title, year, wantTv) {
+  const resolved = await resolveVerifiedSubject(title, year, wantTv);
+  return resolved?.detailPath || null;
 }
 
 // ---------------------------------------------------------------------------
@@ -384,6 +461,7 @@ async function getStreams(type, id) {
   let detailPath = null;
   let season = 0;
   let episode = 0;
+  let resolvedDetail = null;
 
   if (id.startsWith("mb:")) {
     const parts = id.slice(3).split(":");
@@ -403,13 +481,17 @@ async function getStreams(type, id) {
     const title = cinemeta?.name;
     const year = parseInt(cinemeta?.year || cinemeta?.releaseInfo || 0, 10) || null;
     if (!title) return { streams: [] };
-    detailPath = await findDetailPathByTitle(title, year, type === "series");
-    if (!detailPath) return { streams: [] };
+    const resolved = await resolveVerifiedSubject(title, year, type === "series");
+    if (!resolved) return { streams: [] };
+    detailPath = resolved.detailPath;
+    resolvedDetail = resolved.detail;
   } else {
     return { streams: [] };
   }
 
-  const qualities = await fetchLinks(detailPath, season, episode);
+  const qualities = resolvedDetail
+    ? await fetchLinksForDetail(resolvedDetail, detailPath, season, episode)
+    : await fetchLinks(detailPath, season, episode);
   const streams = qualities.map((q) => {
     const sizeMb = q.size ? `${(q.size / 1e6).toFixed(2)} MB` : "";
     return {
