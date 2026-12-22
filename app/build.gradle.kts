@@ -175,6 +175,12 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 24
         targetSdk = 36
+        // Keep only real-device ABIs in every APK (incl. the universal one):
+        // splits.abi.include alone does not stop the universal APK from
+        // packing x86/x86_64 libraries shipped by dependencies.
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+        }
         versionCode = 1087
         versionName = "1.2.0-beta.8"
 

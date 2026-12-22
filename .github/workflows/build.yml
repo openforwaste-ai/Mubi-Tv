@@ -100,8 +100,14 @@ jobs:
       - run: |
           APK=$(ls app/build/outputs/apk/full/release/*universal*.apk | head -1)
           echo "APK: $APK ($(stat -c%s "$APK") bytes)"
-          unzip -l "$APK" | grep -E "lib/[^/]+/" | awk '{print $4}' | cut -d/ -f2 | sort | uniq -c
-          unzip -l "$APK" | sort -rn | head -20
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            n=$(unzip -l "$APK" | grep -c "lib/$abi/")
+            sz=$(unzip -l "$APK" | grep "lib/$abi/" | awk '{t+=$1} END {print t+0}')
+            echo "::warning title=APK-ABI::$abi files=$n bytes=$sz"
+          done
+          unzip -l "$APK" | sort -rn | head -12 | while read -r line; do
+            echo "::warning title=APK-TOP::$line"
+          done
         if: matrix.title == 'Build APK'
       - uses: actions/upload-artifact@v4
         if: matrix.title == 'Build APK'
