@@ -1683,6 +1683,19 @@ fun PlayerRuntimeController.clearNextEpisodeNavTarget() {
     _uiState.update { it.copy(nextEpisodeNavTarget = null) }
 }
 
+/** Convert a transport next/previous target into the [Video] the in-player
+ * same-server episode switch expects. */
+private fun NextEpisodeInfo.toVideo(): Video = Video(
+    id = videoId,
+    title = title,
+    released = released,
+    thumbnail = thumbnail,
+    season = season,
+    episode = episode,
+    overview = overview,
+    available = available
+)
+
 fun PlayerRuntimeController.onEvent(
     event: PlayerEvent,
     showPlaybackControls: Boolean = true,
@@ -2375,14 +2388,15 @@ fun PlayerRuntimeController.onEvent(
             _uiState.update { it.copy(controlsLocked = event.locked, lockedOverlayVisible = event.locked) }
         }
         PlayerEvent.OnNextEpisode -> {
-            // PlayerScreen owns the exit; flip the nav target so the screen's
-            // episode-navigation effect dispatches the host exit with the next episode.
+            // Switch in-player on the current server (same path as the
+            // below-player panel): no host exit / player restart, so the
+            // panel stays put and only the video box shows loading states.
             val next = _uiState.value.nextEpisode
-            if (next != null) _uiState.update { it.copy(nextEpisodeNavTarget = next) }
+            if (next != null) playEpisodeWithCurrentServer(next.toVideo())
         }
         PlayerEvent.OnPreviousEpisode -> {
             val prev = _uiState.value.previousEpisode
-            if (prev != null) _uiState.update { it.copy(nextEpisodeNavTarget = prev) }
+            if (prev != null) playEpisodeWithCurrentServer(prev.toVideo())
         }
         PlayerEvent.OnToggleAspectRatio -> {
             val state = _uiState.value

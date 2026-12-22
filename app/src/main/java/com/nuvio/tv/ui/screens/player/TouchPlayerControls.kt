@@ -25,7 +25,9 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PlayArrow
@@ -281,7 +283,7 @@ private fun TouchSeekBar(
 }
 
 @Composable
-fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed: Boolean = false, modifier: Modifier = Modifier.fillMaxSize()) {
+fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed: Boolean = false, isFullscreen: Boolean = false, onToggleFullscreen: () -> Unit = {}, modifier: Modifier = Modifier.fillMaxSize()) {
     val state by viewModel.uiState.collectAsState()
     val timeline by viewModel.playbackTimeline.collectAsState()
     val view = LocalView.current
@@ -348,8 +350,11 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         state.showEpisodesPanel || state.showSubtitleStylePanel || state.showMoreDialog ||
         state.showSpeedDialog || state.showChaptersPanel || state.showPartyPanel ||
         state.showSubtitleTimingDialog
-    // The system back gesture closes the player (or a settings panel first).
-    androidx.activity.compose.BackHandler(enabled = !panelOpen) { onExit() }
+    // The system back gesture closes the player (or a settings panel first);
+    // in true fullscreen it exits fullscreen first, like the reference.
+    androidx.activity.compose.BackHandler(enabled = !panelOpen) {
+        if (isFullscreen) onToggleFullscreen() else onExit()
+    }
     if (panelOpen) {
         // Tap outside the settings panel to go back to the video.
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { back?.onBackPressed() } })
@@ -530,7 +535,9 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium
                 )
             }
-            if (state.currentSeason != null) {
+            // Episodes overlay button: hidden while windowed (the panel
+            // below already lists episodes); shown in fullscreen touch/TV.
+            if (state.currentSeason != null && !windowed) {
                 Box(
                     Modifier.size(48.dp).clickable { send(PlayerEvent.OnShowEpisodesPanel) },
                     contentAlignment = Alignment.Center
@@ -630,14 +637,22 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (state.currentSeason != null) {
+                    if (state.currentSeason != null && !windowed) {
                         BarIcon(Icons.AutoMirrored.Filled.List, "Episodes") {
                             send(PlayerEvent.OnShowEpisodesPanel)
                         }
                     }
                     BarIcon(Icons.Filled.Subtitles, "Subtitles") { send(PlayerEvent.OnShowSubtitleOverlay) }
                     BarIcon(Icons.Filled.Settings, "Settings") { send(PlayerEvent.OnShowAudioOverlay) }
-                    BarIcon(Icons.Filled.Fullscreen, "Fullscreen") { send(PlayerEvent.OnToggleAspectRatio) }
+                    // Fit button: cycles the video resize mode (Fit / Fit
+                    // Height / Cinema Zoom...), kept separate from fullscreen.
+                    BarIcon(Icons.Filled.AspectRatio, "Fit screen") { send(PlayerEvent.OnToggleAspectRatio) }
+                    // Fullscreen button (far right, like the reference):
+                    // expands the windowed box to fill the whole screen.
+                    BarIcon(
+                        if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                        if (isFullscreen) "Exit fullscreen" else "Fullscreen"
+                    ) { onToggleFullscreen() }
                 }
             }
         }

@@ -218,7 +218,7 @@ data class PlayerUiState(
     val skipIntervalDismissed: Boolean = false,
     // Next episode card
     val nextEpisode: NextEpisodeInfo? = null,
-    val nextEpisodeNavTarget: NextEpisodeInfo? = null, // Set by OnNext/OnPreviousEpisode; consumed by PlayerScreen
+    val nextEpisodeNavTarget: NextEpisodeInfo? = null, // Legacy host-exit target (navigateToEpisode); transport next/prev switches in-player
     val isNextEpisodeMetadataResolved: Boolean = false,
     val postPlayMode: PostPlayMode? = null,
     val postPlayDismissedForCurrentEpisode: Boolean = false,

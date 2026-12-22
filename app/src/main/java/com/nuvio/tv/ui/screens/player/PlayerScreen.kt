@@ -280,6 +280,9 @@ fun PlayerScreen(
     var reportCodeVisible by remember { mutableStateOf(false) }
     var exitDispatched by remember { mutableStateOf(false) }
     var externalHandoffInProgress by remember { mutableStateOf(false) }
+    // Touch true-fullscreen (reference-style): the windowed box expands to
+    // fill the screen and the below-box panel hides. Back exits it first.
+    var touchFullscreen by remember { mutableStateOf(false) }
     val autoPlayEnabledForBack = playerBackTreatsSkipAsAutoPlay(
         streamAutoPlayMode = uiState.streamAutoPlayMode,
         preferBingeGroupForNextEpisode = uiState.streamAutoPlayPreferBingeGroupForNextEpisode
@@ -456,6 +459,10 @@ fun PlayerScreen(
             viewModel.onEvent(PlayerEvent.OnDismissSkipIntro)
         } else if (uiState.postPlayMode is PostPlayMode.StillWatching) {
             viewModel.onEvent(PlayerEvent.OnDismissStillWatchingPrompt)
+        } else if (touchFullscreen) {
+            // Safety net (TouchPlayerControls' BackHandler normally claims
+            // back first): leave fullscreen, never exit the player from here.
+            touchFullscreen = false
         } else if (uiState.showControls) {
             viewModel.hideControls()
         } else {
@@ -1178,7 +1185,24 @@ fun PlayerScreen(
             ).dp
         }
         val windowedBoxHeightDp = windowedBoxWidthDp * 9f / 16f
-        val touchWindowed = isTouchUi &&
+        // True fullscreen (touch): sensor-landscape, surface fills the
+        // screen and the panel hides; leaving restores unspecified.
+        DisposableEffect(touchFullscreen) {
+            if (isTouchUi) {
+                activity?.requestedOrientation = if (touchFullscreen) {
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                } else {
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            }
+            onDispose {
+                if (isTouchUi) {
+                    activity?.requestedOrientation =
+                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            }
+        }
+        val touchWindowed = isTouchUi && !touchFullscreen &&
             !postPlayRecommendationState.isVisible &&
             postPlayRecommendationPlayerWidth >= 0.999f
         // Confines full-screen popups (audio/subtitles/settings) to the video
@@ -1195,6 +1219,15 @@ fun PlayerScreen(
             Modifier.align(Alignment.TopCenter)
                 .width(windowedBoxWidthDp)
                 .height(windowedBoxHeightDp)
+                .clip(playerSurfaceShape)
+                .then(
+                    if (transparentLetterbox) Modifier else Modifier.background(Color.Black)
+                )
+                .zIndex(0f)
+        } else if (touchFullscreen && !postPlayRecommendationState.isVisible &&
+            postPlayRecommendationPlayerWidth >= 0.999f) {
+            // True fullscreen: surface fills the whole screen (no panel).
+            Modifier.fillMaxSize()
                 .clip(playerSurfaceShape)
                 .then(
                     if (transparentLetterbox) Modifier else Modifier.background(Color.Black)
@@ -1468,9 +1501,13 @@ fun PlayerScreen(
                 uiState.loadingMessage.takeIf { uiState.showPlayerLoadingStatus || uiState.isTorrentStream }
             },
             progress = uiState.loadingProgress.takeUnless { uiState.isEpisodeAutoPlaySearching },
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(2f)
+            // While windowed the loading page stays inside the video box;
+            // the panel below (incl. the Now playing row) remains visible.
+            modifier = if (touchWindowed) {
+                windowedOverlayBox.zIndex(2f)
+            } else {
+                Modifier.fillMaxSize().zIndex(2f)
+            }
         )
 
         if (uiState.playbackIssueReportsEnabled &&
@@ -1485,10 +1522,15 @@ fun PlayerScreen(
                 reportId = uiState.playbackIssueReportId,
                 reportError = uiState.playbackIssueReportError,
                 onReport = { viewModel.onEvent(PlayerEvent.OnReportPlaybackIssue) },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 72.dp)
-                    .zIndex(2.4f)
+                modifier = if (touchWindowed) {
+                    Modifier.align(Alignment.TopCenter)
+                        .padding(top = windowedBoxHeightDp - 64.dp)
+                        .zIndex(2.4f)
+                } else {
+                    Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = 72.dp)
+                        .zIndex(2.4f)
+                }
             )
         }
 
@@ -1502,6 +1544,8 @@ fun PlayerScreen(
                 viewModel = viewModel,
                 onExit = { exitPlayer() },
                 windowed = touchWindowed,
+                isFullscreen = touchFullscreen,
+                onToggleFullscreen = { touchFullscreen = !touchFullscreen },
                 modifier = if (touchWindowed) {
                     Modifier.align(Alignment.TopCenter)
                         .width(windowedBoxWidthDp)
@@ -1598,7 +1642,8 @@ fun PlayerScreen(
             isTorrentStream = uiState.isTorrentStream,
             torrentBufferingMessage = uiState.torrentBufferingMessage,
             torrentBufferingProgress = uiState.torrentBufferingProgress,
-            modifier = playerControlsDim
+            // Buffering spinner stays inside the video box while windowed.
+            modifier = if (touchWindowed) windowedOverlayBox.then(playerControlsDim) else playerControlsDim
         )
 
         // Error state
