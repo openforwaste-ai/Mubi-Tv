@@ -36,6 +36,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.navigation.navArgument
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.party.PartyMedia
@@ -105,11 +107,24 @@ fun NuvioNavHost(
             LocalViewModelStoreOwner provides navViewModelStoreOwner,
             com.nuvio.tv.ui.components.LocalPlayPoster provides playPoster
         ) {
+            // App-wide edge-to-edge: screens without their own inset handling get
+            // system-bar padding at this level. Home, Detail and Player draw
+            // full-bleed and manage their own top inset (or none).
+            val currentBackStackEntry by navController.currentBackStackEntryAsState()
+            val currentRoutePattern = currentBackStackEntry?.destination?.route.orEmpty()
+            val drawsFullBleed = currentRoutePattern == Screen.Home.route ||
+                currentRoutePattern.startsWith("detail/") ||
+                currentRoutePattern.startsWith("player/")
             Box(modifier = Modifier.fillMaxSize()) {
                 LocalBackgroundTrailerController.current?.let { controller ->
                     BackgroundTrailerLayer(controller = controller)
                 }
-                PlaybackNavHost(navController, startDestination, hideBuiltInHeaders, discoverIsRoot)
+                Box(
+                    modifier = if (drawsFullBleed) Modifier.fillMaxSize()
+                    else Modifier.fillMaxSize().systemBarsPadding()
+                ) {
+                    PlaybackNavHost(navController, startDestination, hideBuiltInHeaders, discoverIsRoot)
+                }
             }
         }
     }
