@@ -2347,6 +2347,8 @@ fun PlayerScreen(
                     viewModel.onEvent(PlayerEvent.OnSetCenterMixLevelDb(it))
                 },
                 onNightModeChange = { viewModel.onEvent(PlayerEvent.OnSetNightMode(it)) },
+                currentSpeed = uiState.playbackSpeed,
+                onSpeedClick = { viewModel.onEvent(PlayerEvent.OnShowSpeedDialog) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
                 modifier = windowedOverlayBox
                     .zIndex(2.6f)

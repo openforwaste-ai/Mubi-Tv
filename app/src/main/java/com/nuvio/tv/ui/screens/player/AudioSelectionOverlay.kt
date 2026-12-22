@@ -91,6 +91,8 @@ internal fun AudioSelectionOverlay(
     onNightModeChange: (NightMode) -> Unit,
     onPersistAmplificationChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
+    currentSpeed: Float = 1f,
+    onSpeedClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val tracksFocusRequester = remember { FocusRequester() }
@@ -243,6 +245,50 @@ internal fun AudioSelectionOverlay(
                         onNightModeChange = onNightModeChange,
                         onPersistAmplificationChange = onPersistAmplificationChange
                     )
+                }
+            }
+
+            if (onSpeedClick != null) {
+                Card(
+                    onClick = onSpeedClick,
+                    modifier = Modifier
+                        .width(444.dp + 268.dp + NuvioTheme.spacing.md)
+                        .padding(top = NuvioTheme.spacing.md),
+                    colors = CardDefaults.colors(
+                        containerColor = Color.Transparent,
+                        focusedContainerColor = Color.Transparent
+                    ),
+                    shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
+                    border = CardDefaults.border(
+                        border = Border(
+                            border = BorderStroke(NuvioTheme.spacing.xxs, Color.Transparent),
+                            shape = RoundedCornerShape(NuvioTheme.radii.md)
+                        ),
+                        focusedBorder = Border(
+                            border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                            shape = RoundedCornerShape(NuvioTheme.radii.md)
+                        )
+                    ),
+                    scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = NuvioTheme.spacing.md, vertical = NuvioTheme.spacing.md),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.player_speed_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White
+                        )
+                        Text(
+                            text = formatSpeedLabel(currentSpeed),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White.copy(alpha = 0.72f)
+                        )
+                    }
                 }
             }
         }

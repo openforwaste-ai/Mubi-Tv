@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -159,6 +160,100 @@ private fun BigPlayPause(playing: Boolean, buttonSize: androidx.compose.ui.unit.
                 tint = Color.White,
                 modifier = Modifier.size(buttonSize * 0.48f)
             )
+        }
+    }
+}
+
+/** Title-tap details sheet: cast with actor (real) name + character name. */
+@Composable
+private fun PlayerCastDetailsDialog(state: PlayerUiState, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFF17171B))
+                .padding(20.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            val heading = state.contentName?.takeIf { it.isNotBlank() } ?: state.title
+            if (heading.isNotBlank()) {
+                Text(heading, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+            }
+            val metaBit = listOfNotNull(
+                state.releaseYear?.takeIf { it.isNotBlank() },
+                state.currentEpisode?.let {
+                    if (state.episodes.isNotEmpty()) "Episode $it of ${state.episodes.size}" else "Episode $it"
+                }
+            ).joinToString("  \u00B7  ")
+            if (metaBit.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(metaBit, color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp)
+            }
+            state.description?.takeIf { it.isNotBlank() }?.let { overview ->
+                Spacer(Modifier.height(10.dp))
+                Text(overview, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, maxLines = 4)
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Cast", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            val cast = state.castMembers
+            if (cast.isEmpty()) {
+                Text(
+                    "No cast information available.",
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 14.sp
+                )
+            } else {
+                cast.forEach { member ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(52.dp).clip(CircleShape).background(Color(0xFF2A2A2E)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val photo = member.photo?.takeIf { it.isNotBlank() }
+                            if (photo != null) {
+                                AsyncImage(
+                                    model = photo,
+                                    contentDescription = member.name,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Text(
+                                    member.name.take(1).uppercase(),
+                                    color = Color.White,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                member.name,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            val character = member.character?.takeIf { it.isNotBlank() }
+                            if (character != null) {
+                                Text(
+                                    "as $character",
+                                    color = Color.White.copy(alpha = 0.6f),
+                                    fontSize = 13.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -692,6 +787,20 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         }
                     }
                     BarIcon(Icons.Filled.Subtitles, "Subtitles") { send(PlayerEvent.OnShowSubtitleOverlay) }
+                    // Playback speed chip: shows the current rate, opens the
+                    // speed picker (0.25x-2x) shared with the audio settings.
+                    Box(
+                        Modifier.size(48.dp)
+                            .clickable { send(PlayerEvent.OnShowSpeedDialog) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            formatSpeedLabel(state.playbackSpeed),
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     BarIcon(Icons.Filled.Settings, "Settings") { send(PlayerEvent.OnShowAudioOverlay) }
                     // Fit button: cycles the video resize mode (Fit / Fit
                     // Height / Cinema Zoom...), kept separate from fullscreen.
@@ -757,6 +866,7 @@ fun PortraitPlayerPanel(
 ) {
     val accent = Color(0xFFFFC107)
     var expanded by remember { mutableStateOf(false) }
+    var showCastDetails by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
         // Episode title (large) + score/episode line
@@ -765,7 +875,10 @@ fun PortraitPlayerPanel(
             "Episode $ep: $t"
         } ?: state.currentEpisodeTitle ?: state.title
         if (epTitle.isNotBlank()) {
-            Text(epTitle, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+            Text(
+                epTitle, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2,
+                modifier = Modifier.clickable { showCastDetails = true }
+            )
         }
         val yearBit = state.releaseYear?.takeIf { it.isNotBlank() }
         val epBit = state.currentEpisode?.let {
@@ -818,7 +931,10 @@ fun PortraitPlayerPanel(
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(seriesName, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(
+                        seriesName, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        modifier = Modifier.clickable { showCastDetails = true }
+                    )
                     val members = state.episodes.size.takeIf { it > 0 }?.let { "$it episodes" }
                     if (members != null) {
                         Text(members, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
@@ -888,7 +1004,7 @@ fun PortraitPlayerPanel(
                 }
             }
         }
-        if (recommendations.isNotEmpty()) {
+        if (state.castMembers.isNotEmpty() || recommendations.isNotEmpty()) {
             // Cast row fills the movie panel below the suggestions.
             val cast = state.castMembers.take(12)
             if (cast.isNotEmpty()) {
@@ -1129,6 +1245,9 @@ fun PortraitPlayerPanel(
                     }
                 }
             }
+        }
+        if (showCastDetails) {
+            PlayerCastDetailsDialog(state = state, onDismiss = { showCastDetails = false })
         }
     }
 }
