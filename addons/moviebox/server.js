@@ -109,7 +109,7 @@ async function mintJwt() {
   }
 }
 
-async function searchPageWithToken(token, keyword, page) {
+async function searchPageWithToken(token, keyword, page, subjectType = 0) {
   if (!token) return null;
   const r = await fetchJson(`${API}/wefeed-h5api-bff/subject/search`, {
     method: "POST",
@@ -118,13 +118,14 @@ async function searchPageWithToken(token, keyword, page) {
       "Content-Type": "application/json",
       "X-Request-Lang": "en",
     }),
-    body: { keyword, page, perPage: 0, subjectType: 0 },
+    body: { keyword, page, perPage: 0, subjectType },
     timeoutMs: 12000,
   });
   if (r.status === 401 || r.status === 403) return "UNAUTHORIZED";
   if (!r.ok || !r.data) return null;
   const items = r.data?.data?.items;
-  return Array.isArray(items) ? items : null;
+  if (!Array.isArray(items)) return null;
+  return { items, hasMore: !!r.data?.data?.pager?.hasMore };
 }
 
 /**
@@ -143,8 +144,8 @@ async function calibrateMajorityJwt() {
   if (candidates.length === 1) return candidates[0];
   const orders = [];
   for (const tok of candidates) {
-    const items = await searchPageWithToken(tok, "odyssey", 1);
-    orders.push(Array.isArray(items) ? items.map((i) => String(i?.subjectId || "")).join(",") : null);
+    const res = await searchPageWithToken(tok, "odyssey", 1);
+    orders.push(res && res !== "UNAUTHORIZED" ? res.items.map((i) => String(i?.subjectId || "")).join(",") : null);
   }
   const counts = new Map();
   for (const sig of orders) if (sig) counts.set(sig, (counts.get(sig) || 0) + 1);
@@ -184,18 +185,18 @@ async function ensureJwt(force = false) {
 // MovieBox API calls
 // ---------------------------------------------------------------------------
 
-async function searchSubjects(keyword, page = 1) {
+async function searchSubjects(keyword, page = 1, subjectType = 0) {
   let token = await ensureJwt();
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (!token) return [];
-    const res = await searchPageWithToken(token, keyword, page);
+    if (!token) return null;
+    const res = await searchPageWithToken(token, keyword, page, subjectType);
     if (res === "UNAUTHORIZED") {
       token = await ensureJwt(true);
       continue;
     }
-    return Array.isArray(res) ? res : [];
+    return res; // { items, hasMore } or null on failure
   }
-  return [];
+  return null;
 }
 
 async function fetchTrending(page = 1, perPage = 30) {
@@ -355,12 +356,26 @@ function scoreCandidate(s, title, year, wantTv) {
  * (score >= 70) and whose year is within +/-1. Returning nothing is
  * better than silently playing the wrong content.
  */
-async function rankCandidates(title, year, wantTv) {
+async function rankCandidates(title, year, wantTv, opts = {}) {
+  const subjectType = opts.subjectType || 0;
+  const maxPages = opts.maxPages || 10;
   const seen = new Set();
   const ranked = [];
-  for (let page = 1; page <= 10; page++) {
-    const results = await searchSubjects(title, page);
-    if (!results.length) break;
+  let consecutiveFailures = 0;
+  for (let page = 1; page <= maxPages; page++) {
+    let res = await searchSubjects(title, page, subjectType);
+    if (res === null) {
+      // Transient failures (rate limit/timeout) masquerade as empty pages;
+      // retry once after a brief pause instead of abandoning the walk.
+      await new Promise((r) => setTimeout(r, 400));
+      res = await searchSubjects(title, page, subjectType);
+    }
+    if (res === null) {
+      if (++consecutiveFailures >= 2) break;
+      continue;
+    }
+    consecutiveFailures = 0;
+    const results = res.items || [];
     for (const s of results) {
       if (!s.detailPath || seen.has(s.detailPath)) continue;
       seen.add(s.detailPath);
@@ -368,6 +383,7 @@ async function rankCandidates(title, year, wantTv) {
       if (c) ranked.push(c);
     }
     if (ranked.some((r) => r.score >= 100)) break;
+    if (!results.length && !res.hasMore) break;
   }
   ranked.sort((x, y) => y.score - x.score);
   return ranked.slice(0, 4);
@@ -446,14 +462,16 @@ function extractSubjectsFromNuxt(nuxt) {
   return results;
 }
 
+let ssrAttempts = [];
+
 async function ssrSearchSubjects(keyword) {
   const encoded = encodeURIComponent(keyword);
   const urls = [
-    `${SITE}/search-result?keyword=${encoded}`,
-    `${SITE}/search?keyword=${encoded}`,
-    `https://movieboxonline.net/search-result?keyword=${encoded}`,
     `https://netnaija.film/search-result?keyword=${encoded}`,
     `https://officialmoviebox.com/newWeb/searchResult?keyword=${encoded}`,
+    `https://movieboxonline.net/search-result?keyword=${encoded}`,
+    `${SITE}/search-result?keyword=${encoded}`,
+    `${SITE}/search?keyword=${encoded}`,
   ];
   for (const u of urls) {
     try {
@@ -461,14 +479,27 @@ async function ssrSearchSubjects(keyword) {
         headers: { "User-Agent": UA, Accept: "text/html" },
         signal: AbortSignal.timeout(12000),
       });
-      if (!r.ok) continue;
+      if (!r.ok) {
+        ssrAttempts.push({ url: u, status: r.status, stage: "http" });
+        continue;
+      }
       const html = await r.text();
       const m = html.match(/<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-      if (!m) continue;
+      if (!m) {
+        ssrAttempts.push({ url: u, status: r.status, stage: "no-nuxt", len: html.length });
+        continue;
+      }
       const subjects = extractSubjectsFromNuxt(JSON.parse(m[1]));
+      ssrAttempts.push({
+        url: u,
+        status: r.status,
+        stage: "ok",
+        subjects: subjects.length,
+        titles: subjects.slice(0, 6).map((s) => s.title),
+      });
       if (subjects.length) return subjects;
-    } catch {
-      // try next site
+    } catch (e) {
+      ssrAttempts.push({ url: u, stage: "error", error: String((e && e.message) || e) });
     }
   }
   return [];
@@ -509,10 +540,20 @@ async function resolveVerifiedSubject(title, year, wantTv) {
   const bffCandidates = await rankCandidates(title, year, wantTv);
   const verified = await verifyCandidates(bffCandidates, title, year, wantTv);
   if (verified) return verified;
+  // Type-filtered BFF walk: subjectType=1/2 ranks that media type first and
+  // can surface popular titles the unfiltered ranking buries (e.g. a big
+  // series drowned by movie noise, or vice versa).
+  const typeFilter = wantTv === null ? 0 : wantTv ? 2 : 1;
+  let typeCandidates = [];
+  if (typeFilter) {
+    typeCandidates = await rankCandidates(title, year, wantTv, { subjectType: typeFilter, maxPages: 10 });
+    const verifiedType = await verifyCandidates(typeCandidates, title, year, wantTv);
+    if (verifiedType) return verifiedType;
+  }
   const ssrCandidates = await ssrRankCandidates(title, year, wantTv);
   const verifiedSsr = await verifyCandidates(ssrCandidates, title, year, wantTv);
   if (verifiedSsr) return verifiedSsr;
-  const all = [...bffCandidates, ...ssrCandidates];
+  const all = [...bffCandidates, ...typeCandidates, ...ssrCandidates];
   if (all.length) {
     console.log(`[moviebox] no verified subject for "${title}" (candidates: ${all.map((c) => c.title).join(", ")})`);
   }
@@ -556,7 +597,8 @@ async function getCatalog(type, search, skip) {
   const page = Math.floor((skip || 0) / 30) + 1;
   let items = [];
   if (search && search.trim()) {
-    const results = await searchSubjects(search.trim(), page);
+    const res = await searchSubjects(search.trim(), page);
+    const results = res?.items || [];
     items = results
       .map((s) => toPreview(s))
       .filter((m) => m && m.name && m.type === type);
@@ -747,11 +789,14 @@ async function handle(req, res) {
       const title = q.get("title") || "Avengers: Infinity War";
       const year = parseInt(q.get("year") || "2018", 10) || null;
       const wantTv = q.get("type") === "series";
+      const stype = parseInt(q.get("stype") || "0", 10) || 0;
+      const pageCount = Math.min(parseInt(q.get("pages") || "10", 10) || 10, 30);
       const pages = [];
-      for (let pg = 1; pg <= 10; pg++) {
-        const items = await searchSubjects(title, pg).catch(() => []);
+      for (let pg = 1; pg <= pageCount; pg++) {
+        const resPage = await searchSubjects(title, pg, stype).catch(() => null);
+        const items = resPage?.items || [];
         pages.push(
-          (items || []).slice(0, 10).map((s) => ({
+          items.slice(0, 10).map((s) => ({
             title: s.title,
             year: subjectYear(s),
             subjectType: s.subjectType,
@@ -760,16 +805,20 @@ async function handle(req, res) {
           }))
         );
       }
-      const ranked = await rankCandidates(title, year, wantTv).catch(() => []);
+      const ranked = await rankCandidates(title, year, wantTv, { subjectType: stype, maxPages: pageCount }).catch(() => []);
+      ssrAttempts = [];
       const verified = await resolveVerifiedSubject(title, year, wantTv).catch(() => null);
       return sendJson(res, 200, {
         title,
         year,
         wantTv,
+        stype,
+        pageCount,
         pages,
         ranked,
         verifiedPath: verified?.detailPath || null,
         verifiedTitle: verified?.detail?.subject?.title || null,
+        ssrAttempts,
       });
     }
 
