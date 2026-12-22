@@ -61,6 +61,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,6 +125,14 @@ internal fun CinemaStreamPage(
     onSelected: (Stream) -> Unit
 ) {
     var height by rememberSaveable { mutableStateOf<Int?>(null) }
+    // Portrait (tablet/phone): the TV absolute offsets (ContentStart)
+    // shove the content column sideways. Use artwork on top and the
+    // heading/chips/list centered below with symmetric margins.
+    val portraitStreamPage = LocalConfiguration.current.let { it.screenWidthDp < it.screenHeightDp }
+    val streamContentStart = if (portraitStreamPage) 16.dp else ContentStart
+    val streamHeadingTop = if (portraitStreamPage) 330.dp else 38.dp
+    val streamChipsTop = if (portraitStreamPage) 366.dp else 74.dp
+    val streamListTop = if (portraitStreamPage) 414.dp else SourceListTop
     var language by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableStateOf(CinemaSourceSort.RECOMMENDED) }
     var menu by remember { mutableStateOf<SourceMenu?>(null) }
@@ -333,10 +342,15 @@ internal fun CinemaStreamPage(
             model = remember(art) { softBackdropRequest(context, art) },
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = if (portraitStreamPage) {
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().height(400.dp)
+            } else {
+                Modifier.fillMaxSize()
+            }
         )
         Box(Modifier.fillMaxSize().background(PageShade))
 
+        if (!portraitStreamPage) {
         Column(
             Modifier
                 .padding(start = CinemaTokens.SideMargin, top = 36.dp)
@@ -361,19 +375,24 @@ internal fun CinemaStreamPage(
             Spacer(Modifier.height(8.dp))
             SourceFacts(current, waiting, tabs)
         }
+        }
 
         Text(
             stringResource(R.string.cinema_sources_title),
             style = SourceText.Heading,
             color = Color.White,
             maxLines = 1,
-            modifier = Modifier.padding(start = ContentStart, top = 38.dp)
+            modifier = Modifier.padding(start = streamContentStart, top = streamHeadingTop)
         )
 
         // One row: the add-ons scroll, Filter stays at the end.
         Row(
             Modifier
-                .padding(start = ContentStart - 18.dp, end = CinemaTokens.SideMargin, top = 74.dp)
+                .padding(
+                    start = if (portraitStreamPage) streamContentStart else ContentStart - 18.dp,
+                    end = if (portraitStreamPage) streamContentStart else CinemaTokens.SideMargin,
+                    top = streamChipsTop
+                )
                 .fillMaxWidth()
                 .focusGroup()
                 // Down goes back to the result that was left, not whichever is nearest the pill.
@@ -485,10 +504,18 @@ internal fun CinemaStreamPage(
             LazyColumn(
                 state = listState,
                 modifier = Modifier
-                    .padding(start = ContentStart - 20.dp, top = SourceListTop)
+                    .padding(
+                        start = if (portraitStreamPage) streamContentStart else ContentStart - 20.dp,
+                        top = streamListTop
+                    )
                     .fillMaxSize()
                     .focusGroup(),
-                contentPadding = PaddingValues(start = 20.dp, end = CinemaTokens.SideMargin, top = 9.dp, bottom = 27.dp),
+                contentPadding = PaddingValues(
+                    start = if (portraitStreamPage) 0.dp else 20.dp,
+                    end = if (portraitStreamPage) streamContentStart else CinemaTokens.SideMargin,
+                    top = 9.dp,
+                    bottom = 27.dp
+                ),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 if (shared != null && sharedStream != null) {
