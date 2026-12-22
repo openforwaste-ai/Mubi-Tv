@@ -76,6 +76,10 @@ async function fetchJson(url, { headers = {}, timeoutMs = 15000 } = {}) {
       data = null;
     }
     return { ok: resp.ok, status: resp.status, data };
+  } catch (e) {
+    // Network/abort errors are reported, not thrown, so callers can degrade
+    // to empty results instead of failing the whole request.
+    return { ok: false, status: 0, data: null, error: String((e && e.message) || e) };
   } finally {
     clearTimeout(timer);
   }
@@ -88,25 +92,38 @@ async function fetchJson(url, { headers = {}, timeoutMs = 15000 } = {}) {
 let apiBaseCache = { url: null, at: 0 };
 const API_BASE_TTL_MS = 60 * 60 * 1000;
 
-async function resolveApiUrl() {
-  if (apiBaseCache.url && Date.now() - apiBaseCache.at < API_BASE_TTL_MS) {
+let lastResolveDiagnostics = [];
+
+async function resolveApiUrl(force = false) {
+  if (!force && apiBaseCache.url && Date.now() - apiBaseCache.at < API_BASE_TTL_MS) {
     return apiBaseCache.url;
   }
-  for (const base of BOOTSTRAP_DOMAINS) {
-    try {
-      const r = await fetchJson(`${base}/checknewtv.php`, { headers: baseHeaders(), timeoutMs: 8000 });
-      const tokenHash = r.data?.token_hash;
-      if (tokenHash && typeof tokenHash === "string") {
-        const decoded = Buffer.from(tokenHash.trim(), "base64").toString("utf8").trim().replace(/\/+$/, "");
-        if (decoded) {
-          apiBaseCache = { url: decoded, at: Date.now() };
-          return decoded;
+  // Probe every bootstrap domain in parallel (bounded by the per-request
+  // timeout) and take the first hit in list order.
+  const results = await Promise.all(
+    BOOTSTRAP_DOMAINS.map(async (base) => {
+      try {
+        const r = await fetchJson(`${base}/checknewtv.php`, { headers: baseHeaders(), timeoutMs: 6000 });
+        const tokenHash = r.data?.token_hash;
+        let decoded = null;
+        if (tokenHash && typeof tokenHash === "string") {
+          decoded =
+            Buffer.from(tokenHash.trim(), "base64").toString("utf8").trim().replace(/\/+$/, "") || null;
         }
+        return { base, status: r.status, ok: !!decoded, decoded, error: r.error || null };
+      } catch (e) {
+        return { base, status: 0, ok: false, decoded: null, error: String((e && e.message) || e) };
       }
-    } catch {
-      // try next bootstrap domain
-    }
+    })
+  );
+  lastResolveDiagnostics = results.map(({ base, status, ok, error }) => ({ base, status, ok, error }));
+  const hit = results.find((r) => r.ok);
+  if (hit) {
+    apiBaseCache = { url: hit.decoded, at: Date.now() };
+    console.log(`[netmirror] API base resolved via ${hit.base} -> ${hit.decoded}`);
+    return hit.decoded;
   }
+  console.error("[netmirror] API base resolution failed:", JSON.stringify(lastResolveDiagnostics));
   throw new Error("Failed to resolve NetMirror API base URL");
 }
 
@@ -216,7 +233,13 @@ async function searchPosts(query) {
 }
 
 async function resolvePostIdByTitle(title, year, wantSeries) {
-  const { data } = await searchPosts(title);
+  let data;
+  try {
+    ({ data } = await searchPosts(title));
+  } catch (e) {
+    console.error("[netmirror] search failed:", e && e.message ? e.message : e);
+    return null;
+  }
   const results = Array.isArray(data.searchResult) ? data.searchResult : [];
   if (!results.length) return null;
   const wanted = normalizeTitle(title);
@@ -578,19 +601,53 @@ async function handle(req, res) {
       return sendJson(res, 200, manifest);
     }
 
+    // Diagnostics: what does each upstream step see from this host's IP?
+    // (Used to debug bootstrap/search reachability; safe to leave on.)
+    if (path === "/debug") {
+      const started = Date.now();
+      const report = { ott: OTT, apiBase: null, resolve: null, search: null, ms: 0 };
+      try {
+        report.apiBase = await resolveApiUrl(true);
+        report.resolve = lastResolveDiagnostics;
+      } catch (e) {
+        report.resolve = lastResolveDiagnostics;
+        report.resolveError = String((e && e.message) || e);
+      }
+      if (report.apiBase) {
+        try {
+          const { data } = await searchPosts("Avengers Endgame");
+          report.search = {
+            keys: data && typeof data === "object" ? Object.keys(data) : null,
+            count: Array.isArray(data?.searchResult) ? data.searchResult.length : null,
+            first: Array.isArray(data?.searchResult) ? data.searchResult[0] || null : null,
+          };
+        } catch (e) {
+          report.search = { error: String((e && e.message) || e) };
+        }
+      }
+      report.ms = Date.now() - started;
+      return sendJson(res, 200, report);
+    }
+
     let m;
     if ((m = path.match(/^\/catalog\/([^/]+)\/([^/]+)\.json$/))) {
       const type = decodeURIComponent(m[1]);
       const search = url.searchParams.get("search") || "";
       const skip = parseInt(url.searchParams.get("skip") || "0", 10) || 0;
-      const data = await getCatalog(type, search, skip);
+      const data = await getCatalog(type, search, skip).catch((e) => {
+        console.error("[netmirror] catalog failed:", e && e.message ? e.message : e);
+        return { metas: [] };
+      });
       return sendJson(res, 200, data);
     }
 
     if ((m = path.match(/^\/meta\/([^/]+)\/(.+)\.json$/))) {
       const type = decodeURIComponent(m[1]);
       const id = decodeURIComponent(m[2]);
-      const data = await getMeta(type, id);
+      const data = await getMeta(type, id).catch((e) => {
+        console.error("[netmirror] meta failed:", e && e.message ? e.message : e);
+        return null;
+      });
       if (!data) return sendJson(res, 404, { meta: null });
       return sendJson(res, 200, data);
     }
@@ -598,12 +655,18 @@ async function handle(req, res) {
     if ((m = path.match(/^\/stream\/([^/]+)\/(.+)\.json$/))) {
       const type = decodeURIComponent(m[1]);
       const id = decodeURIComponent(m[2]);
-      const data = await getStreams(type, id);
+      // Upstream trouble must look like "no streams", never HTTP 500: the
+      // app shows the other addons' results instead of an error state.
+      const data = await getStreams(type, id).catch((e) => {
+        console.error("[netmirror] streams failed:", e && e.message ? e.message : e);
+        return { streams: [] };
+      });
       return sendJson(res, 200, data);
     }
 
     return sendJson(res, 404, { error: "not found" });
   } catch (err) {
+    console.error("[netmirror] request failed:", err && err.message ? err.message : err);
     return sendJson(res, 500, { error: String(err && err.message ? err.message : err) });
   }
 }
