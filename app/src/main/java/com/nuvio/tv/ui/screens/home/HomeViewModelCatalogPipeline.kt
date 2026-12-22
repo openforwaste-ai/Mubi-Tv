@@ -88,7 +88,6 @@ private fun Collection.isAllTmdbSources(): Boolean {
 internal fun HomeViewModel.refreshTmdbHomeRowsPipeline() {
     val resolver = tmdbCollectionSourceResolver ?: return
     val sources = collectionsCache
-        .filter { it.isAllTmdbSources() }
         .flatMap { it.folders }
         .flatMap { it.sources }
         .filterIsInstance<TmdbCollectionSource>()
@@ -107,7 +106,9 @@ internal fun HomeViewModel.refreshTmdbHomeRowsPipeline() {
         val resolved = linkedMapOf<String, CatalogRow>()
         sources.forEach { source ->
             val row = runCatching {
-                val result = resolver.resolve(source, 1).first()
+                // resolve() emits Loading first — take the terminal result.
+                val result = resolver.resolve(source, 1)
+                    .first { it is NetworkResult.Success || it is NetworkResult.Error }
                 (result as? NetworkResult.Success)?.data
             }.getOrNull() ?: return@forEach
             // Home paging goes through addon catalogs; TMDB rows page via the
@@ -122,13 +123,12 @@ internal fun HomeViewModel.refreshTmdbHomeRowsPipeline() {
 }
 
 /**
- * Catalog rows for a collection made up purely of TMDB sources, in folder
- * order; null when the collection should render as a folder chip instead
- * (mixed/addon collections, or while its rows have not resolved yet).
+ * Resolved TMDB catalog rows for a collection's TMDB sources, in folder
+ * order, or null while none have resolved yet. Callers hide the folder
+ * chip entirely only when every source in the collection is TMDB.
  */
 internal fun HomeViewModel.tmdbHomeRowsOrNull(collection: Collection): List<CatalogRow>? {
     val resolver = tmdbCollectionSourceResolver ?: return null
-    if (!collection.isAllTmdbSources()) return null
     val rows = collection.folders.flatMap { it.sources }
         .filterIsInstance<TmdbCollectionSource>()
         .mapNotNull { tmdbHomeRowsCache[resolver.sourceKey(it)] }
@@ -965,7 +965,8 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
                 val tmdbRows = tmdbHomeRowsOrNull(collection)
                 if (tmdbRows != null) {
                     tmdbRows.forEach { add(HomeRow.Catalog(it)) }
-                } else {
+                }
+                if (tmdbRows == null || !collection.isAllTmdbSources()) {
                     add(HomeRow.CollectionRow(collection))
                 }
             }
@@ -978,7 +979,8 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
                     val tmdbRows = tmdbHomeRowsOrNull(collectionEntry)
                     if (tmdbRows != null) {
                         tmdbRows.forEach { add(HomeRow.Catalog(it)) }
-                    } else {
+                    }
+                    if (tmdbRows == null || !collectionEntry.isAllTmdbSources()) {
                         add(HomeRow.CollectionRow(collectionEntry))
                     }
                 }
