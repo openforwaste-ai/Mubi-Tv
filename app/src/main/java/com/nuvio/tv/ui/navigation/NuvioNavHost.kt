@@ -37,7 +37,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.navigation.navArgument
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.party.PartyMedia
@@ -121,7 +121,7 @@ fun NuvioNavHost(
                 }
                 Box(
                     modifier = if (drawsFullBleed) Modifier.fillMaxSize()
-                    else Modifier.fillMaxSize().systemBarsPadding()
+                    else Modifier.fillMaxSize().safeDrawingPadding()
                 ) {
                     PlaybackNavHost(navController, startDestination, hideBuiltInHeaders, discoverIsRoot)
                 }

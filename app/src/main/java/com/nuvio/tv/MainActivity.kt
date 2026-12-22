@@ -440,6 +440,12 @@ open class MainActivity : ComponentActivity() {
             window.isStatusBarContrastEnforced = false
             window.isNavigationBarContrastEnforced = false
         }
+        // Always-dark UI: keep system icons light (white) over the transparent bars,
+        // regardless of the DayNight app theme variant.
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
 
         setMobileContent {
             var hasSelectedProfileThisSession by rememberSaveable { mutableStateOf(false) }
