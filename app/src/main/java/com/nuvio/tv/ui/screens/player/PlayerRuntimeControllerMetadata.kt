@@ -77,6 +77,12 @@ internal fun PlayerRuntimeController.applyMetaDetails(meta: Meta) {
             isNextEpisodeMetadataResolved = true
         )
     }
+    // Addon meta had no cast: retry TMDB enrichment with the meta's own id
+    // (the navigation id may be in a different id space, and the first
+    // parallel enrichment attempt may have failed transiently).
+    if (meta.castMembers.isEmpty() && _uiState.value.castMembers.isEmpty()) {
+        scope.launch { enrichDescriptionFromTmdb(meta.id, contentType) }
+    }
 }
 
 internal fun PlayerRuntimeController.resolveDescription(meta: Meta): String? {

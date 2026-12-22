@@ -951,63 +951,12 @@ fun PortraitPlayerPanel(
         // Source chips
         Spacer(Modifier.height(14.dp))
         PortraitSourceChips(state, send)
-        // Movie suggestions ("More Like This"): fills the panel for movies,
-        // which have no episode list below.
-        if (recommendations.isNotEmpty()) {
-            Spacer(Modifier.height(20.dp))
-            Text("More Like This", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(10.dp))
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                recommendations.distinctBy { it.id }.take(12).forEach { rec ->
-                    Column(
-                        Modifier.width(110.dp).clickable { onRecommendationClick(rec) },
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            Modifier.width(110.dp).height(165.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF2A2A2E))
-                        ) {
-                            val poster = rec.poster?.takeIf { it.isNotBlank() }
-                            if (poster != null) {
-                                AsyncImage(
-                                    model = poster,
-                                    contentDescription = rec.title,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
-                        }
-                        Text(
-                            rec.title,
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2
-                        )
-                        val recMeta = listOfNotNull(
-                            rec.releaseInfo?.takeIf { it.isNotBlank() },
-                            rec.rating?.let { "\u2605 %.1f".format(it) }
-                        ).joinToString("  \u00B7  ")
-                        if (recMeta.isNotBlank()) {
-                            Text(
-                                recMeta,
-                                color = Color.White.copy(alpha = 0.55f),
-                                fontSize = 11.sp,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        if (state.castMembers.isNotEmpty() || recommendations.isNotEmpty()) {
+        // Cast strip (movies only): directly under the source chips,
+        // above suggestions, so it fills the panel bottom space.
+        if (!panelIsSeries) {
             // Cast row fills the movie panel below the suggestions.
             val cast = state.castMembers.take(12)
-            if (cast.isNotEmpty() && !panelIsSeries) {
+            if (cast.isNotEmpty()) {
                 Spacer(Modifier.height(22.dp))
                 Text("Cast", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
@@ -1063,6 +1012,61 @@ fun PortraitPlayerPanel(
                     }
                 }
             }
+        }
+        // Movie suggestions ("More Like This"): fills the panel for movies,
+        // which have no episode list below.
+        if (recommendations.isNotEmpty()) {
+            Spacer(Modifier.height(20.dp))
+            Text("More Like This", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                recommendations.distinctBy { it.id }.take(12).forEach { rec ->
+                    Column(
+                        Modifier.width(110.dp).clickable { onRecommendationClick(rec) },
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            Modifier.width(110.dp).height(165.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF2A2A2E))
+                        ) {
+                            val poster = rec.poster?.takeIf { it.isNotBlank() }
+                            if (poster != null) {
+                                AsyncImage(
+                                    model = poster,
+                                    contentDescription = rec.title,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                        }
+                        Text(
+                            rec.title,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2
+                        )
+                        val recMeta = listOfNotNull(
+                            rec.releaseInfo?.takeIf { it.isNotBlank() },
+                            rec.rating?.let { "\u2605 %.1f".format(it) }
+                        ).joinToString("  \u00B7  ")
+                        if (recMeta.isNotBlank()) {
+                            Text(
+                                recMeta,
+                                color = Color.White.copy(alpha = 0.55f),
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (recommendations.isNotEmpty()) {
             // Same suggestions as landscape backdrop cards, so the panel
             // keeps filling instead of ending in blank space.
             // Never repeat a title already shown in "More Like This" above:
