@@ -38,6 +38,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.background
+import com.nuvio.tv.ui.theme.NuvioTheme
 import androidx.navigation.navArgument
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.party.PartyMedia
@@ -115,7 +117,9 @@ fun NuvioNavHost(
             val drawsFullBleed = currentRoutePattern == Screen.Home.route ||
                 currentRoutePattern.startsWith("detail/") ||
                 currentRoutePattern.startsWith("player/")
-            Box(modifier = Modifier.fillMaxSize()) {
+            // Full-bleed app background: paints the status-bar strip area so it
+            // matches the screens (no black strip) while content pads itself.
+            Box(modifier = Modifier.fillMaxSize().background(NuvioTheme.colors.Background)) {
                 LocalBackgroundTrailerController.current?.let { controller ->
                     BackgroundTrailerLayer(controller = controller)
                 }

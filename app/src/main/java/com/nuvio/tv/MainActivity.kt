@@ -1265,7 +1265,7 @@ open class MainActivity : ComponentActivity() {
                         }
                         androidx.compose.runtime.SideEffect {
                             com.nuvio.tv.ui.mobile.TouchUiBridge.pillActive.value = touch && pillOn
-                            com.nuvio.tv.ui.mobile.TouchUiBridge.fullBleedTop.value = currentRoute == Screen.Home.route || currentRoute == Screen.Detail.route
+                            com.nuvio.tv.ui.mobile.TouchUiBridge.playerRoute.value = currentRoute?.startsWith("player/") == true
                         }
                         Box(modifier = Modifier.fillMaxSize()) {
                             if (touch && (currentRoute in rootRoutes && currentRoute != Screen.Settings.route || currentRoute == Screen.Detail.route)) {
