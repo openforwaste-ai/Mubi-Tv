@@ -640,6 +640,30 @@ async function handle(req, res) {
             error: r.error || null,
           });
         }
+        // Raw probes: status + body snippet for main/search variants, to
+        // tell a Cloudflare challenge apart from an API-level rejection.
+        const probeRaw = async (url, headers) => {
+          try {
+            const r = await fetch(url, { headers, redirect: "follow" });
+            const txt = await r.text();
+            return {
+              status: r.status,
+              contentType: r.headers.get("content-type"),
+              server: r.headers.get("server"),
+              cfRay: r.headers.get("cf-ray"),
+              body: txt.slice(0, 240),
+            };
+          } catch (e) {
+            return { error: String((e && e.message) || e) };
+          }
+        };
+        const searchUrl = `${report.apiBase}/newtv/search.php?s=${encodeURIComponent("Avengers Endgame")}`;
+        report.raw = {
+          search: await probeRaw(searchUrl, apiHeaders()),
+          main: await probeRaw(`${report.apiBase}/newtv/main.php`, apiHeaders({ Page: "all" })),
+          searchReferer: await probeRaw(searchUrl, apiHeaders({ Referer: "https://netmirror.movie/" })),
+          searchNoOtt: await probeRaw(searchUrl, baseHeaders()),
+        };
       }
       report.ms = Date.now() - started;
       return sendJson(res, 200, report);
