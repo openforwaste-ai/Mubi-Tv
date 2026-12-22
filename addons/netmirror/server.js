@@ -663,7 +663,25 @@ async function handle(req, res) {
           main: await probeRaw(`${report.apiBase}/newtv/main.php`, apiHeaders({ Page: "all" })),
           searchReferer: await probeRaw(searchUrl, apiHeaders({ Referer: "https://netmirror.movie/" })),
           searchNoOtt: await probeRaw(searchUrl, baseHeaders()),
+          apiRoot: await probeRaw(`${report.apiBase}/`, baseHeaders()),
+          apiNewtvDir: await probeRaw(`${report.apiBase}/newtv/`, baseHeaders()),
+          siteHome: await probeRaw("https://netmirror.movie/", baseHeaders()),
         };
+        try {
+          const tok = await fetchJson("https://mobiledetects.com/checknewtv.php", {
+            headers: baseHeaders(),
+          });
+          const rawToken = tok.data?.token_hash || null;
+          report.token = {
+            status: tok.status,
+            raw: rawToken,
+            decoded: rawToken
+              ? Buffer.from(String(rawToken).trim(), "base64").toString("utf8")
+              : null,
+          };
+        } catch (e) {
+          report.token = { error: String((e && e.message) || e) };
+        }
       }
       report.ms = Date.now() - started;
       return sendJson(res, 200, report);
