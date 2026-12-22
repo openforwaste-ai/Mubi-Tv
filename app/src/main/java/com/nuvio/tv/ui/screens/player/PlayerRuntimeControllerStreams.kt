@@ -696,6 +696,7 @@ private fun PlayerRuntimeController.applyStreamMetadata(stream: Stream) {
     lastPlayedResolution = parseStreamResolution(stream.name) ?: parseStreamResolution(stream.description)
     lastPlayedStreamTokens = bracketTokensOf(stream.name) + bracketTokensOf(stream.description)
     persistBingeGroup(stream.behaviorHints?.bingeGroup, stream.behaviorHints?.filename, stream.infoHash)
+    rememberStreamObject(stream)
 }
 
 // Persist binge group per content so subsequent episode plays
@@ -2145,13 +2146,7 @@ private fun PlayerRuntimeController.switchToEpisodeStreamCommon(
     currentEpisodeTitle = targetVideo?.title ?: _uiState.value.episodeStreamsTitle ?: currentEpisodeTitle
     refreshScrobbleItem()
 
-    rememberLastPlayedStream(
-        addonName = stream.addonName,
-        streamName = stream.name,
-        streamDescription = stream.description,
-        infoHash = stream.infoHash ?: stream.clientResolve?.infoHash,
-        fileIdx = stream.clientResolve?.fileIdx
-    )
+    rememberStreamObject(stream)
 
     lastSavedPosition = 0L
     _exoPlayer?.stop()

@@ -7,9 +7,11 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -83,12 +85,16 @@ fun ExperienceModeSelectionScreen(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 64.dp, vertical = NuvioTheme.spacing.xxxl),
+            .padding(
+                horizontal = if (maxWidth < maxHeight) 24.dp else 64.dp,
+                vertical = NuvioTheme.spacing.xxxl
+            ),
         contentAlignment = Alignment.Center
     ) {
+        val isPortrait = maxWidth < maxHeight
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -105,26 +111,58 @@ fun ExperienceModeSelectionScreen(
                 color = NuvioTheme.colors.TextSecondary
             )
             Spacer(modifier = Modifier.height(36.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                ExperienceModeCard(
-                    title = stringResource(R.string.experience_mode_essential),
-                    subtitle = stringResource(R.string.experience_mode_essential_card_subtitle),
-                    icon = CinemaGlyphs.Tv,
-                    onClick = { choose(ExperienceMode.ESSENTIAL) },
+            if (isPortrait) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    ExperienceModeCard(
+                        title = stringResource(R.string.experience_mode_essential),
+                        subtitle = stringResource(R.string.experience_mode_essential_card_subtitle),
+                        icon = CinemaGlyphs.Tv,
+                        onClick = { choose(ExperienceMode.ESSENTIAL) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp)
+                            .focusRequester(essentialFocusRequester)
+                    )
+                    ExperienceModeCard(
+                        title = stringResource(R.string.experience_mode_advanced),
+                        subtitle = stringResource(R.string.experience_mode_advanced_card_subtitle),
+                        icon = CinemaGlyphs.Sliders,
+                        onClick = { choose(ExperienceMode.ADVANCED) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp)
+                    )
+                }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
                     modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(essentialFocusRequester)
-                )
-                ExperienceModeCard(
-                    title = stringResource(R.string.experience_mode_advanced),
-                    subtitle = stringResource(R.string.experience_mode_advanced_card_subtitle),
-                    icon = CinemaGlyphs.Sliders,
-                    onClick = { choose(ExperienceMode.ADVANCED) },
-                    modifier = Modifier.weight(1f)
-                )
+                        .fillMaxWidth()
+                        .height(210.dp)
+                ) {
+                    ExperienceModeCard(
+                        title = stringResource(R.string.experience_mode_essential),
+                        subtitle = stringResource(R.string.experience_mode_essential_card_subtitle),
+                        icon = CinemaGlyphs.Tv,
+                        onClick = { choose(ExperienceMode.ESSENTIAL) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .focusRequester(essentialFocusRequester)
+                    )
+                    ExperienceModeCard(
+                        title = stringResource(R.string.experience_mode_advanced),
+                        subtitle = stringResource(R.string.experience_mode_advanced_card_subtitle),
+                        icon = CinemaGlyphs.Sliders,
+                        onClick = { choose(ExperienceMode.ADVANCED) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                }
             }
         }
     }
@@ -141,14 +179,16 @@ private fun ExperienceModeCard(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.height(210.dp),
+        modifier = modifier,
         colors = ClickableSurfaceDefaults.colors(
             containerColor = NuvioTheme.colors.BackgroundCard,
             focusedContainerColor = NuvioTheme.colors.FocusBackground
         ),
         border = ClickableSurfaceDefaults.border(
             border = Border(
-                border = BorderStroke(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border),
+                // Same stroke width as the focused border: only the color
+                // changes on focus, so the card outline never jumps.
+                border = BorderStroke(NuvioTheme.spacing.xxs, NuvioTheme.colors.Border),
                 shape = RoundedCornerShape(NuvioTheme.radii.md)
             ),
             focusedBorder = Border(

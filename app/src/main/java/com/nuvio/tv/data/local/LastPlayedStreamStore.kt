@@ -12,9 +12,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The exact stream that last played a given video (addon + stream identity),
- * so resuming from Continue Watching can re-fetch just that addon and match
- * the same stream instead of searching every server and plugin again.
+ * The exact stream that last played a given video, so resuming from Continue
+ * Watching can replay it immediately. Stores the full playback identity
+ * (URL + headers + torrent/debrid hints) so a resume needs no re-fetch and
+ * no name matching against whatever the sources return today.
+ *
+ * Entries are saved under several candidate content keys (explicit content
+ * id, id-before-first-colon, raw video id) because different entry points
+ * key the same title differently; load tries the same candidates, so a key
+ * mismatch can never silently lose the memory.
  */
 data class LastPlayedStream(
     val addonName: String,
@@ -22,7 +28,18 @@ data class LastPlayedStream(
     val streamName: String? = null,
     val streamDescription: String? = null,
     val infoHash: String? = null,
-    val fileIdx: Int? = null
+    val fileIdx: Int? = null,
+    val streamUrl: String? = null,
+    val headersJson: String? = null,
+    val sourcesJson: String? = null,
+    val bingeGroup: String? = null,
+    val filename: String? = null,
+    val videoHash: String? = null,
+    val videoSize: Long? = null,
+    val clearKeys: String? = null,
+    val streamType: String? = null,
+    val pluginSourceName: String? = null,
+    val addonLogo: String? = null
 )
 
 @Singleton
@@ -33,19 +50,32 @@ class LastPlayedStreamStore @Inject constructor(
 
     suspend fun save(contentId: String, videoId: String, stream: LastPlayedStream) {
         runCatching {
+            val encoded = encode(stream)
             appContext.lastPlayedStreamsDataStore.edit { prefs ->
-                prefs[keyFor(contentId, videoId)] = encode(stream)
+                candidateContentKeys(contentId, videoId).forEach { candidate ->
+                    prefs[keyFor(candidate, videoId)] = encoded
+                }
             }
         }
     }
 
     suspend fun load(contentId: String, videoId: String): LastPlayedStream? {
         return runCatching {
-            val raw = appContext.lastPlayedStreamsDataStore.data.first()[keyFor(contentId, videoId)]
-                ?: return null
-            decode(raw)
+            val prefs = appContext.lastPlayedStreamsDataStore.data.first()
+            for (candidate in candidateContentKeys(contentId, videoId)) {
+                val raw = prefs[keyFor(candidate, videoId)] ?: continue
+                decode(raw)?.let { return@runCatching it }
+            }
+            null
         }.getOrNull()
     }
+
+    private fun candidateContentKeys(contentId: String, videoId: String): List<String> =
+        listOfNotNull(
+            contentId.takeIf { it.isNotBlank() },
+            videoId.substringBefore(":").takeIf { it.isNotBlank() },
+            videoId.takeIf { it.isNotBlank() }
+        ).distinct()
 
     private fun keyFor(contentId: String, videoId: String) =
         stringPreferencesKey(
@@ -59,14 +89,27 @@ class LastPlayedStreamStore @Inject constructor(
             stream.streamName.orEmpty(),
             stream.streamDescription.orEmpty(),
             stream.infoHash.orEmpty(),
-            stream.fileIdx?.toString() ?: ""
+            stream.fileIdx?.toString() ?: "",
+            stream.streamUrl.orEmpty(),
+            stream.headersJson.orEmpty(),
+            stream.sourcesJson.orEmpty(),
+            stream.bingeGroup.orEmpty(),
+            stream.filename.orEmpty(),
+            stream.videoHash.orEmpty(),
+            stream.videoSize?.toString() ?: "",
+            stream.clearKeys.orEmpty(),
+            stream.streamType.orEmpty(),
+            stream.pluginSourceName.orEmpty(),
+            stream.addonLogo.orEmpty()
         ).joinToString("|") { URLEncoder.encode(it, "UTF-8") }
 
     private fun decode(raw: String): LastPlayedStream? {
         val parts = raw.split("|")
         if (parts.size < 6) return null
-        fun dec(index: Int): String =
-            runCatching { URLDecoder.decode(parts[index], "UTF-8") }.getOrDefault(parts[index])
+        fun dec(index: Int): String {
+            if (index >= parts.size) return ""
+            return runCatching { URLDecoder.decode(parts[index], "UTF-8") }.getOrDefault(parts[index])
+        }
         val addonName = dec(0)
         if (addonName.isBlank()) return null
         return LastPlayedStream(
@@ -75,7 +118,18 @@ class LastPlayedStreamStore @Inject constructor(
             streamName = dec(2).takeIf { it.isNotBlank() },
             streamDescription = dec(3).takeIf { it.isNotBlank() },
             infoHash = dec(4).takeIf { it.isNotBlank() },
-            fileIdx = dec(5).toIntOrNull()
+            fileIdx = dec(5).toIntOrNull(),
+            streamUrl = dec(6).takeIf { it.isNotBlank() },
+            headersJson = dec(7).takeIf { it.isNotBlank() },
+            sourcesJson = dec(8).takeIf { it.isNotBlank() },
+            bingeGroup = dec(9).takeIf { it.isNotBlank() },
+            filename = dec(10).takeIf { it.isNotBlank() },
+            videoHash = dec(11).takeIf { it.isNotBlank() },
+            videoSize = dec(12).toLongOrNull(),
+            clearKeys = dec(13).takeIf { it.isNotBlank() },
+            streamType = dec(14).takeIf { it.isNotBlank() },
+            pluginSourceName = dec(15).takeIf { it.isNotBlank() },
+            addonLogo = dec(16).takeIf { it.isNotBlank() }
         )
     }
 }

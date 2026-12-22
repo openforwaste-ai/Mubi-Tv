@@ -51,7 +51,17 @@ internal fun PlayerRuntimeController.startInitialPlaybackIfNeeded() {
         streamName = navigationArgs.streamName,
         streamDescription = navigationArgs.streamDescription,
         infoHash = navigationArgs.infoHash,
-        fileIdx = navigationArgs.fileIdx
+        fileIdx = navigationArgs.fileIdx,
+        streamUrl = navigationArgs.streamUrl.takeIf { it.isNotBlank() },
+        headersJson = navigationArgs.headersJson,
+        sourcesJson = navigationArgs.sourcesJson,
+        bingeGroup = navigationArgs.bingeGroup,
+        filename = navigationArgs.filename,
+        videoHash = navigationArgs.videoHash,
+        videoSize = navigationArgs.videoSize,
+        clearKeys = navigationArgs.clearKeys,
+        streamType = navigationArgs.streamType,
+        addonLogo = navigationArgs.addonLogo
     )
 
     if (infoHash != null && !initialStreamUrl.startsWith("http")) {

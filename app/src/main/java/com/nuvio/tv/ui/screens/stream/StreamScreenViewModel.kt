@@ -431,6 +431,67 @@ class StreamScreenViewModel @Inject constructor(
      * Returns null when nothing matches; the caller then runs the normal
      * all-source search.
      */
+    /**
+     * Rebuilds the remembered stream for instant replay. Only HTTP(S),
+     * magnet and torrent URLs can be replayed as-is; anything else (e.g. a
+     * debrid-only infoHash whose resolve details were not stored) returns
+     * null so the caller falls back to re-fetching that one source.
+     */
+    private fun rememberedReplayStream(
+        remembered: com.nuvio.tv.data.local.LastPlayedStream
+    ): com.nuvio.tv.domain.model.Stream? {
+        val url = remembered.streamUrl?.takeIf { it.isNotBlank() } ?: return null
+        val lower = url.lowercase()
+        val usable = lower.startsWith("http://") || lower.startsWith("https://") ||
+            lower.startsWith("magnet:") || lower.startsWith("torrent:")
+        if (!usable) return null
+        val headers = remembered.headersJson?.let { json ->
+            runCatching {
+                val obj = org.json.JSONObject(json)
+                val map = mutableMapOf<String, String>()
+                obj.keys().forEach { key -> map[key] = obj.optString(key) }
+                map
+            }.getOrNull()
+        }
+        val sources = remembered.sourcesJson?.let { json ->
+            runCatching {
+                val arr = org.json.JSONArray(json)
+                (0 until arr.length()).mapNotNull { index ->
+                    arr.optString(index).takeIf { it.isNotBlank() }
+                }
+            }.getOrNull()
+        }
+        return com.nuvio.tv.domain.model.Stream(
+            name = remembered.streamName,
+            title = null,
+            description = remembered.streamDescription,
+            url = url,
+            ytId = null,
+            infoHash = remembered.infoHash,
+            fileIdx = remembered.fileIdx,
+            externalUrl = null,
+            behaviorHints = com.nuvio.tv.domain.model.StreamBehaviorHints(
+                notWebReady = null,
+                bingeGroup = remembered.bingeGroup,
+                countryWhitelist = null,
+                proxyHeaders = headers?.let {
+                    com.nuvio.tv.domain.model.ProxyHeaders(request = it, response = null)
+                },
+                videoHash = remembered.videoHash,
+                videoSize = remembered.videoSize,
+                filename = remembered.filename,
+                clearKeys = remembered.clearKeys
+            ),
+            addonName = remembered.addonName,
+            addonLogo = remembered.addonLogo,
+            sources = sources,
+            quality = null,
+            qualityValue = -1,
+            declaredType = remembered.streamType,
+            pluginSourceName = remembered.pluginSourceName
+        )
+    }
+
     private suspend fun tryRememberedStream(): com.nuvio.tv.domain.model.Stream? {
         val cid = contentId?.takeIf { it.isNotBlank() } ?: return null
         if (videoId.isBlank()) return null
@@ -439,6 +500,16 @@ class StreamScreenViewModel @Inject constructor(
         if (remembered == null) {
             Log.d("NuvioLastStream", "fast-path miss: no memory for content=$cid video=$videoId")
             return null
+        }
+        // Instant replay: the stored URL + headers play as-is, no fetch,
+        // no matching — works for plugin streams too, which have no
+        // per-source fetch API.
+        rememberedReplayStream(remembered)?.let { replay ->
+            Log.d(
+                "NuvioLastStream",
+                "fast-path HIT direct replay: addon=${remembered.addonName} stream=${replay.name}"
+            )
+            return replay
         }
         val installed = addonRepository.getInstalledAddons().first().enabledAddons()
         val addon = installed.firstOrNull { candidate ->
@@ -683,7 +754,7 @@ class StreamScreenViewModel @Inject constructor(
             val rememberedHolder = object {
                 @Volatile var stream: com.nuvio.tv.domain.model.Stream? = null
             }
-            val rememberedStreamDeferred = if (!manualSelection && !autoPlayHandledForSession) {
+            val rememberedStreamDeferred = if (!manualSelection) {
                 newScope.async {
                     val found = runCatching { withTimeoutOrNull(30_000L) { tryRememberedStream() } }.getOrNull()
                     rememberedHolder.stream = found
@@ -703,6 +774,20 @@ class StreamScreenViewModel @Inject constructor(
                         showDirectAutoPlayOverlay = true,
                         autoPlayDecided = true
                     )
+                }
+            }
+
+            // Apply the remembered stream the moment it resolves instead of
+            // waiting for the next search emission: direct replay lands in
+            // milliseconds, so Continue Watching starts playing right away
+            // while the full search keeps running in the background as a
+            // fallback if the stored link no longer resolves.
+            if (rememberedStreamDeferred != null) {
+                newScope.launch {
+                    val rememberedStream = runCatching { rememberedStreamDeferred.await() }.getOrNull()
+                    if (rememberedStream != null && !resolvedAutoPlayTarget) {
+                        applyRememberedStream(rememberedStream)
+                    }
                 }
             }
 
@@ -734,7 +819,7 @@ class StreamScreenViewModel @Inject constructor(
             } else null
 
             fun applySuccess(addonStreamGroups: List<AddonStreams>, isAllLoaded: Boolean) {
-                if (!autoPlayHandledForSession && !resolvedAutoPlayTarget) {
+                if (!resolvedAutoPlayTarget) {
                     val rememberedStream = rememberedHolder.stream
                     if (rememberedStream != null) {
                         applyRememberedStream(rememberedStream)
@@ -1229,7 +1314,7 @@ class StreamScreenViewModel @Inject constructor(
             // being fetched — which makes OnResume think there is nothing
             // left to do when the user returns from the player.
             streamLoadInner.join()
-            if (!autoPlayHandledForSession && !resolvedAutoPlayTarget && rememberedStreamDeferred != null) {
+            if (!resolvedAutoPlayTarget && rememberedStreamDeferred != null) {
                 val rememberedStream = rememberedStreamDeferred.await()
                 if (rememberedStream != null) {
                     applyRememberedStream(rememberedStream)

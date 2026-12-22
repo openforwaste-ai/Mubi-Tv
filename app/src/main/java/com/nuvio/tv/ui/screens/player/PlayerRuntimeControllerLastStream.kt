@@ -2,19 +2,34 @@ package com.nuvio.tv.ui.screens.player
 
 import android.util.Log
 import com.nuvio.tv.data.local.LastPlayedStream
+import com.nuvio.tv.domain.model.Stream
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
- * Remember the exact stream now playing for this video so a later resume
- * (Continue Watching / detail) can re-fetch just that addon and match the
- * same stream instead of searching every server and plugin again.
+ * Remember the exact stream now playing for this video — URL, headers and
+ * playback hints included — so a later resume (Continue Watching / detail)
+ * can replay it immediately instead of searching every server and plugin
+ * again and hoping a name still matches.
  */
 internal fun PlayerRuntimeController.rememberLastPlayedStream(
     addonName: String?,
     streamName: String?,
     streamDescription: String?,
     infoHash: String?,
-    fileIdx: Int?
+    fileIdx: Int?,
+    streamUrl: String? = null,
+    headersJson: String? = null,
+    sourcesJson: String? = null,
+    bingeGroup: String? = null,
+    filename: String? = null,
+    videoHash: String? = null,
+    videoSize: Long? = null,
+    clearKeys: String? = null,
+    streamType: String? = null,
+    pluginSourceName: String? = null,
+    addonLogo: String? = null
 ) {
     val contentKey = contentId?.takeIf { it.isNotBlank() } ?: return
     val videoKey = currentVideoId?.takeIf { it.isNotBlank() } ?: return
@@ -30,13 +45,47 @@ internal fun PlayerRuntimeController.rememberLastPlayedStream(
             streamName = streamName,
             streamDescription = streamDescription,
             infoHash = infoHash,
-            fileIdx = fileIdx
+            fileIdx = fileIdx,
+            streamUrl = streamUrl?.takeIf { it.isNotBlank() },
+            headersJson = headersJson?.takeIf { it.isNotBlank() },
+            sourcesJson = sourcesJson?.takeIf { it.isNotBlank() },
+            bingeGroup = bingeGroup,
+            filename = filename,
+            videoHash = videoHash,
+            videoSize = videoSize,
+            clearKeys = clearKeys,
+            streamType = streamType,
+            pluginSourceName = pluginSourceName,
+            addonLogo = addonLogo
         )
         val saved = runCatching { lastPlayedStreamStore.save(contentKey, videoKey, remembered) }
         Log.d(
             "NuvioLastStream",
             "capture content=$contentKey video=$videoKey addon=$addonName " +
-                "hasBaseUrl=${addonBaseUrl != null} infoHash=${infoHash != null} saved=${saved.isSuccess}"
+                "hasUrl=${remembered.streamUrl != null} hasBaseUrl=${addonBaseUrl != null} " +
+                "infoHash=${infoHash != null} saved=${saved.isSuccess}"
         )
     }
+}
+
+/** Capture from a live [Stream] object (authoritative identity + URL + headers). */
+internal fun PlayerRuntimeController.rememberStreamObject(stream: Stream) {
+    rememberLastPlayedStream(
+        addonName = stream.addonName,
+        streamName = stream.name,
+        streamDescription = stream.description,
+        infoHash = stream.getEffectiveInfoHash(),
+        fileIdx = stream.getEffectiveFileIdx(),
+        streamUrl = stream.getStreamUrl() ?: stream.url ?: stream.externalUrl,
+        headersJson = stream.behaviorHints?.proxyHeaders?.request?.let { JSONObject(it).toString() },
+        sourcesJson = stream.sources?.let { JSONArray(it).toString() },
+        bingeGroup = stream.behaviorHints?.bingeGroup,
+        filename = stream.behaviorHints?.filename,
+        videoHash = stream.behaviorHints?.videoHash,
+        videoSize = stream.behaviorHints?.videoSize,
+        clearKeys = stream.behaviorHints?.clearKeys,
+        streamType = stream.declaredType,
+        pluginSourceName = stream.pluginSourceName,
+        addonLogo = stream.addonLogo
+    )
 }
