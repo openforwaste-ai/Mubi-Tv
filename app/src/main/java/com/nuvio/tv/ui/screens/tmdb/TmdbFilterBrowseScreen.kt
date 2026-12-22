@@ -610,15 +610,6 @@ private fun TmdbMoreFiltersSheet(
             TmdbLanguageOption("id", "Indonesian", "id"),
             TmdbLanguageOption("ru", "Russian", "ru"),
             TmdbLanguageOption("es", "Spanish", "es"),
-            TmdbLanguageOption("ja", "Japanese", "ja"),
-            TmdbLanguageOption("ko", "Korean", "ko"),
-            TmdbLanguageOption("zh", "Chinese", "zh"),
-            TmdbLanguageOption("ku", "Kurdish", "ku"),
-            TmdbLanguageOption("th", "Thai", "th"),
-            TmdbLanguageOption("tr", "Turkish", "tr"),
-            TmdbLanguageOption("de", "German", "de"),
-            TmdbLanguageOption("it", "Italian", "it"),
-            TmdbLanguageOption("pt", "Portuguese", "pt")
         )
     }
     val sortOptions = listOf(

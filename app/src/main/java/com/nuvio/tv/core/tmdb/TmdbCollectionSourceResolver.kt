@@ -470,6 +470,9 @@ class TmdbCollectionSourceResolver @Inject constructor(
         )
     }
 
+    /** Stable catalog key for [source] — the same value rows built here carry. */
+    internal fun sourceKey(source: TmdbCollectionSource): String = source.key()
+
     private fun TmdbCollectionSource.key(): String {
         return buildString {
             append("tmdb_")

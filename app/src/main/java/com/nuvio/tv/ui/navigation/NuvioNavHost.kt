@@ -391,6 +391,9 @@ private fun PlaybackNavHost(
                 onNavigateToCatalogSeeAll = { catalogId, addonId, type ->
                     navController.navigate(Screen.CatalogSeeAll.createRoute(catalogId, addonId, type))
                 },
+                onOpenTmdbBrowse = { source ->
+                    navController.navigate(Screen.TmdbFilterBrowse.createRoute(source))
+                },
                 onNavigateToFolderDetail = { collectionId, folderId ->
                     navController.navigate(Screen.FolderDetail.createRoute(collectionId, folderId))
                 },

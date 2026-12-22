@@ -93,6 +93,7 @@ fun HomeScreen(
     onContinueWatchingStartFromBeginning: (ContinueWatchingItem) -> Unit = onContinueWatchingClick,
     onContinueWatchingPlayManually: (ContinueWatchingItem) -> Unit = onContinueWatchingClick,
     onNavigateToCatalogSeeAll: (String, String, String) -> Unit = { _, _, _ -> },
+    onOpenTmdbBrowse: (com.nuvio.tv.domain.model.TmdbCollectionSource) -> Unit = {},
     onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
     onPlayItem: (MetaPreview) -> Unit = {},
     onOpenGenre: (genre: String, name: String, colour: Int) -> Unit = { _, _, _ -> },
@@ -185,7 +186,18 @@ fun HomeScreen(
     }
     val onContinueWatchingStartFromBeginningStable = remember(onContinueWatchingStartFromBeginning) { onContinueWatchingStartFromBeginning }
     val onContinueWatchingPlayManuallyStable = remember(onContinueWatchingPlayManually) { onContinueWatchingPlayManually }
-    val onNavigateToCatalogSeeAllStable = remember(onNavigateToCatalogSeeAll) { onNavigateToCatalogSeeAll }
+    val onNavigateToCatalogSeeAllStable = remember(onNavigateToCatalogSeeAll, onOpenTmdbBrowse, viewModel) {
+        { catalogId: String, addonId: String, type: String ->
+            // TMDB home rows open the ClipBox-style filter page, seeded from
+            // the row's source, instead of the addon catalog page.
+            val tmdbSource = if (addonId == "tmdb") viewModel.tmdbSourceForCatalogId(catalogId) else null
+            if (tmdbSource != null) {
+                onOpenTmdbBrowse(tmdbSource)
+            } else {
+                onNavigateToCatalogSeeAll(catalogId, addonId, type)
+            }
+        }
+    }
     val onNavigateToFolderDetailStable = remember(onNavigateToFolderDetail) { onNavigateToFolderDetail }
     val onRemoveContinueWatchingStable = remember(viewModel) {
         { contentId: String, season: Int?, episode: Int?, isNextUp: Boolean ->
