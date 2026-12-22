@@ -57,6 +57,17 @@ jobs:
           path: ${{ runner.temp }}/gradle-build.log
           if-no-files-found: ignore
 
+      - name: Publish build log for debugging
+        if: failure()
+        run: |
+          mkdir -p .debug-logs
+          cp "$RUNNER_TEMP/gradle-build.log" .debug-logs/gradle-build.log || true
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add .debug-logs
+          git commit -m "debug: netmirror build log [skip ci]" || true
+          git push origin "HEAD:${{ github.ref_name }}" || true
+
       - name: Stage cloudstream-repo files
         env:
           BRANCH_NAME: ${{ github.ref_name }}
