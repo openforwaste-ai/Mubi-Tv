@@ -1403,7 +1403,7 @@ private fun PlayerRuntimeController.selectPreferredServerStream(
  * (stream picker dismissed), restoreStreamAfterCancelledSwitch restarts
  * the episode that was playing.
  */
-internal fun PlayerRuntimeController.beginInstantEpisodeSwitch() {
+internal fun PlayerRuntimeController.beginInstantEpisodeSwitch(targetVideo: Video? = null) {
     if (flushedAtCutUrl == null && currentStreamUrl.isNotBlank()) {
         flushPlaybackSnapshotForSwitchOrExit()
         flushedAtCutUrl = currentStreamUrl
@@ -1411,6 +1411,20 @@ internal fun PlayerRuntimeController.beginInstantEpisodeSwitch() {
     if (cutRestoreUrl.isNullOrBlank() && currentStreamUrl.isNotBlank()) {
         cutRestoreUrl = currentStreamUrl
         cutRestorePositionMs = currentPlaybackPositionMs() ?: 0L
+        cutRestoreVideoId = currentVideoId
+        cutRestoreSeason = currentSeason
+        cutRestoreEpisode = currentEpisode
+        cutRestoreEpisodeTitle = currentEpisodeTitle
+    }
+    if (targetVideo != null && targetVideo.id != currentVideoId) {
+        // Move the panel identity to the tapped episode right away, so the
+        // below-player list highlight and header update on tap instead of
+        // only once the new stream actually starts seconds later.
+        currentVideoId = targetVideo.id
+        currentSeason = targetVideo.season ?: currentSeason
+        currentEpisode = targetVideo.episode ?: currentEpisode
+        currentEpisodeTitle = targetVideo.title
+        refreshScrobbleItem()
     }
     releasePlayer(flushPlaybackState = false)
     _uiState.update {
@@ -1420,7 +1434,11 @@ internal fun PlayerRuntimeController.beginInstantEpisodeSwitch() {
             showPlayerLoadingStatus = true,
             loadingMessage = context.getString(com.nuvio.tv.R.string.player_loading_preparing),
             loadingProgress = null,
-            error = null
+            error = null,
+            currentVideoId = currentVideoId,
+            currentSeason = currentSeason,
+            currentEpisode = currentEpisode,
+            currentEpisodeTitle = currentEpisodeTitle
         )
     }
 }
@@ -1428,15 +1446,34 @@ internal fun PlayerRuntimeController.beginInstantEpisodeSwitch() {
 internal fun PlayerRuntimeController.restoreStreamAfterCancelledSwitch() {
     val url = cutRestoreUrl ?: return
     val position = cutRestorePositionMs
+    val prevVideoId = cutRestoreVideoId
+    val prevSeason = cutRestoreSeason
+    val prevEpisode = cutRestoreEpisode
+    val prevEpisodeTitle = cutRestoreEpisodeTitle
     cutRestoreUrl = null
     flushedAtCutUrl = null
+    cutRestoreVideoId = null
+    cutRestoreSeason = null
+    cutRestoreEpisode = null
+    cutRestoreEpisodeTitle = null
     if (currentStreamUrl != url) return
+    if (prevVideoId != null && prevVideoId != currentVideoId) {
+        currentVideoId = prevVideoId
+        currentSeason = prevSeason
+        currentEpisode = prevEpisode
+        currentEpisodeTitle = prevEpisodeTitle
+        refreshScrobbleItem()
+    }
     _uiState.update {
         it.copy(
             showLoadingOverlay = true,
             isEpisodeAutoPlaySearching = false,
             loadingMessage = context.getString(com.nuvio.tv.R.string.player_loading_preparing),
-            error = null
+            error = null,
+            currentVideoId = currentVideoId,
+            currentSeason = currentSeason,
+            currentEpisode = currentEpisode,
+            currentEpisodeTitle = currentEpisodeTitle
         )
     }
     scheduleDeferredPlayerReinitialize(fromPositionMs = position)
@@ -1456,7 +1493,7 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(
     }
 
     if (video.id != currentVideoId) {
-        beginInstantEpisodeSwitch()
+        beginInstantEpisodeSwitch(video)
     }
     val requestKey = buildEpisodeRequestKey(type = type, video = video)
     episodeStreamsScope?.cancel()
@@ -2076,6 +2113,10 @@ private fun PlayerRuntimeController.switchToEpisodeStreamCommon(
     val alreadyFlushedAtCut = flushedAtCutUrl != null && flushedAtCutUrl == currentStreamUrl
     flushedAtCutUrl = null
     cutRestoreUrl = null
+    cutRestoreVideoId = null
+    cutRestoreSeason = null
+    cutRestoreEpisode = null
+    cutRestoreEpisodeTitle = null
     if (!alreadyFlushedAtCut) {
         flushPlaybackSnapshotForSwitchOrExit()
     }
@@ -2103,6 +2144,14 @@ private fun PlayerRuntimeController.switchToEpisodeStreamCommon(
     currentEpisode = targetVideo?.episode ?: _uiState.value.episodeStreamsEpisode ?: currentEpisode
     currentEpisodeTitle = targetVideo?.title ?: _uiState.value.episodeStreamsTitle ?: currentEpisodeTitle
     refreshScrobbleItem()
+
+    rememberLastPlayedStream(
+        addonName = stream.addonName,
+        streamName = stream.name,
+        streamDescription = stream.description,
+        infoHash = stream.infoHash ?: stream.clientResolve?.infoHash,
+        fileIdx = stream.clientResolve?.fileIdx
+    )
 
     lastSavedPosition = 0L
     _exoPlayer?.stop()
@@ -2289,7 +2338,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
         return
     }
 
-    beginInstantEpisodeSwitch()
+    beginInstantEpisodeSwitch(nextVideo)
 
     if (type.equals("cloud", ignoreCase = true)) {
         playNextCloudLibraryFile(nextVideo = nextVideo, userInitiated = userInitiated)

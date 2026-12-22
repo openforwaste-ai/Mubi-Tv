@@ -28,6 +28,7 @@ import com.nuvio.tv.domain.repository.WatchProgressRepository
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -432,14 +433,43 @@ internal class PostPlayRecommendationController(
                     fallback = meta.type
                 ) ?: return@launch
                 if (contentType != ContentType.MOVIE) return@launch
-                val candidates = loadCandidates(meta).take(12)
+                var candidates = loadCandidates(meta).take(12)
+                if (candidates.isEmpty()) {
+                    // The configured more-like-this source may be disabled;
+                    // fall back to a direct TMDB lookup so movies still get
+                    // suggestions in the panel.
+                    val apiType = contentType.toApiString(playbackController.contentType)
+                    val tmdbId = tmdbService.ensureTmdbId(meta.id, apiType, fallbackImdbId = meta.imdbId)
+                        ?: playbackController.contentId?.let {
+                            tmdbService.ensureTmdbId(it, apiType, fallbackImdbId = meta.imdbId)
+                        }
+                    if (tmdbId != null) {
+                        candidates = runCatching {
+                            tmdbMetadataService.fetchMoreLikeThis(
+                                tmdbId = tmdbId,
+                                contentType = contentType
+                            )
+                        }.getOrDefault(emptyList()).take(12)
+                    }
+                }
                 if (candidates.isEmpty()) return@launch
                 val preferences = loadRatingPreferences()
-                val resolved = candidates.mapNotNull { candidate ->
-                    runCatching { resolveCandidate(candidate).recommendation }.getOrNull()
-                }
-                _panelRecommendations.value = resolved.map {
-                    it.copy(showStandardRatings = preferences.showStandardRatings)
+                // Resolve concurrently and publish progressively: the first
+                // cards appear within seconds instead of after every
+                // candidate's metadata fetch has finished.
+                coroutineScope {
+                    val jobs = candidates.map { candidate ->
+                        async {
+                            runCatching { resolveCandidate(candidate).recommendation }.getOrNull()
+                        }
+                    }
+                    for (job in jobs) {
+                        val recommendation = runCatching {
+                            withTimeoutOrNull(15_000L) { job.await() }
+                        }.getOrNull() ?: continue
+                        _panelRecommendations.value = _panelRecommendations.value +
+                            recommendation.copy(showStandardRatings = preferences.showStandardRatings)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

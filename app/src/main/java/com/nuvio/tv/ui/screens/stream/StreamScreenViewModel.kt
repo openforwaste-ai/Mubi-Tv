@@ -26,6 +26,7 @@ import com.nuvio.tv.core.streams.StreamBadgePresentation
 import com.nuvio.tv.core.streams.YouTubeStreamResolver
 import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.data.local.PlayerSettings
+import com.nuvio.tv.data.local.LastPlayedStreamStore
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamBadgeSettingsDataStore
@@ -58,6 +59,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -107,6 +109,7 @@ class StreamScreenViewModel @Inject constructor(
     private val torrentService: TorrentService,
     private val usenetSourceSettings: com.nuvio.tv.core.usenet.UsenetSourceSettings,
     private val serverStreams: ServerStreams,
+    private val lastPlayedStreamStore: LastPlayedStreamStore,
     private val serverPlayback: ServerPlayback,
     party: com.nuvio.tv.core.party.PartyRepository,
     profileManager: com.nuvio.tv.core.profile.ProfileManager,
@@ -419,6 +422,70 @@ class StreamScreenViewModel @Inject constructor(
         return streamAutoPlayMode != StreamAutoPlayMode.MANUAL
     }
 
+    /**
+     * Resume fast-path: this exact video was played before, so re-fetch only
+     * the addon that played it and match the same stream (infoHash / file /
+     * name), letting Continue Watching start right away on the same server
+     * and quality instead of searching every addon and plugin again.
+     * Returns null when nothing matches; the caller then runs the normal
+     * all-source search.
+     */
+    private suspend fun tryRememberedStream(): com.nuvio.tv.domain.model.Stream? {
+        val cid = contentId?.takeIf { it.isNotBlank() } ?: return null
+        if (videoId.isBlank()) return null
+        if (serverStreams.isNativeRequest(videoId)) return null
+        val remembered = lastPlayedStreamStore.load(cid, videoId) ?: return null
+        val installed = addonRepository.getInstalledAddons().first().enabledAddons()
+        val addon = installed.firstOrNull { candidate ->
+            (remembered.addonBaseUrl != null &&
+                candidate.baseUrl.equals(remembered.addonBaseUrl, ignoreCase = true)) ||
+                candidate.displayName.equals(remembered.addonName, ignoreCase = true) ||
+                candidate.name.equals(remembered.addonName, ignoreCase = true)
+        } ?: return null
+        val result = streamRepository.getStreamsFromAddon(addon, contentType, videoId)
+        val streams = (result as? NetworkResult.Success)?.data?.takeIf { it.isNotEmpty() } ?: return null
+        return matchRememberedStream(streams, remembered)
+    }
+
+    private fun matchRememberedStream(
+        streams: List<com.nuvio.tv.domain.model.Stream>,
+        remembered: com.nuvio.tv.data.local.LastPlayedStream
+    ): com.nuvio.tv.domain.model.Stream? {
+        fun com.nuvio.tv.domain.model.Stream.matchesIdentity(): Boolean {
+            val hashMatches = when {
+                remembered.infoHash == null -> false
+                infoHash.equals(remembered.infoHash, ignoreCase = true) -> true
+                else -> clientResolve?.infoHash.equals(remembered.infoHash, ignoreCase = true)
+            }
+            if (!hashMatches) return false
+            val expectedIdx = remembered.fileIdx
+            return expectedIdx == null || clientResolve?.fileIdx == expectedIdx
+        }
+        streams.firstOrNull { it.matchesIdentity() }?.let { return it }
+        val byName = if (remembered.streamName.isNullOrBlank()) {
+            emptyList()
+        } else {
+            streams.filter { it.name == remembered.streamName }
+        }
+        if (byName.isNotEmpty()) {
+            val expectedIdx = remembered.fileIdx
+            return byName.firstOrNull { it.clientResolve?.fileIdx == expectedIdx } ?: byName.first()
+        }
+        if (streams.isEmpty()) return null
+        fun tokensOf(text: String?): Set<String> =
+            Regex("\\[([^\\]]+)]").findAll(text.orEmpty())
+                .map { it.groupValues[1].trim().lowercase() }
+                .toSet()
+        val wanted = tokensOf(remembered.streamName) + tokensOf(remembered.streamDescription)
+        if (wanted.isEmpty()) return null
+        return streams
+            .maxByOrNull { candidate ->
+                (tokensOf(candidate.name) + tokensOf(candidate.description)).count { it in wanted }
+            }?.takeIf { candidate ->
+                (tokensOf(candidate.name) + tokensOf(candidate.description)).count { it in wanted } > 0
+            }
+    }
+
     private fun loadStreams(forceRefresh: Boolean = false) {
         usenetSelectionStarted = false
         if (forceRefresh) com.nuvio.tv.core.usenet.UsenetSidecar.peek()?.cancelPrefetch(usenetPrefetchOwner)
@@ -574,6 +641,25 @@ class StreamScreenViewModel @Inject constructor(
                     error = null,
                     showDirectAutoPlayOverlay = if (directFlowActive) true else it.showDirectAutoPlayOverlay
                 )
+            }
+
+            // Resume fast-path (see tryRememberedStream): same server, same
+            // quality, immediately -- no all-source search for content that
+            // is already in progress.
+            if (!manualSelection && !autoPlayHandledForSession && !resolvedAutoPlayTarget) {
+                val rememberedStream = withTimeoutOrNull(12_000L) { tryRememberedStream() }
+                if (rememberedStream != null) {
+                    autoPlayHandledForSession = true
+                    resolvedAutoPlayTarget = true
+                    updateUiStateIfChanged {
+                        it.copy(
+                            autoPlayStream = rememberedStream,
+                            isDirectAutoPlayFlow = true,
+                            showDirectAutoPlayOverlay = true,
+                            autoPlayDecided = true
+                        )
+                    }
+                }
             }
 
             val isNativeServerRequest = serverStreams.isNativeRequest(videoId)

@@ -46,6 +46,14 @@ internal fun PlayerRuntimeController.startInitialPlaybackIfNeeded() {
         "startInitialPlayback: infoHash=$infoHash host=${currentStreamUrl.safeStartupHost()} " +
             "urlHash=${currentStreamUrl.hashCode().toUInt().toString(16)}"
     )
+    rememberLastPlayedStream(
+        addonName = navigationArgs.addonName,
+        streamName = navigationArgs.streamName,
+        streamDescription = navigationArgs.streamDescription,
+        infoHash = navigationArgs.infoHash,
+        fileIdx = navigationArgs.fileIdx
+    )
+
     if (infoHash != null && !initialStreamUrl.startsWith("http")) {
         torrentStreamJob = scope.launch {
             try {

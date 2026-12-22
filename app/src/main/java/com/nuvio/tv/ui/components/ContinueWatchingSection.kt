@@ -8,6 +8,7 @@ import com.nuvio.tv.ui.screens.home.continueWatchingItemKey
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -858,6 +860,33 @@ fun ContinueWatchingCard(
 
                 if (item.shufflePlayback) EpisodeShuffleBadge(Modifier.align(Alignment.TopStart))
 
+                // Visible options affordance on touch devices: tapping the
+                // card resumes by default; this opens the same menu as
+                // long-press, where "Start from beginning" lives.
+                if (com.nuvio.tv.ui.mobile.isTouchDevice()) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .padding(NuvioTheme.spacing.sm)
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .clickable { onLongPress() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            repeat(3) {
+                                Box(
+                                    Modifier
+                                        .size(4.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Content info at bottom
                 if (!textBelowArtwork) {
                     Column(
@@ -1249,10 +1278,10 @@ fun ContinueWatchingOptionsDialog(
             onDismiss = onDismiss,
             items = buildList {
                 if (isPlayEnabled) add(CinemaMenuItem(play, CinemaMenuIcons.Play, onClick = onPlay))
-                add(CinemaMenuItem(details, CinemaMenuIcons.Details, onClick = onDetails))
                 if (item is ContinueWatchingItem.InProgress && isPlayEnabled) {
                     add(CinemaMenuItem(restart, CinemaMenuIcons.Restart, onClick = onStartFromBeginning))
                 }
+                add(CinemaMenuItem(details, CinemaMenuIcons.Details, onClick = onDetails))
                 if (showPlayManually && isPlayEnabled) {
                     add(CinemaMenuItem(manual, CinemaMenuIcons.Play, onClick = onPlayManually))
                 }

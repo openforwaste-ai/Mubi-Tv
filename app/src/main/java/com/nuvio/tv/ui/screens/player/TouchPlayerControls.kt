@@ -591,24 +591,49 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 .displayCutoutPadding()
                 .padding(start = 20.dp, end = 20.dp, top = if (compact) 12.dp else 28.dp, bottom = 8.dp)
         ) {
-            TouchSeekBar(
-                durationMs = duration,
-                bufferedPositionMs = timeline.bufferedPosition,
-                shownFraction = shownFraction,
-                scrubbing = drag != null,
-                accent = accent,
-                onScrubTo = { ms ->
-                    if (duration > 0) drag = (ms.toFloat() / duration).coerceIn(0f, 1f)
-                },
-                onScrubStart = { drag = drag ?: shownFraction },
-                onScrubEnd = {
-                    val target = drag
-                    drag = null
-                    if (target != null && duration > 0) {
-                        send(PlayerEvent.OnSeekTo((target.coerceIn(0f, 1f) * duration).toLong()))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(Modifier.weight(1f)) {
+                    TouchSeekBar(
+                        durationMs = duration,
+                        bufferedPositionMs = timeline.bufferedPosition,
+                        shownFraction = shownFraction,
+                        scrubbing = drag != null,
+                        accent = accent,
+                        onScrubTo = { ms ->
+                            if (duration > 0) drag = (ms.toFloat() / duration).coerceIn(0f, 1f)
+                        },
+                        onScrubStart = { drag = drag ?: shownFraction },
+                        onScrubEnd = {
+                            val target = drag
+                            drag = null
+                            if (target != null && duration > 0) {
+                                send(PlayerEvent.OnSeekTo((target.coerceIn(0f, 1f) * duration).toLong()))
+                            }
+                        }
+                    )
+                }
+                if (state.skipButtonEnabled) {
+                    Box(
+                        Modifier.clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .background(Color.Black.copy(alpha = 0.35f))
+                            .clickable { send(PlayerEvent.OnSeekBy(skipMs)) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "+${state.skipButtonSeconds.coerceIn(5, 300)}s",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
-            )
+            }
             Spacer(Modifier.height(4.dp))
             Row(
                 Modifier.fillMaxWidth(),
@@ -616,27 +641,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TimePill(clock(position))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (state.skipButtonEnabled) {
-                        Box(
-                            Modifier.clip(RoundedCornerShape(50))
-                                .background(Color.Black.copy(alpha = 0.55f))
-                                .clickable { send(PlayerEvent.OnSeekBy(skipMs)) }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                "+${state.skipButtonSeconds.coerceIn(5, 300)}s",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                    TimePill("-" + clock((duration - position).coerceAtLeast(0L)), emphasis = 0.68f)
-                }
+                TimePill("-" + clock((duration - position).coerceAtLeast(0L)), emphasis = 0.68f)
             }
             Spacer(Modifier.height(6.dp))
             Row(

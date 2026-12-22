@@ -28,6 +28,7 @@ import com.nuvio.tv.core.tracking.TrackingScrobbleCoordinator
 import com.nuvio.tv.core.torrent.TorrentService
 import com.nuvio.tv.data.local.AutoSkipSegmentType
 import com.nuvio.tv.data.local.InternalPlayerEngine
+import com.nuvio.tv.data.local.LastPlayedStreamStore
 import com.nuvio.tv.data.local.MpvHardwareDecodeMode
 import com.nuvio.tv.data.local.NextEpisodeThresholdMode
 import com.nuvio.tv.data.local.AudioDelayRouteDataStore
@@ -119,6 +120,7 @@ class PlayerRuntimeController(
 
     /** Resolved once so every `context.getString(...)` here follows the app language. */
     internal val context: Context = context.withAppLocale()
+    internal val lastPlayedStreamStore = LastPlayedStreamStore(context)
 
     companion object {
         private val CONVERTIBLE_DV_PROFILES = setOf("5", "7")
@@ -642,6 +644,10 @@ class PlayerRuntimeController(
     internal var cutRestoreUrl: String? = null
     internal var cutRestorePositionMs: Long = 0L
     internal var flushedAtCutUrl: String? = null
+    internal var cutRestoreVideoId: String? = null
+    internal var cutRestoreSeason: Int? = null
+    internal var cutRestoreEpisode: Int? = null
+    internal var cutRestoreEpisodeTitle: String? = null
     internal var recordedPluginPlayIdentity: String? = null
     // Per-device delay + current stream's behaviorHints.audioDelayMs + the user's tweak on that stream.
     internal var audioDelayParts: AudioDelayParts = AudioDelayParts().withStream(navigationArgs.audioDelayMs ?: 0, navigationArgs.audioDelayLanguage)
