@@ -184,6 +184,7 @@ private fun HomeViewModel.seedTmdbDiscoverPackOnce(packTitle: String) {
                     )
                 )
             )
+        )
         }
         if (seeded.isFailure) tmdbDiscoverSeedAttempted = false
     }
