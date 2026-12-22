@@ -18,18 +18,18 @@ internal fun PlayerRuntimeController.rememberLastPlayedStream(
     val contentKey = contentId?.takeIf { it.isNotBlank() } ?: return
     val videoKey = currentVideoId?.takeIf { it.isNotBlank() } ?: return
     if (addonName.isNullOrBlank()) return
-    val addonBaseUrl = streamAddonsFor(videoKey)
-        .firstOrNull { it.displayName.equals(addonName, true) || it.name.equals(addonName, true) }
-        ?.baseUrl
-    val remembered = LastPlayedStream(
-        addonName = addonName,
-        addonBaseUrl = addonBaseUrl,
-        streamName = streamName,
-        streamDescription = streamDescription,
-        infoHash = infoHash,
-        fileIdx = fileIdx
-    )
     scope.launch {
+        val addonBaseUrl = streamAddonsFor(videoKey)
+            .firstOrNull { it.displayName.equals(addonName, true) || it.name.equals(addonName, true) }
+            ?.baseUrl
+        val remembered = LastPlayedStream(
+            addonName = addonName,
+            addonBaseUrl = addonBaseUrl,
+            streamName = streamName,
+            streamDescription = streamDescription,
+            infoHash = infoHash,
+            fileIdx = fileIdx
+        )
         runCatching { lastPlayedStreamStore.save(contentKey, videoKey, remembered) }
     }
 }
