@@ -146,16 +146,19 @@ internal fun HomeViewModel.refreshTmdbHomeRowsPipeline() {
  * Catalogs — the persisted disabled set is only unioned here.
  */
 internal fun HomeViewModel.maybeSeedTmdbDiscoverHome() {
-    val packTitle = appContext.getString(R.string.collections_tmdb_pack_title)
-    val titles = collectionsCache.map { it.title }.toSet()
-    val previousTitles = previousCollectionTitles
-    previousCollectionTitles = titles
-    if (previousTitles == null) {
-        if (titles.isEmpty()) seedTmdbDiscoverPackOnce(packTitle)
-        return
-    }
-    if (packTitle in titles && packTitle !in previousTitles) {
+    viewModelScope.launch {
+        // One-time setup gated by a persisted marker: transition-detection
+        // between debounced emissions raced (the pack could land inside
+        // the debounce window and the disable step never ran).
+        if (layoutPreferenceDataStore.tmdbDiscoverDefaultApplied.first()) return@launch
+        val packTitle = appContext.getString(R.string.collections_tmdb_pack_title)
+        val titles = collectionsDataStore.collections.first().map { it.title }
+        if (packTitle !in titles) {
+            seedTmdbDiscoverPackOnce(packTitle)
+            return@launch
+        }
         disableAddonCatalogsForTmdbDiscover()
+        layoutPreferenceDataStore.setTmdbDiscoverDefaultApplied()
     }
 }
 
@@ -163,8 +166,9 @@ private fun HomeViewModel.seedTmdbDiscoverPackOnce(packTitle: String) {
     if (tmdbDiscoverSeedAttempted) return
     tmdbDiscoverSeedAttempted = true
     viewModelScope.launch {
-        if (collectionsDataStore.collections.first().isNotEmpty()) return@launch
-        collectionsDataStore.addCollection(
+        if (collectionsDataStore.collections.first().any { it.title == packTitle }) return@launch
+        val seeded = runCatching {
+            collectionsDataStore.addCollection(
             Collection(
                 id = collectionsDataStore.generateId(),
                 title = packTitle,
@@ -179,16 +183,15 @@ private fun HomeViewModel.seedTmdbDiscoverPackOnce(packTitle: String) {
                     )
                 )
             )
-        )
+        }
+        if (seeded.isFailure) tmdbDiscoverSeedAttempted = false
     }
 }
 
-private fun HomeViewModel.disableAddonCatalogsForTmdbDiscover() {
-    viewModelScope.launch {
-        val addons = addonRepository.getInstalledAddons().first().enabledAddons() +
-            serverCatalog.addons.first()
-        disableAllAddonCatalogsOnHome(addons, layoutPreferenceDataStore)
-    }
+private suspend fun HomeViewModel.disableAddonCatalogsForTmdbDiscover() {
+    val addons = addonRepository.getInstalledAddons().first().enabledAddons() +
+        serverCatalog.addons.first()
+    disableAllAddonCatalogsOnHome(addons, layoutPreferenceDataStore)
 }
 
 /**
@@ -957,7 +960,10 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
         )
         // When orderedRows is empty (all catalogs disabled), include any
         // hero-only loaded catalogs as fallback hero sources.
-        val allHeroFallbackRows = if (orderedRows.isNotEmpty()) {
+        // TMDB discover rows carry backdrops too; include them so the hero
+        // still renders when every addon catalog is disabled on Home.
+        val tmdbHeroRows = tmdbHomeRowsCache.values.toList()
+        val allHeroFallbackRows = (if (orderedRows.isNotEmpty()) {
             orderedRows
         } else {
             val nonOrderedRows = catalogSnapshot.keys
@@ -969,7 +975,7 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
             } else {
                 nonOrderedRows
             }
-        }
+        }) + tmdbHeroRows
         val fallbackHeroItemsWithArtwork = slotShuffled(
             allHeroFallbackRows, { it.hasHeroArtwork() }, currentHeroOrder
         )
@@ -977,7 +983,6 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
         val computedHeroItems = when {
             heroItemsFromSelectedCatalogs.isNotEmpty() -> heroItemsFromSelectedCatalogs
             fallbackHeroItemsFromSelectedCatalogs.isNotEmpty() -> fallbackHeroItemsFromSelectedCatalogs
-            selectedHeroCatalogSet.isNotEmpty() -> emptyList()
             fallbackHeroItemsWithArtwork.isNotEmpty() -> fallbackHeroItemsWithArtwork
             else -> emptyList()
         }

@@ -76,6 +76,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val heroCatalogKeysKey = stringPreferencesKey("hero_catalog_keys")
     private val homeCatalogOrderKeysKey = stringPreferencesKey("home_catalog_order_keys")
     private val disabledHomeCatalogKeysKey = stringPreferencesKey("disabled_home_catalog_keys")
+    private val tmdbDiscoverDefaultAppliedKey = booleanPreferencesKey("tmdb_discover_home_default_applied")
     private val customCatalogTitlesKey = stringPreferencesKey("custom_catalog_titles")
     private val sidebarCollapsedKey = booleanPreferencesKey("sidebar_collapsed_by_default")
     private val modernSidebarEnabledKey = booleanPreferencesKey("modern_sidebar_enabled")
@@ -592,6 +593,14 @@ class LayoutPreferenceDataStore @Inject constructor(
                 prefs[homeCatalogOrderKeysKey] = gson.toJson(normalizedKeys)
             }
         }
+    }
+
+    /** One-time marker: TMDB Discover home-default setup already applied. */
+    val tmdbDiscoverDefaultApplied: Flow<Boolean> =
+        store().data.map { it[tmdbDiscoverDefaultAppliedKey] ?: false }
+
+    suspend fun setTmdbDiscoverDefaultApplied() {
+        store().edit { prefs -> prefs[tmdbDiscoverDefaultAppliedKey] = true }
     }
 
     suspend fun setDisabledHomeCatalogKeys(keys: List<String>) {
