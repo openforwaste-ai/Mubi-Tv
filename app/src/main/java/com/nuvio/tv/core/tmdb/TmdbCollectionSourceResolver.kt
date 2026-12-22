@@ -520,3 +520,28 @@ class TmdbCollectionSourceResolver @Inject constructor(
         return "https://image.tmdb.org/t/p/$size$clean"
     }
 }
+
+/**
+ * Stable key for a [TmdbCollectionSource] — keep in sync with
+ * TmdbCollectionSourceResolver.key() above (same value rows carry).
+ */
+internal fun tmdbSourceKey(source: TmdbCollectionSource): String = buildString {
+    append("tmdb_")
+    append(source.sourceType.name.lowercase(Locale.US))
+    source.tmdbId?.let {
+        append("_")
+        append(it)
+    }
+    append("_")
+    append(source.mediaType.value)
+    append("_")
+    append(source.sortBy.replace('.', '_'))
+    source.filters.hashCode().takeIf { source.sourceType == TmdbCollectionSourceType.DISCOVER }?.let {
+        append("_")
+        append(it.toUInt().toString(16))
+    }
+}
+
+/** Reorder/disabled-set key for one Discover row heading. */
+internal fun tmdbDiscoverRowKey(source: TmdbCollectionSource): String =
+    "tmdbdiscover_${source.mediaType.value}_${tmdbSourceKey(source)}"

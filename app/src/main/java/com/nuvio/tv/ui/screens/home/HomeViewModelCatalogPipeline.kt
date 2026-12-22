@@ -11,6 +11,7 @@ import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.model.HomeLayout
 import com.nuvio.tv.domain.model.TmdbCollectionSource
 import com.nuvio.tv.core.sync.disableAllAddonCatalogsOnHome
+import com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey
 import com.nuvio.tv.domain.model.CollectionFolder
 import com.nuvio.tv.domain.model.FolderViewMode
 import com.nuvio.tv.domain.model.tmdbDiscoverPresetSources
@@ -201,10 +202,25 @@ private suspend fun HomeViewModel.disableAddonCatalogsForTmdbDiscover() {
  */
 internal fun HomeViewModel.tmdbHomeRowsOrNull(collection: Collection): List<CatalogRow>? {
     val resolver = tmdbCollectionSourceResolver ?: return null
-    val rows = collection.folders.flatMap { it.sources }
+    val sources = collection.folders.flatMap { it.sources }
         .filterIsInstance<TmdbCollectionSource>()
+    if (sources.isEmpty()) return null
+    // Discover headings follow Reorder Home Catalogs: skip rows disabled
+    // there, and order the rest by their saved order positions.
+    val orderIndex = homeCatalogOrderKeys.withIndex().associate { (index, key) -> key to index }
+    val rows = sources
+        .filter { tmdbDiscoverRowKey(it) !in disabledHomeCatalogKeys }
         .mapNotNull { tmdbHomeRowsCache[resolver.sourceKey(it)] }
-    return rows.ifEmpty { null }
+        .sortedBy { row ->
+            val source = sources.firstOrNull { resolver.sourceKey(it) == row.catalogId }
+            val key = source?.let { tmdbDiscoverRowKey(it) }
+            orderIndex[key] ?: Int.MAX_VALUE
+        }
+    if (rows.isNotEmpty()) return rows
+    // All rows resolved but every one disabled in Reorder: render nothing
+    // instead of the folder fallback. Still loading -> null (fallback).
+    val anyResolved = sources.any { tmdbHomeRowsCache.containsKey(resolver.sourceKey(it)) }
+    return if (anyResolved) emptyList() else null
 }
 
 internal fun HomeViewModel.tmdbSourceForCatalogId(catalogId: String): TmdbCollectionSource? {

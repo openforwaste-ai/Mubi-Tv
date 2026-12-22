@@ -460,9 +460,31 @@ class CatalogOrderViewModel @Inject constructor(
         val unpinnedCollectionEntries = collectionEntries.filterNot { it.isPinnedToTop }
         val pinnedKeys = pinnedEntries.map { it.key }
         val pinnedKeySet = pinnedKeys.toSet()
-        val allEntries = pinnedEntries + defaultEntries + unpinnedCollectionEntries
+        // Individual Discover row headings (only for sources a collection
+        // actually uses) so they can be arranged/disabled in Reorder.
+        val usedTmdbRowKeys = collections
+            .flatMap { it.folders }
+            .flatMap { it.sources }
+            .filterIsInstance<com.nuvio.tv.domain.model.TmdbCollectionSource>()
+            .map { com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey(it) }
+            .toSet()
+        val tmdbEntries = com.nuvio.tv.domain.model.tmdbDiscoverPresetSources
+            .filter { (_, source) -> com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey(source) in usedTmdbRowKeys }
+            .map { (title, source) ->
+                val rowKey = com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey(source)
+                CatalogOrderEntry(
+                    key = rowKey,
+                    disableKey = rowKey,
+                    catalogName = title,
+                    addonName = "TMDB Discover",
+                    addonId = "tmdb",
+                    typeLabel = source.mediaType.value
+                )
+            }
+        val tmdbEntryKeys = tmdbEntries.map { it.key }.toSet()
+        val allEntries = pinnedEntries + defaultEntries + tmdbEntries + unpinnedCollectionEntries
         val availableMap = allEntries.associateBy { it.key }
-        val unpinnedDefaultOrderKeys = (defaultEntries + unpinnedCollectionEntries).map { it.key }
+        val unpinnedDefaultOrderKeys = (defaultEntries + tmdbEntries + unpinnedCollectionEntries).map { it.key }
         val unpinnedKeySet = unpinnedDefaultOrderKeys.toSet()
         lastManifestAddonKeys = defaultEntries.map { it.key }
 
@@ -477,7 +499,7 @@ class CatalogOrderViewModel @Inject constructor(
                 .toList()
             unpinnedEffectiveOrder = computeFollowAddonsOrderKeys(
                 addonKeys = addonKeys,
-                collectionKeys = unpinnedCollectionKeys,
+                collectionKeys = unpinnedCollectionKeys + tmdbEntryKeys,
                 referenceOrderKeys = savedValidUnpinned,
                 addonIdForKey = { key -> availableMap[key]?.addonId },
             )
@@ -498,7 +520,7 @@ class CatalogOrderViewModel @Inject constructor(
         return effectiveOrder.mapIndexedNotNull { index, key ->
             val entry = availableMap[key] ?: return@mapIndexedNotNull null
             val displayName = customTitles[key]?.takeIf { it.isNotBlank() } ?: entry.catalogName
-            val isCollection = key.startsWith("collection_")
+            val isCollection = key.startsWith("collection_") || key.startsWith("tmdbdiscover_")
 
             val canMoveUp: Boolean
             val canMoveDown: Boolean
