@@ -529,7 +529,7 @@ class StreamScreenViewModel @Inject constructor(
                 "fast-path miss: addon not installed addon=${remembered.addonName} " +
                     "hasBaseUrl=${remembered.addonBaseUrl != null} installed=${installed.map { it.displayName }}"
             )
-            return null
+            return matchRememberedInAllSources(remembered)
         }
         val result = streamRepository.getStreamsFromAddon(addon, contentType, videoId)
         val streams = (result as? NetworkResult.Success)?.data?.takeIf { it.isNotEmpty() }
@@ -547,7 +547,34 @@ class StreamScreenViewModel @Inject constructor(
             "fast-path ${if (matched != null) "HIT" else "miss"}: addon=${addon.displayName} " +
                 "streams=${streams.size} matched=${matched?.name}"
         )
-        return matched
+        return matched ?: matchRememberedInAllSources(remembered)
+    }
+
+    /**
+     * Fallback for remembered streams whose source is not a fetchable
+     * addon (plugins / client-resolve sources, incl. titles first played
+     * after an engine switch to MPV): search every source once and match
+     * the same stream identity there.
+     */
+    private suspend fun matchRememberedInAllSources(
+        remembered: com.nuvio.tv.data.local.LastPlayedStream
+    ): com.nuvio.tv.domain.model.Stream? {
+        val result = runCatching {
+            streamRepository.getStreamsFromAllAddons(
+                type = contentType,
+                videoId = videoId,
+                season = season,
+                episode = episode,
+                forceRefresh = false,
+                priorityBingeGroup = null,
+                contentId = contentId
+            ).first { it !is NetworkResult.Loading }
+        }.getOrNull() ?: return null
+        val streams = (result as? NetworkResult.Success)?.data
+            ?.flatMap { it.streams }
+            .orEmpty()
+        if (streams.isEmpty()) return null
+        return matchRememberedStream(streams, remembered)
     }
 
     private fun matchRememberedStream(
