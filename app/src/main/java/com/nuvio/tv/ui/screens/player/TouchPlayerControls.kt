@@ -386,12 +386,14 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit) {
     val shownFraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val accent = Color(0xFFFFC107) // player accent (matches reference seekbar yellow)
     val seriesTitle = state.contentName?.takeIf { it.isNotBlank() } ?: state.title
-    val episodeLabel = when {
+    val episodeLabelRaw = when {
         state.currentSeason != null && state.currentEpisode != null ->
             "Episode ${state.currentEpisode}: ${state.currentEpisodeTitle ?: state.title}"
         state.currentEpisodeTitle != null -> state.currentEpisodeTitle!!
         else -> state.title
     }
+    // Movies carry no separate episode line: showing the title twice (series + episode) is noise.
+    val episodeLabel = if (episodeLabelRaw == seriesTitle) "" else episodeLabelRaw
     val hasPrevious = state.previousEpisode != null
     val hasNext = state.nextEpisode != null
 
