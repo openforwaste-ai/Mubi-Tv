@@ -433,7 +433,7 @@ internal class PostPlayRecommendationController(
                     fallback = meta.type
                 ) ?: return@launch
                 if (contentType != ContentType.MOVIE) return@launch
-                var candidates = loadCandidates(meta).take(12)
+                var candidates = loadCandidates(meta).take(30)
                 if (candidates.isEmpty()) {
                     // The configured more-like-this source may be disabled;
                     // fall back to a direct TMDB lookup so movies still get
@@ -449,7 +449,7 @@ internal class PostPlayRecommendationController(
                                 tmdbId = tmdbId,
                                 contentType = contentType
                             )
-                        }.getOrDefault(emptyList()).take(12)
+                        }.getOrDefault(emptyList()).take(30)
                     }
                 }
                 if (candidates.isEmpty()) return@launch

@@ -824,7 +824,7 @@ fun PortraitPlayerPanel(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                recommendations.forEach { rec ->
+                recommendations.distinctBy { it.id }.take(12).forEach { rec ->
                     Column(
                         Modifier.width(110.dp).clickable { onRecommendationClick(rec) },
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -928,7 +928,13 @@ fun PortraitPlayerPanel(
             }
             // Same suggestions as landscape backdrop cards, so the panel
             // keeps filling instead of ending in blank space.
-            val backdropRecs = recommendations.filter { !it.backdrop.isNullOrBlank() }
+            // Never repeat a title already shown in "More Like This" above:
+            // the explore row starts after those first twelve distinct
+            // recommendations (the controller now loads a pool of 30).
+            val backdropRecs = recommendations
+                .distinctBy { it.id }
+                .drop(12)
+                .filter { !it.backdrop.isNullOrBlank() }
             if (backdropRecs.isNotEmpty()) {
                 Spacer(Modifier.height(22.dp))
                 Text("More to Explore", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
