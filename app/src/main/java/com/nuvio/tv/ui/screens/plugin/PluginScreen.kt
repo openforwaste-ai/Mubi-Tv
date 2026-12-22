@@ -1538,6 +1538,7 @@ private fun ScraperCard(
                                 androidx.compose.animation.AnimatedVisibility(visible = diagnosticsExpanded) {
                                     Text(
                                         text = testDiagnostics.steps.joinToString("\n"),
+                                        softWrap = true,
                                         style = MaterialTheme.typography.labelSmall,
                                         modifier = Modifier.padding(top = NuvioTheme.spacing.xs)
                                     )

@@ -539,9 +539,12 @@ class ExternalExtensionLoader @Inject constructor(
                             diagnostics.addStep("${className.substringAfterLast('.')}: MISSING $missing")
                         }
                     } catch (e: Exception) {
-                        val cause = e.cause ?: e
+                        var cause: Throwable? = e
+                        while (cause != null && cause !is Error) {
+                            cause = cause.cause
+                        }
                         if (cause is Error) {
-                            val missing = extractMissingClassName(cause as Error)
+                            val missing = extractMissingClassName(cause)
                             if (missing != null) {
                                 diagnostics.addStep("${className.substringAfterLast('.')}: MISSING $missing")
                             }
@@ -687,8 +690,20 @@ class ExternalExtensionLoader @Inject constructor(
 
     private fun extractMissingClassName(e: Error): String? {
         val msg = e.message ?: return null
-        val match = Regex("""(?:L?)([\w/.]+)(?:;)?""").find(msg)
-        return match?.groupValues?.get(1)?.replace('/', '.')
+        // NoSuchMethodError/NoSuchFieldError messages look like:
+        //   "No virtual method getJson()... in class L.../MainAPIKt; from class L...;"
+        // NoClassDefFoundError messages look like:
+        //   "Failed resolution of: L...;"
+        // The previous regex returned the first word ("No"/"Failed"), hiding the
+        // actual missing member in diagnostics. Extract member + class instead.
+        val clazz = Regex("""L([\w/]+);""").find(msg)?.groupValues?.get(1)?.replace('/', '.')
+        val member = Regex("""(?:method|field)\s+([^\s(]+)""").find(msg)?.groupValues?.get(1)
+        return when {
+            member != null && clazz != null -> "$member in $clazz"
+            member != null -> member
+            clazz != null -> clazz
+            else -> msg.take(140)
+        }
     }
 
     private fun findAndLoadPlugin(classLoader: DexClassLoader, cs3File: File): Plugin? {

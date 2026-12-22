@@ -43,6 +43,8 @@ import com.nuvio.tv.data.trailer.TrailerService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import com.nuvio.tv.domain.model.Video
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -238,6 +240,17 @@ class PlayerViewModel @Inject constructor(
         val allocator = controller._loadControl?.allocator as? androidx.media3.exoplayer.upstream.DefaultAllocator ?: return null
         return allocator.totalBytesAllocated.toLong().coerceAtLeast(0L)
     }
+
+    fun clearNextEpisodeNavTarget() = controller.clearNextEpisodeNavTarget()
+
+    /** Portrait panel episode tap: navigate to that episode via the host exit. */
+    fun navigateToEpisode(video: Video) = controller.navigateToEpisode(video)
+
+    /** Below-player panel episode tap: switch in-player on the current server. */
+    fun playEpisodeFromPanel(video: Video) = controller.playEpisodeWithCurrentServer(video)
+
+    /** Kick off the (guarded, once) episode-list load for series. */
+    fun loadEpisodes() = controller.loadEpisodesIfNeeded()
 
     fun stopAndRelease() {
         postPlayRecommendationController.stop()

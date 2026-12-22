@@ -5,6 +5,7 @@ import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.data.local.AutoSkipSegmentType
 import com.nuvio.tv.data.repository.SkipInterval
 import com.nuvio.tv.data.repository.segmentCategory
+import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.Stream
@@ -300,6 +301,7 @@ private fun PlayerRuntimeController.clearNextEpisodeAndCancelPostPlay() {
     _uiState.update {
         it.copy(
             nextEpisode = null,
+            previousEpisode = null,
             postPlayDismissedForCurrentEpisode = false,
         )
     }
@@ -319,6 +321,25 @@ private fun PlayerRuntimeController.applyRecomputedNextEpisode(
         resetPostPlayOverlayState(clearEpisode = true)
         return
     }
+    // Mirror the previous episode for the transport row's prev button.
+    val prevInfo = run {
+        val sorted = metaVideos.sortedWith(compareBy<Video>({ it.season ?: 0 }, { it.episode ?: Int.MAX_VALUE }))
+        val idx = sorted.indexOfFirst { it.id == currentVideoId }
+        if (idx > 0) {
+            val v = sorted[idx - 1]
+            NextEpisodeInfo(
+                videoId = v.id,
+                season = v.season ?: 1,
+                episode = v.episode ?: 1,
+                title = v.title,
+                thumbnail = v.thumbnail,
+                overview = v.overview,
+                released = v.released,
+                hasAired = PlayerNextEpisodeRules.hasEpisodeAired(v.released),
+                unairedMessage = null
+            )
+        } else null
+    }
     _uiState.update { state ->
         val sameEpisode = state.nextEpisode?.videoId == nextInfo.videoId
         val shouldResetVisibility = resetVisibility || !sameEpisode
@@ -329,6 +350,7 @@ private fun PlayerRuntimeController.applyRecomputedNextEpisode(
         }
         state.copy(
             nextEpisode = nextInfo,
+            previousEpisode = prevInfo,
             postPlayMode = updatedMode,
             postPlayDismissedForCurrentEpisode =
                 if (shouldResetVisibility && !state.postPlayDismissedForCurrentEpisode) false

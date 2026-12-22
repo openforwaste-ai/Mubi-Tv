@@ -26,6 +26,7 @@ import com.nuvio.tv.data.repository.PlaybackIssueErrorInput
 import com.nuvio.tv.data.repository.PlaybackIssuePlaybackSettingsInput
 import com.nuvio.tv.data.repository.PlaybackIssueReportInput
 import com.nuvio.tv.data.repository.SkipInterval
+import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.WatchProgress
 import java.io.IOException
 import kotlinx.coroutines.delay
@@ -1663,6 +1664,38 @@ fun PlayerRuntimeController.hideControls() {
 internal fun Player.isBufferingWithPlayIntent(): Boolean =
     playbackState == Player.STATE_BUFFERING && playWhenReady
 
+fun PlayerRuntimeController.navigateToEpisode(video: Video) {
+    val info = NextEpisodeInfo(
+        videoId = video.id,
+        season = video.season ?: 1,
+        episode = video.episode ?: 1,
+        title = video.title,
+        thumbnail = video.thumbnail,
+        overview = video.overview,
+        released = video.released,
+        hasAired = PlayerNextEpisodeRules.hasEpisodeAired(video.released),
+        unairedMessage = null,
+    )
+    _uiState.update { it.copy(nextEpisodeNavTarget = info) }
+}
+
+fun PlayerRuntimeController.clearNextEpisodeNavTarget() {
+    _uiState.update { it.copy(nextEpisodeNavTarget = null) }
+}
+
+/** Convert a transport next/previous target into the [Video] the in-player
+ * same-server episode switch expects. */
+private fun NextEpisodeInfo.toVideo(): Video = Video(
+    id = videoId,
+    title = title,
+    released = released,
+    thumbnail = thumbnail,
+    season = season,
+    episode = episode,
+    overview = overview,
+    available = available
+)
+
 fun PlayerRuntimeController.onEvent(
     event: PlayerEvent,
     showPlaybackControls: Boolean = true,
@@ -2350,6 +2383,20 @@ fun PlayerRuntimeController.onEvent(
                     playerSettingsDataStore.resetSubtitleAppearance(resetHdrText = editingHdr)
                 }
             }
+        }
+        is PlayerEvent.OnSetControlsLocked -> {
+            _uiState.update { it.copy(controlsLocked = event.locked, lockedOverlayVisible = event.locked) }
+        }
+        PlayerEvent.OnNextEpisode -> {
+            // Switch in-player on the current server (same path as the
+            // below-player panel): no host exit / player restart, so the
+            // panel stays put and only the video box shows loading states.
+            val next = _uiState.value.nextEpisode
+            if (next != null) playEpisodeWithCurrentServer(next.toVideo())
+        }
+        PlayerEvent.OnPreviousEpisode -> {
+            val prev = _uiState.value.previousEpisode
+            if (prev != null) playEpisodeWithCurrentServer(prev.toVideo())
         }
         PlayerEvent.OnToggleAspectRatio -> {
             val state = _uiState.value

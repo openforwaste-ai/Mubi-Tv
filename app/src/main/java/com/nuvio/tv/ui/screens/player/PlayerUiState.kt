@@ -84,6 +84,8 @@ data class PlayerUiState(
     val description: String? = null,
     val castMembers: List<MetaCastMember> = emptyList(),
     val showControls: Boolean = true,
+    val controlsLocked: Boolean = false,
+    val lockedOverlayVisible: Boolean = false,
     val showSeekOverlay: Boolean = false,
     val pendingPreviewSeekPosition: Long? = null,
     val playbackSpeed: Float = 1f,
@@ -165,6 +167,7 @@ data class PlayerUiState(
     val currentEpisode: Int? = null,
     val currentVideoId: String? = null,
     val currentEpisodeTitle: String? = null,
+    val previousEpisode: NextEpisodeInfo? = null,
     val blurUnwatchedEpisodes: Boolean = false,
     val episodeOptionsOverlayStyle: EpisodeOptionsOverlayStyle = EpisodeOptionsOverlayStyle.BLUR,
     val episodeWatchProgressMap: Map<Pair<Int, Int>, WatchProgress> = emptyMap(),
@@ -215,6 +218,7 @@ data class PlayerUiState(
     val skipIntervalDismissed: Boolean = false,
     // Next episode card
     val nextEpisode: NextEpisodeInfo? = null,
+    val nextEpisodeNavTarget: NextEpisodeInfo? = null, // Legacy host-exit target (navigateToEpisode); transport next/prev switches in-player
     val isNextEpisodeMetadataResolved: Boolean = false,
     val postPlayMode: PostPlayMode? = null,
     val postPlayDismissedForCurrentEpisode: Boolean = false,
@@ -448,6 +452,9 @@ sealed class PlayerEvent {
     data class OnSetSubtitleShadowSize(val size: Int) : PlayerEvent()
     data class OnSetSubtitleCustomizeAss(val enabled: Boolean) : PlayerEvent()
     data object OnResetSubtitleDefaults : PlayerEvent()
+    data class OnSetControlsLocked(val locked: Boolean) : PlayerEvent()
+    data object OnNextEpisode : PlayerEvent()
+    data object OnPreviousEpisode : PlayerEvent()
     data object OnToggleAspectRatio : PlayerEvent()
     data object OnSwitchInternalPlayerEngine : PlayerEvent()
     data object OnSwitchToMpvPlayer : PlayerEvent()

@@ -987,6 +987,11 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             }
         }
 
+        private val DIRECT_FILE_EXTENSIONS = setOf(
+            "ts", "mts", "m2ts", "mp4", "m4v", "mkv", "webm", "avi", "mov", "mpg", "mpeg",
+            "wmv", "flv", "3gp", "vob", "asf", "rmvb", "mp3", "m4a", "aac", "ogg", "opus", "flac", "wav"
+        )
+
         internal fun mimeTypeFromDeclaredType(type: String?): String? =
             when (type?.trim()?.lowercase(Locale.US)) {
                 "hls", "m3u8" -> MimeTypes.APPLICATION_M3U8
@@ -1006,7 +1011,19 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                 return adaptiveMime
             }
 
-            return mimeTypeFromDeclaredType(declaredType)
+            // Direct-file URLs (e.g. a .ts segment or .mp4 file produced by an
+            // extractor) must never be forced into an adaptive HLS/DASH source
+            // just because the provider declared "hls"/"dash" for the page that
+            // produced it. Skip the declared type for those and continue with
+            // header/filename/path inference below.
+            val urlExtension = url.substringBefore('?').substringBefore('#')
+                .substringAfterLast('/', "")
+                .substringAfterLast('.', "")
+                .lowercase(Locale.US)
+            val isDirectFile = urlExtension.isNotEmpty() && urlExtension in DIRECT_FILE_EXTENSIONS
+            val declaredMime = if (isDirectFile) null else mimeTypeFromDeclaredType(declaredType)
+
+            return declaredMime
                 ?: inferMimeTypeFromResponseHeaders(responseHeaders)
                 ?: inferMimeTypeFromPath(filename)
                 ?: inferMimeTypeFromPath(url)

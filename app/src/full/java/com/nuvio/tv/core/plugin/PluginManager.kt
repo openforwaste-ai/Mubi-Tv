@@ -57,13 +57,23 @@ private const val TAG = "PluginManager"
 // providers overlap with fast ones instead of batching in groups of 5. OkHttp's
 // dispatcher + the providers' own internal parallelism stay the real bottleneck.
 private const val MAX_CONCURRENT_SCRAPERS = 10
+private const val DEFAULT_EXTERNAL_REPO_URL =
+    "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json"
+
+/**
+ * Extensions confirmed dead on device tests (provider domain NXDOMAIN with no
+ * working replacement). Skipped at download time only; already-downloaded
+ * copies are untouched and remain user-removable.
+ */
+private val DEAD_EXTENSION_NAMES = setOf("desicinemas", "netmirror")
+
 private const val MAX_RESULT_ITEMS = 150
 private const val MAX_RESPONSE_SIZE = 5 * 1024 * 1024L
 // Outer safety-net timeout for scrapers. The runner now internally caps loadLinks
 // at 60s and returns partial links. This outer cap only fires if the runner hangs
 // outside of loadLinks (e.g. slow TMDB enrichment, slow search). Generous to avoid
 // cancelling the runner's coroutine before it can return accumulated links.
-private const val SCRAPER_TIMEOUT_MS = 120_000L
+private const val SCRAPER_TIMEOUT_MS = 180_000L
 private const val MANIFEST_SUFFIX = "/manifest.json"
 private val pluginUserAgent = "Nuvio/${BuildConfig.VERSION_NAME.ifBlank { "dev" }} NuvioTV/1.0"
 
@@ -312,6 +322,36 @@ class PluginManager @Inject constructor(
     }
     
     /**
+     * One-time seeding of the bundled default CloudStream extension repository.
+     * Runs once per install (success is remembered device-wide). If the user
+     * removes the repository it is never re-added — removable by design.
+     * Retries on later launches only when the seed attempt itself failed
+     * (e.g. offline on first launch).
+     */
+    suspend fun seedDefaultRepositoryIfNeeded() {
+        if (dataStore.defaultRepoSeeded) return
+        try {
+            val alreadyPresent = dataStore.repositories.first()
+                .any { normalizeUrl(it.url) == normalizeUrl(DEFAULT_EXTERNAL_REPO_URL) }
+            if (alreadyPresent) {
+                dataStore.defaultRepoSeeded = true
+                return
+            }
+            val result = addRepository(DEFAULT_EXTERNAL_REPO_URL)
+            val seeded = result.isSuccess && dataStore.repositories.first()
+                .any { normalizeUrl(it.url) == normalizeUrl(DEFAULT_EXTERNAL_REPO_URL) }
+            if (seeded) {
+                dataStore.defaultRepoSeeded = true
+                Log.d(TAG, "Default extension repository seeded: $DEFAULT_EXTERNAL_REPO_URL")
+            } else {
+                Log.w(TAG, "Default extension repository seed did not stick; will retry next launch")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Default extension repository seed failed: ${e.message}")
+        }
+    }
+
+    /**
      * Add a new repository from manifest URL.
      * Auto-detects format: tries NuvioTV manifest first, then external repo format.
      */
@@ -466,7 +506,7 @@ class PluginManager @Inject constructor(
             description = parseResult.description,
             enabled = true,
             lastUpdated = System.currentTimeMillis(),
-            scraperCount = parseResult.plugins.size,
+            scraperCount = parseResult.plugins.count { it.name.trim().lowercase() !in DEAD_EXTENSION_NAMES },
             type = RepositoryType.EXTERNAL_DEX
         )
 
@@ -542,9 +582,10 @@ class PluginManager @Inject constructor(
             removeMissingLocal
         }
 
+        val seedNormalizedUrl = normalizeUrl(DEFAULT_EXTERNAL_REPO_URL)
         if (shouldRemoveMissingLocal) {
             initialLocalRepos
-                .filter { normalizeUrl(it.url) !in remoteUrlSet }
+                .filter { normalizeUrl(it.url) !in remoteUrlSet && normalizeUrl(it.url) != seedNormalizedUrl }
                 .forEach { repo ->
                     Log.d(TAG, "reconcile: removing local repo not in remote: ${repo.name} (${repo.url})")
                     removeRepositoryLocked(repo.id)
@@ -570,7 +611,19 @@ class PluginManager @Inject constructor(
         val extras = currentRepos
             .filter { normalizeUrl(it.url) !in remoteUrlSet }
 
-        val reordered = if (shouldRemoveMissingLocal) remoteOrderedRepos else remoteOrderedRepos + extras
+        val seedRepo = currentByNormalizedUrl[seedNormalizedUrl]
+        val reordered = if (shouldRemoveMissingLocal) {
+            // The bundled default repo is exempt from remote pruning: sync must
+            // never silently delete it (the user can still remove it manually,
+            // in which case it is simply absent here and stays gone).
+            if (seedRepo != null && remoteOrderedRepos.none { it.id == seedRepo.id }) {
+                remoteOrderedRepos + seedRepo
+            } else {
+                remoteOrderedRepos
+            }
+        } else {
+            remoteOrderedRepos + extras
+        }
         if (reordered.map { it.id } != currentRepos.map { it.id }) {
             dataStore.saveRepositories(reordered)
         }
@@ -678,7 +731,7 @@ class PluginManager @Inject constructor(
         val updatedRepo = repo.copy(
             name = parseResult.name,
             lastUpdated = System.currentTimeMillis(),
-            scraperCount = parseResult.plugins.size
+            scraperCount = parseResult.plugins.count { it.name.trim().lowercase() !in DEAD_EXTENSION_NAMES }
         )
         dataStore.updateRepository(updatedRepo)
 
@@ -1032,11 +1085,11 @@ class PluginManager @Inject constructor(
                                         csResolved
                                     } else {
                                         val (resolvedUrl, resolvedHeaders, resolvedType) = runtime.resolveStreamUrl(resultUrl, result.headers ?: emptyMap())
-                                        result.copy(url = resolvedUrl, headers = resolvedHeaders.takeIf { it.isNotEmpty() }, type = result.type?.takeIf { it.isNotBlank() } ?: resolvedType)
+                                        if (resolvedUrl.isBlank()) null else result.copy(url = resolvedUrl, headers = resolvedHeaders.takeIf { it.isNotEmpty() }, type = result.type?.takeIf { it.isNotBlank() } ?: resolvedType)
                                     }
                                 }
                             }
-                        }.awaitAll()
+                        }.awaitAll().filterNotNull()
                     }
                 }
             } catch (e: CancellationException) {
@@ -1126,11 +1179,11 @@ class PluginManager @Inject constructor(
                                         csResolved
                                     } else {
                                         val (resolvedUrl, resolvedHeaders, resolvedType) = runtime.resolveStreamUrl(resultUrl, result.headers ?: emptyMap())
-                                        result.copy(url = resolvedUrl, headers = resolvedHeaders.takeIf { it.isNotEmpty() }, type = result.type?.takeIf { it.isNotBlank() } ?: resolvedType)
+                                        if (resolvedUrl.isBlank()) null else result.copy(url = resolvedUrl, headers = resolvedHeaders.takeIf { it.isNotEmpty() }, type = result.type?.takeIf { it.isNotBlank() } ?: resolvedType)
                                     }
                                 }
                             }
-                        }.awaitAll()
+                        }.awaitAll().filterNotNull()
                     }
                 }
             } catch (e: CancellationException) {
@@ -1342,7 +1395,18 @@ class PluginManager @Inject constructor(
         val newScrapers = java.util.Collections.synchronizedList(mutableListOf<ScraperInfo>())
 
         // Download all extensions in parallel with limited concurrency
-        val jobs = plugins.map { plugin ->
+        val activePlugins = plugins.filter { plugin ->
+            val dead = plugin.name.trim().lowercase() in DEAD_EXTENSION_NAMES ||
+                plugin.internalName.trim().lowercase() in DEAD_EXTENSION_NAMES
+            if (dead) {
+                Log.d(TAG, "Skipping dead extension (site unreachable): ${plugin.name}")
+            }
+            !dead
+        }
+        if (activePlugins.size != plugins.size) {
+            Log.d(TAG, "Skipped ${plugins.size - activePlugins.size} dead extension(s) during download")
+        }
+        val jobs = activePlugins.map { plugin ->
             async {
                 downloadSemaphore.withPermit {
                     try {

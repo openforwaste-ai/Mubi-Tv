@@ -99,7 +99,7 @@
 # Ktor ships its own consumer rules. Preserve engine providers discovered through
 # ServiceLoader and names of used APIs, but discard unused clients and utilities.
 -keep class * implements io.ktor.client.HttpClientEngineContainer { *; }
--keep,allowshrinking,allowoptimization class io.ktor.** { *; }
+-keep class io.ktor.** { *; }
 -dontwarn io.ktor.**
 -keep class com.nuvio.tv.data.remote.supabase.** { *; }
 # Keep @Serializable classes and their generated serializers
@@ -133,6 +133,11 @@
 -dontwarn org.jsoup.helper.Re2jRegex
 
 # ── DexClassLoader runtime deps (CloudStream extensions) ─────────────────────
+# Extensions resolve kotlinx-serialization by name at runtime and their
+# generated serializers reference KSerializer/internal classes that app code
+# may never touch directly. Without this keep, R8 strips them in release
+# builds (NoClassDefFoundError: Lkotlinx/serialization/KSerializer; in loadLinks).
+-keep class kotlinx.serialization.** { *; }
 # Extensions are DEX files loaded at runtime via DexClassLoader. They resolve
 # dependencies by fully-qualified name from the host classloader. R8 must not
 # rename or remove any class that extensions may reference.

@@ -99,6 +99,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -277,6 +280,9 @@ fun PlayerScreen(
     var reportCodeVisible by remember { mutableStateOf(false) }
     var exitDispatched by remember { mutableStateOf(false) }
     var externalHandoffInProgress by remember { mutableStateOf(false) }
+    // Touch true-fullscreen (reference-style): the windowed box expands to
+    // fill the screen and the below-box panel hides. Back exits it first.
+    var touchFullscreen by remember { mutableStateOf(false) }
     val autoPlayEnabledForBack = playerBackTreatsSkipAsAutoPlay(
         streamAutoPlayMode = uiState.streamAutoPlayMode,
         preferBingeGroupForNextEpisode = uiState.streamAutoPlayPreferBingeGroupForNextEpisode
@@ -314,6 +320,22 @@ fun PlayerScreen(
     }
 
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
+    // Episode prev/next transport buttons: the VM sets nextEpisodeNavTarget; the
+    // screen dispatches the host exit (same shape as natural playback-end autoplay).
+    LaunchedEffect(uiState.nextEpisodeNavTarget) {
+        val target = uiState.nextEpisodeNavTarget ?: return@LaunchedEffect
+        viewModel.clearNextEpisodeNavTarget()
+        if (!exitDispatched) {
+            exitDispatched = true
+            viewModel.stopAndRelease()
+            currentOnPlaybackEnded?.invoke(
+                target.videoId,
+                target.season,
+                target.episode,
+                null
+            ) ?: onBackPress(target.videoId, target.season, target.episode, autoPlayEnabledForBack, false)
+        }
+    }
     val currentOnBackPress by rememberUpdatedState(onBackPress)
     val currentOnPlayRecommendation by rememberUpdatedState(onPlayRecommendation)
     val currentOnOpenRecommendationDetails by rememberUpdatedState(onOpenRecommendationDetails)
@@ -437,6 +459,10 @@ fun PlayerScreen(
             viewModel.onEvent(PlayerEvent.OnDismissSkipIntro)
         } else if (uiState.postPlayMode is PostPlayMode.StillWatching) {
             viewModel.onEvent(PlayerEvent.OnDismissStillWatchingPrompt)
+        } else if (touchFullscreen) {
+            // Safety net (TouchPlayerControls' BackHandler normally claims
+            // back first): leave fullscreen, never exit the player from here.
+            touchFullscreen = false
         } else if (uiState.showControls) {
             viewModel.hideControls()
         } else {
@@ -1140,27 +1166,96 @@ fun PlayerScreen(
             }
         }
         val fallbackSubtitleLiftPx = with(LocalDensity.current) { SUBTITLE_CONTROLS_LIFT.toPx() }
-        val playerSurfaceModifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(end = postPlayRecommendationPlayerPadding, top = postPlayRecommendationPlayerPadding)
-            .fillMaxWidth(postPlayRecommendationPlayerWidth)
-            .aspectRatio(16f / 9f)
-            .clip(playerSurfaceShape)
-            .border(
-                BorderStroke(1.dp, Color.White.copy(alpha = postPlayRecommendationPlayerBorderAlpha)),
-                playerSurfaceShape
-            )
-            .then(
-                if (transparentLetterbox && playerSurfaceIsFullscreen) Modifier
-                else Modifier.background(Color.Black)
-            )
-            .zIndex(
-                if (postPlayRecommendationState.isVisible || postPlayRecommendationPlayerWidth < 0.999f) {
-                    2.2f
+        // Touch (phone/tablet, NOT TV) windowed mode, like the reference
+        // player, in portrait AND landscape: a 16:9 video box at the top of
+        // the screen with the detail/episodes panel below it. Portrait: the
+        // box spans the full width. Landscape: the box height is capped at
+        // 60% of the screen height (width follows the 16:9 ratio, centred).
+        // TV (leanback) and the post-play shrink keep existing behaviour.
+        val isTouchUi = com.nuvio.tv.ui.mobile.isTouchDevice()
+        val windowedConfig = androidx.compose.ui.platform.LocalConfiguration.current
+        val windowedIsPortrait = windowedConfig.orientation ==
+            android.content.res.Configuration.ORIENTATION_PORTRAIT
+        val windowedBoxWidthDp = if (windowedIsPortrait) {
+            windowedConfig.screenWidthDp.dp
+        } else {
+            minOf(
+                windowedConfig.screenWidthDp.toFloat(),
+                windowedConfig.screenHeightDp * 0.60f * (16f / 9f)
+            ).dp
+        }
+        val windowedBoxHeightDp = windowedBoxWidthDp * 9f / 16f
+        // True fullscreen (touch): sensor-landscape, surface fills the
+        // screen and the panel hides; leaving restores unspecified.
+        DisposableEffect(touchFullscreen) {
+            if (isTouchUi) {
+                activity?.requestedOrientation = if (touchFullscreen) {
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 } else {
-                    0f
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 }
-            )
+            }
+            onDispose {
+                if (isTouchUi) {
+                    activity?.requestedOrientation =
+                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            }
+        }
+        val touchWindowed = isTouchUi && !touchFullscreen &&
+            !postPlayRecommendationState.isVisible &&
+            postPlayRecommendationPlayerWidth >= 0.999f
+        // Confines full-screen popups (audio/subtitles/settings) to the video
+        // box while windowed; plain fillMaxSize otherwise.
+        val windowedOverlayBox = if (touchWindowed) {
+            Modifier.align(Alignment.TopCenter)
+                .width(windowedBoxWidthDp)
+                .height(windowedBoxHeightDp)
+                .clipToBounds()
+        } else {
+            Modifier.fillMaxSize()
+        }
+        val playerSurfaceModifier = if (touchWindowed) {
+            Modifier.align(Alignment.TopCenter)
+                .width(windowedBoxWidthDp)
+                .height(windowedBoxHeightDp)
+                .clip(playerSurfaceShape)
+                .then(
+                    if (transparentLetterbox) Modifier else Modifier.background(Color.Black)
+                )
+                .zIndex(0f)
+        } else if (touchFullscreen && !postPlayRecommendationState.isVisible &&
+            postPlayRecommendationPlayerWidth >= 0.999f) {
+            // True fullscreen: surface fills the whole screen (no panel).
+            Modifier.fillMaxSize()
+                .clip(playerSurfaceShape)
+                .then(
+                    if (transparentLetterbox) Modifier else Modifier.background(Color.Black)
+                )
+                .zIndex(0f)
+        } else {
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(end = postPlayRecommendationPlayerPadding, top = postPlayRecommendationPlayerPadding)
+                .fillMaxWidth(postPlayRecommendationPlayerWidth)
+                .aspectRatio(16f / 9f)
+                .clip(playerSurfaceShape)
+                .border(
+                    BorderStroke(1.dp, Color.White.copy(alpha = postPlayRecommendationPlayerBorderAlpha)),
+                    playerSurfaceShape
+                )
+                .then(
+                    if (transparentLetterbox && playerSurfaceIsFullscreen) Modifier
+                    else Modifier.background(Color.Black)
+                )
+                .zIndex(
+                    if (postPlayRecommendationState.isVisible || postPlayRecommendationPlayerWidth < 0.999f) {
+                        2.2f
+                    } else {
+                        0f
+                    }
+                )
+        }
 
         if (!exitDispatched &&
             !postPlayRecommendationState.isTrailerPlaying &&
@@ -1406,9 +1501,13 @@ fun PlayerScreen(
                 uiState.loadingMessage.takeIf { uiState.showPlayerLoadingStatus || uiState.isTorrentStream }
             },
             progress = uiState.loadingProgress.takeUnless { uiState.isEpisodeAutoPlaySearching },
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(2f)
+            // While windowed the loading page stays inside the video box;
+            // the panel below (incl. the Now playing row) remains visible.
+            modifier = if (touchWindowed) {
+                windowedOverlayBox.zIndex(2f)
+            } else {
+                Modifier.fillMaxSize().zIndex(2f)
+            }
         )
 
         if (uiState.playbackIssueReportsEnabled &&
@@ -1423,14 +1522,55 @@ fun PlayerScreen(
                 reportId = uiState.playbackIssueReportId,
                 reportError = uiState.playbackIssueReportError,
                 onReport = { viewModel.onEvent(PlayerEvent.OnReportPlaybackIssue) },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 72.dp)
-                    .zIndex(2.4f)
+                modifier = if (touchWindowed) {
+                    Modifier.align(Alignment.TopCenter)
+                        .padding(top = windowedBoxHeightDp - 64.dp)
+                        .zIndex(2.4f)
+                } else {
+                    Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = 72.dp)
+                        .zIndex(2.4f)
+                }
             )
         }
 
-        if (com.nuvio.tv.ui.mobile.isTouchDevice()) TouchPlayerControls(viewModel) { exitPlayer() }
+        if (isTouchUi) {
+            // AniLife-style windowed player (phones/tablets, portrait AND
+            // landscape): touch chrome confined to the 16:9 video box at the
+            // top, detail/episodes panel laid out below it in normal flow
+            // (always visible, independently scrollable). TV: full-screen only.
+            LaunchedEffect(Unit) { viewModel.loadEpisodes() }
+            TouchPlayerControls(
+                viewModel = viewModel,
+                onExit = { exitPlayer() },
+                windowed = touchWindowed,
+                isFullscreen = touchFullscreen,
+                onToggleFullscreen = { touchFullscreen = !touchFullscreen },
+                modifier = if (touchWindowed) {
+                    Modifier.align(Alignment.TopCenter)
+                        .width(windowedBoxWidthDp)
+                        .height(windowedBoxHeightDp)
+                        .clipToBounds()
+                } else {
+                    Modifier.fillMaxSize()
+                }
+            )
+            if (touchWindowed && uiState.error == null) {
+                Column(
+                    Modifier.align(Alignment.TopStart)
+                        .padding(top = windowedBoxHeightDp)
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    PortraitPlayerPanel(
+                        state = uiState,
+                        send = { ev -> viewModel.onEvent(ev) },
+                        onEpisodeClick = { video -> viewModel.playEpisodeFromPanel(video) }
+                    )
+                    Spacer(Modifier.height(32.dp))
+                }
+            }
+        }
 
         PauseOverlay(
             visible = !com.nuvio.tv.ui.mobile.isTouchDevice() && uiState.showPauseOverlay && uiState.error == null &&
@@ -1502,7 +1642,8 @@ fun PlayerScreen(
             isTorrentStream = uiState.isTorrentStream,
             torrentBufferingMessage = uiState.torrentBufferingMessage,
             torrentBufferingProgress = uiState.torrentBufferingProgress,
-            modifier = playerControlsDim
+            // Buffering spinner stays inside the video box while windowed.
+            modifier = if (touchWindowed) windowedOverlayBox.then(playerControlsDim) else playerControlsDim
         )
 
         // Error state
@@ -1649,6 +1790,7 @@ fun PlayerScreen(
 
         val showClockOverlay = uiState.showControls &&
             uiState.osdClockEnabled &&
+            !isTouchUi &&
             uiState.error == null &&
             !uiState.showLoadingOverlay &&
             !uiState.showPauseOverlay &&
@@ -2140,7 +2282,7 @@ fun PlayerScreen(
             modifier = playerControlsDim
         ) {
             Box(
-                modifier = Modifier.fillMaxSize()
+                modifier = windowedOverlayBox
             ) {
                 val isUsingMpv = uiState.internalPlayerEngine == InternalPlayerEngine.MVP_PLAYER
                 val supportsAssStyleCustomization = uiState.isAssSubtitleSelected && isUsingMpv
@@ -2166,8 +2308,7 @@ fun PlayerScreen(
 
         // Audio track dialog
         if (cinemaStyle) {
-            val menuPlacement = Modifier
-                .fillMaxSize()
+            val menuPlacement = windowedOverlayBox
                 .zIndex(2.6f)
                 .then(playerControlsDim)
             CinemaAudioMenu(uiState, { viewModel.onEvent(it) }, menuPlacement)
@@ -2196,8 +2337,7 @@ fun PlayerScreen(
                 },
                 onNightModeChange = { viewModel.onEvent(PlayerEvent.OnSetNightMode(it)) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = windowedOverlayBox
                     .zIndex(2.6f)
                     .then(playerControlsDim)
             )
@@ -2226,8 +2366,7 @@ fun PlayerScreen(
                 onOpenSyncPanel = { viewModel.onEvent(PlayerEvent.OnOpenSubtitleSyncPanel) },
                 onEvent = { viewModel.onEvent(it) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = windowedOverlayBox
                     .zIndex(2.6f)
                     .then(playerControlsDim)
             )
@@ -2275,8 +2414,7 @@ fun PlayerScreen(
                 !(uiState.showSpeedDialog || uiState.showDiscTitlesDialog) &&
                 !uiState.showMoreDialog,
             onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissSubtitleTimingDialog) },
-            modifier = Modifier
-                .fillMaxSize()
+            modifier = windowedOverlayBox
                 .zIndex(2.35f)
                 .then(playerControlsDim),
             captureKeys = false,
