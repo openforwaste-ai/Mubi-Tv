@@ -680,9 +680,14 @@ class StreamScreenViewModel @Inject constructor(
             // normal search below. If the match lands first (or by the time
             // the search settles), it wins and playback starts right away
             // on the same server + quality.
+            val rememberedHolder = object {
+                @Volatile var stream: com.nuvio.tv.domain.model.Stream? = null
+            }
             val rememberedStreamDeferred = if (!manualSelection && !autoPlayHandledForSession) {
                 newScope.async {
-                    runCatching { withTimeoutOrNull(30_000L) { tryRememberedStream() } }.getOrNull()
+                    val found = runCatching { withTimeoutOrNull(30_000L) { tryRememberedStream() } }.getOrNull()
+                    rememberedHolder.stream = found
+                    found
                 }
             } else {
                 null
@@ -729,10 +734,8 @@ class StreamScreenViewModel @Inject constructor(
             } else null
 
             fun applySuccess(addonStreamGroups: List<AddonStreams>, isAllLoaded: Boolean) {
-                if (!autoPlayHandledForSession && !resolvedAutoPlayTarget &&
-                    rememberedStreamDeferred?.isCompleted == true
-                ) {
-                    val rememberedStream = rememberedStreamDeferred.await()
+                if (!autoPlayHandledForSession && !resolvedAutoPlayTarget) {
+                    val rememberedStream = rememberedHolder.stream
                     if (rememberedStream != null) {
                         applyRememberedStream(rememberedStream)
                         return
