@@ -240,6 +240,10 @@ class AddonPreferences @Inject constructor(
 
     private fun getDefaultAddons(): Set<String> = setOf(
         "https://v3-cinemeta.strem.io",
-        "https://opensubtitles-v3.strem.io"
+        "https://opensubtitles-v3.strem.io",
+        // Stream-only addons hosted on Render (addons/ in repo): playback
+        // streams for titles opened from Cinemeta/other addons, no catalogs.
+        "https://nuvio-moviebox-mqxq.onrender.com",
+        "https://nuvio-netmirror.onrender.com"
     )
 }
