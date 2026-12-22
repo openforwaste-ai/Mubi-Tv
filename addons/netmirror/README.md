@@ -7,10 +7,11 @@ server in `server.js` implementing the NewTV API protocol:
   base64 `token_hash` that decodes to the current API base (cached 1h).
 - Every call carries the `Ott` catalog header and the
   `X-Requested-With: NetmirrorNewTV v1.0` header the backend expects.
-- Catalogs: homepage rows from `main.php`, enriched with titles/years via
-  `post.php`. Meta: `post.php` + `episodes.php` per season. Streams:
-  `player.php` → `video_link` + `referer` (forwarded to the player via
-  `behaviorHints.proxyHeaders`).
+- **Stream-only:** no catalogs/homepage content and no meta resources — the
+  addon only answers playback stream requests for titles opened from other
+  addons' catalogs. Internally it resolves the title via `search.php` /
+  `post.php` / `episodes.php`, then `player.php` → `video_link` + `referer`
+  (forwarded to the player via `behaviorHints.proxyHeaders`).
 - Also answers stream requests for IMDb ids (`tt...`) from other addons'
   catalogs by matching titles through Cinemeta + `search.php`.
 

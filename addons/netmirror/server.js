@@ -523,29 +523,18 @@ async function getStreams(type, id) {
   };
 }
 
+// STREAM-ONLY addon: no catalog/meta resources, so Nuvio shows no homepage
+// rows for this addon. It only answers playback (stream) requests for titles
+// opened from other addons/catalogs (IMDb ids via Cinemeta matching).
 const manifest = {
   id: "org.nuvio.netmirror",
   version: "1.0.0",
   name: OTT === "nf" ? "NetMirror (Netflix)" : `NetMirror (${OTT})`,
   description:
-    "Movies & series from netmirror.movie via the NewTV API. Set NETMIRROR_OTT=pv or hs on the server for Prime Video / Hotstar catalogs.",
-  resources: ["catalog", "meta", "stream"],
+    "Playback streams only (netmirror.movie / NewTV API) for movies & series you open in Nuvio. Provides no homepage/catalog content. Set NETMIRROR_OTT=pv or hs on the server for Prime Video / Hotstar streams.",
+  resources: ["stream"],
   types: ["movie", "series"],
-  idPrefixes: ["tt", "nm:"],
-  catalogs: [
-    {
-      type: "movie",
-      id: "nm-top-movies",
-      name: "NetMirror Movies",
-      extra: [{ name: "search", isRequired: false }],
-    },
-    {
-      type: "series",
-      id: "nm-top-series",
-      name: "NetMirror Series",
-      extra: [{ name: "search", isRequired: false }],
-    },
-  ],
+  idPrefixes: ["tt"],
   behaviorHints: { configurable: false },
 };
 

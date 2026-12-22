@@ -430,29 +430,18 @@ async function getStreams(type, id) {
   return { streams };
 }
 
+// STREAM-ONLY addon: no catalog/meta resources, so Nuvio shows no homepage
+// rows for this addon. It only answers playback (stream) requests for titles
+// opened from other addons/catalogs (IMDb ids via Cinemeta matching).
 const manifest = {
   id: "org.nuvio.moviebox",
   version: "1.0.0",
   name: "MovieBox (moviesonline)",
   description:
-    "Movies & series from moviesonline.online via the MovieBox backend. Direct MP4 streams up to 1080p.",
-  resources: ["catalog", "meta", "stream"],
+    "Playback streams only (moviesonline.online / MovieBox backend): direct MP4 up to 1080p for movies & series you open in Nuvio. Provides no homepage/catalog content.",
+  resources: ["stream"],
   types: ["movie", "series"],
-  idPrefixes: ["tt", "mb:"],
-  catalogs: [
-    {
-      type: "movie",
-      id: "mb-top-movies",
-      name: "MovieBox Movies",
-      extra: [{ name: "search", isRequired: false }],
-    },
-    {
-      type: "series",
-      id: "mb-top-series",
-      name: "MovieBox Series",
-      extra: [{ name: "search", isRequired: false }],
-    },
-  ],
+  idPrefixes: ["tt"],
   behaviorHints: { configurable: false },
 };
 

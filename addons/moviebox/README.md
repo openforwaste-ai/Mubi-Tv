@@ -5,8 +5,10 @@ platform). Zero-dependency Node server in `server.js`.
 
 ## What it does
 
-- Catalogs: trending movies/series from the MovieBox backend, plus search.
-- Meta: full title metadata with episode lists for series.
+**Stream-only addon:** it provides no catalogs/homepage content and no meta —
+Nuvio only asks it for playback streams when you open a movie/episode from
+another addon's catalog, and it answers those requests.
+
 - Streams: direct MP4 links (up to 1080p) per quality, resolved fresh via
   the backend's `/subject/play` endpoint (with `/subject/download` as
   fallback), including the `Referer` the CDN requires (sent via
