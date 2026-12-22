@@ -351,7 +351,14 @@ async function rankCandidates(title, year, wantTv) {
       const match = titleMatchScore(title, s.title || "");
       if (match < 70) continue;
       const sy = subjectYear(s);
-      if (!yearOk(year, sy)) continue;
+      // Same-work suffix variants (re-release/dub/CAM): the candidate title
+      // starts with the full wanted title, e.g. wanted "Avengers Endgame"
+      // vs candidate "Avengers Endgame: Encore" (MovieBox's Endgame copy
+      // lives under the Encore entry). Year may differ for those; sequel
+      // titles (Part Two vs Part Three) never prefix-match.
+      const norm = normalizeTitle(s.title || "");
+      const prefixMatch = norm.startsWith(normalizeTitle(title) + " ");
+      if (!yearOk(year, sy) && !prefixMatch) continue;
       const yearBonus = year && sy ? (sy === year ? 8 : 3) : 0;
       ranked.push({ detailPath: s.detailPath, title: s.title || "", year: sy, score: match + yearBonus });
     }
@@ -378,7 +385,9 @@ async function resolveVerifiedSubject(title, year, wantTv) {
       console.log(`[moviebox] reject "${c.detailPath}": detail title "${subject.title}" does not match "${title}"`);
       continue;
     }
-    if (!yearOk(year, subjectYear(subject))) continue;
+    const detailNorm = normalizeTitle(subject.title || "");
+    const prefixMatch = detailNorm.startsWith(normalizeTitle(title) + " ");
+    if (!yearOk(year, subjectYear(subject)) && !prefixMatch) continue;
     console.log(`[moviebox] resolved "${title}" -> "${subject.title}" (${subjectYear(subject)}) via ${c.detailPath}`);
     return { detailPath: c.detailPath, detail };
   }
