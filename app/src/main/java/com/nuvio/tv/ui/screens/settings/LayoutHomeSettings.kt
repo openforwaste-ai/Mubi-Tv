@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,7 +65,8 @@ internal fun LayoutHomeLayoutSection(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .settingsOptionRow(firstHomeLayoutFocusRequester),
+            .settingsOptionRow(firstHomeLayoutFocusRequester)
+            .height(IntrinsicSize.Max),
         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
     ) {
         listOf(HomeLayout.CINEMA, HomeLayout.MODERN, HomeLayout.GRID, HomeLayout.CLASSIC).forEachIndexed { index, layout ->
@@ -72,6 +76,7 @@ internal fun LayoutHomeLayoutSection(
                 onClick = { onEvent(LayoutSettingsEvent.SelectLayout(layout)) },
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .then(if (index == 0) Modifier.focusRequester(firstHomeLayoutFocusRequester) else Modifier)
             )
         }
@@ -348,16 +353,16 @@ private fun LayoutCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                if (isSelected) {
-                    Icon(
-                        imageVector = CinemaGlyphs.Tick,
-                        contentDescription = null,
-                        tint = NuvioTheme.colors.FocusRing,
-                        modifier = Modifier
-                            .size(NuvioTheme.spacing.lg)
-                            .padding(end = 6.dp)
-                    )
-                }
+                // Always reserve the tick slot so every label sits in the
+                // same place whether its card is selected or not.
+                Icon(
+                    imageVector = CinemaGlyphs.Tick,
+                    contentDescription = null,
+                    tint = if (isSelected) NuvioTheme.colors.FocusRing else Color.Transparent,
+                    modifier = Modifier
+                        .size(NuvioTheme.spacing.lg)
+                        .padding(end = 6.dp)
+                )
                 Text(
                     text = when (layout) {
                         HomeLayout.CINEMA -> stringResource(R.string.layout_cinema)

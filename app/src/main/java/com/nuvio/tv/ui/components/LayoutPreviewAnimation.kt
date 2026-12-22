@@ -627,7 +627,7 @@ fun CinemaLayoutPreview(
         val margin = w * 0.06f
         drawRect(
             Brush.linearGradient(
-                listOf(accentColor.copy(alpha = 0.10f), accentColor.copy(alpha = 0.55f)),
+                listOf(accentColor.copy(alpha = 0.22f), accentColor.copy(alpha = 0.38f)),
                 start = Offset(0f, h),
                 end = Offset(w, 0f)
             )
@@ -639,10 +639,10 @@ fun CinemaLayoutPreview(
             )
         )
         val round = CornerRadius(h * 0.04f)
-        drawRoundRect(Color.White.copy(alpha = 0.9f), Offset(margin, h * 0.24f), Size(w * 0.30f, h * 0.09f), round)
-        drawRoundRect(Color.White.copy(alpha = 0.35f), Offset(margin, h * 0.38f), Size(w * 0.38f, h * 0.035f), round)
-        drawRoundRect(Color.White, Offset(margin, h * 0.47f), Size(w * 0.14f, h * 0.10f), CornerRadius(h * 0.05f))
-        drawCircle(Color.White.copy(alpha = 0.3f), h * 0.05f, Offset(margin + w * 0.185f, h * 0.52f))
+        drawRoundRect(accentColor.copy(alpha = 0.55f), Offset(margin, h * 0.24f), Size(w * 0.30f, h * 0.09f), round)
+        drawRoundRect(accentColor.copy(alpha = 0.3f), Offset(margin, h * 0.38f), Size(w * 0.38f, h * 0.035f), round)
+        drawRoundRect(accentColor.copy(alpha = 0.6f), Offset(margin, h * 0.47f), Size(w * 0.14f, h * 0.10f), CornerRadius(h * 0.05f))
+        drawCircle(accentColor.copy(alpha = 0.3f), h * 0.05f, Offset(margin + w * 0.185f, h * 0.52f))
 
         val cardWidth = w / 8.5f
         val step = cardWidth + w * 0.02f
@@ -652,7 +652,7 @@ fun CinemaLayoutPreview(
             val x = margin + index * step - shift
             if (x + cardWidth > 0f && x < w) {
                 drawRoundRect(
-                    accentColor.copy(alpha = 0.6f),
+                    accentColor.copy(alpha = 0.46f),
                     Offset(x, h * 0.68f),
                     Size(cardWidth, cardWidth * 1.5f),
                     CornerRadius(h * 0.025f)
