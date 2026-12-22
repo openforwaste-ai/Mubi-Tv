@@ -1,0 +1,23 @@
+[
+    {
+        "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/cloudstream-repo/NetMirror.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "NetMirror",
+        "internalName": "NetMirror",
+        "authors": [
+            "Nuvio"
+        ],
+        "description": "NetMirror (netmirror.movie) - Netflix, Prime Video and Hotstar mirrors in multiple languages",
+        "fileSize": 1968303,
+        "repositoryUrl": "https://github.com/openforwaste-ai/Nuvio",
+        "language": "hi",
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "iconUrl": "https://netmirror.movie/images/og-netmirror.jpg?v=1",
+        "apiVersion": 1,
+        "fileHash": "sha256-057683528d304c90569574b1573a818c711786ffc0159b05103cd5b44f742818"
+    }
+]
