@@ -88,15 +88,16 @@ fun ExperienceModeSelectionScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(
-                horizontal = if (maxWidth < maxHeight) 24.dp else 64.dp,
-                vertical = NuvioTheme.spacing.xxxl
-            ),
+            .padding(vertical = NuvioTheme.spacing.xxxl),
         contentAlignment = Alignment.Center
     ) {
+        // maxWidth/maxHeight only exist inside this scope, so the
+        // orientation-dependent padding lives on the inner column.
         val isPortrait = maxWidth < maxHeight
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (isPortrait) 24.dp else 64.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
