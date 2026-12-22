@@ -2,6 +2,8 @@ package com.nuvio.tv.ui.navigation
 
 import android.os.SystemClock
 import java.net.URLEncoder
+import com.nuvio.tv.domain.model.TmdbCollectionSource
+import com.nuvio.tv.domain.model.TmdbCollectionSourceType
 
 sealed class Screen(val route: String) {
     data object Home : Screen("home")
@@ -250,6 +252,52 @@ sealed class Screen(val route: String) {
             sourceType: String
         ): String {
             return "tmdb_entity_browse/${encode(entityKind)}/$entityId/${encode(entityName)}?sourceType=${encode(sourceType)}"
+        }
+    }
+
+    /** ClipBox-style TMDB filter browser, seeded from a TMDB collection source. */
+    data object TmdbFilterBrowse : Screen(
+        "tmdb_filter_browse?tab={tab}&genreId={genreId}&language={language}&companyId={companyId}&networkId={networkId}&sort={sort}&year={year}&ratingGte={ratingGte}&ratingLte={ratingLte}&title={title}"
+    ) {
+        private fun encode(value: String): String =
+            URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+        fun createRoute(source: TmdbCollectionSource): String {
+            val filters = source.filters
+            fun firstInt(csv: String?): Int =
+                csv?.split(",")?.firstNotNullOfOrNull { it.trim().toIntOrNull() } ?: -1
+            val tab = when {
+                source.sourceType == TmdbCollectionSourceType.NETWORK -> "tv"
+                source.sourceType == TmdbCollectionSourceType.DISCOVER &&
+                    filters.withOriginalLanguage == "ja" &&
+                    filters.withGenres?.split(",")?.map { it.trim() }?.contains("16") == true -> "anime"
+                else -> source.mediaType.value
+            }
+            val genreId = firstInt(filters.withGenres)
+            val companyId = if (source.sourceType == TmdbCollectionSourceType.COMPANY) {
+                source.tmdbId ?: -1
+            } else {
+                firstInt(filters.withCompanies)
+            }
+            val networkId = if (source.sourceType == TmdbCollectionSourceType.NETWORK) {
+                source.tmdbId ?: -1
+            } else {
+                firstInt(filters.withNetworks)
+            }
+            val sort = when (source.sortBy) {
+                "vote_average.desc" -> "top_rated"
+                "vote_count.desc" -> "most_voted"
+                "primary_release_date.desc", "first_air_date.desc",
+                "primary_release_date.asc", "first_air_date.asc" -> "latest"
+                else -> "hottest"
+            }
+            return "tmdb_filter_browse?tab=$tab&genreId=$genreId" +
+                "&language=${encode(filters.withOriginalLanguage.orEmpty())}" +
+                "&companyId=$companyId&networkId=$networkId&sort=$sort" +
+                "&year=${filters.year ?: -1}" +
+                "&ratingGte=${filters.voteAverageGte?.toFloat() ?: -1f}" +
+                "&ratingLte=${filters.voteAverageLte?.toFloat() ?: -1f}" +
+                "&title=${encode(source.title)}"
         }
     }
 }

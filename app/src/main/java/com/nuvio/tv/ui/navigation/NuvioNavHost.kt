@@ -74,6 +74,7 @@ import com.nuvio.tv.ui.screens.cast.CastDetailScreen
 import com.nuvio.tv.ui.screens.profile.ProfileSelectionMode
 import com.nuvio.tv.ui.screens.profile.ProfileSelectionScreen
 import com.nuvio.tv.ui.screens.tmdb.TmdbEntityBrowseScreen
+import com.nuvio.tv.ui.screens.tmdb.TmdbFilterBrowseScreen
 import com.nuvio.tv.ui.screens.home.HeroBackdropState
 
 @Composable
@@ -1656,7 +1657,10 @@ private fun PlaybackNavHost(
                     val heroBackdrop = HeroBackdropState.consumeAndClear()
                     navController.navigate(Screen.Detail.createRoute(itemId, itemType, addonBaseUrl, heroBackdropUrl = heroBackdrop))
                 },
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenTmdbBrowse = { source ->
+                    navController.navigate(Screen.TmdbFilterBrowse.createRoute(source))
+                }
             )
         }
 
@@ -1785,6 +1789,30 @@ private fun PlaybackNavHost(
                 onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
                     navController.navigate(Screen.Detail.createRoute(itemId, itemType, addonBaseUrl))
                 }
+            )
+        }
+
+        composable(
+            route = Screen.TmdbFilterBrowse.route,
+            arguments = listOf(
+                navArgument("tab") { type = NavType.StringType; defaultValue = "movie" },
+                navArgument("genreId") { type = NavType.IntType; defaultValue = -1 },
+                navArgument("language") { type = NavType.StringType; defaultValue = "" },
+                navArgument("companyId") { type = NavType.IntType; defaultValue = -1 },
+                navArgument("networkId") { type = NavType.IntType; defaultValue = -1 },
+                navArgument("sort") { type = NavType.StringType; defaultValue = "hottest" },
+                navArgument("year") { type = NavType.IntType; defaultValue = -1 },
+                navArgument("ratingGte") { type = NavType.FloatType; defaultValue = -1f },
+                navArgument("ratingLte") { type = NavType.FloatType; defaultValue = -1f },
+                navArgument("title") { type = NavType.StringType; defaultValue = "" }
+            )
+        ) {
+            TmdbFilterBrowseScreen(
+                onBackPress = { navController.popBackStack() },
+                onNavigateToDetail = { itemId, itemType, _ ->
+                    navController.navigate(Screen.Detail.createRoute(itemId, itemType, ""))
+                },
+                onSearchClick = { navController.navigate(Screen.Search.route) }
             )
         }
     }

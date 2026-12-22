@@ -20,6 +20,7 @@ import com.nuvio.tv.domain.model.CollectionSource
 import com.nuvio.tv.domain.model.CollectionFolder
 import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
 import com.nuvio.tv.domain.model.FolderViewMode
+import com.nuvio.tv.domain.model.TmdbCollectionSource
 import com.nuvio.tv.domain.model.HomeImdbRatingsVisibility
 import com.nuvio.tv.domain.model.HomeLayout
 import com.nuvio.tv.domain.model.MetaPreview
@@ -949,6 +950,12 @@ class FolderDetailViewModel @Inject constructor(
             }
         }
     }
+
+    /** The TMDB source behind a resolved TMDB row, if any (for the filter browser). */
+    fun tmdbSourceForCatalog(catalogId: String): TmdbCollectionSource? =
+        _uiState.value.tabs.firstOrNull { tab ->
+            tab.catalogRow?.catalogId == catalogId
+        }?.source as? TmdbCollectionSource
 
     fun loadMoreForCatalog(catalogId: String, addonId: String, type: String) {
         val state = _uiState.value
