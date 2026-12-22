@@ -346,7 +346,10 @@ android {
         abi {
             isEnable = !buildingAppBundle
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            // One universal APK for phones, tablets and TVs: arm64-v8a covers
+            // all modern devices, armeabi-v7a covers older 32-bit TVs/phones.
+            // x86/x86_64 are emulator-only and dropped to keep the size down.
+            include("armeabi-v7a", "arm64-v8a")
             isUniversalApk = true
         }
     }
