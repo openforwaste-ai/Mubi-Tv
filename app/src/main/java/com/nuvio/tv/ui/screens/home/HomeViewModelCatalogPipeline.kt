@@ -1157,7 +1157,10 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
                 if (tmdbRows != null) {
                     tmdbRows.forEach { add(HomeRow.Catalog(it)) }
                 }
-                if (tmdbRows == null || !collection.isAllTmdbSources()) {
+                // All-TMDB collections render only their resolved rows:
+                // while rows are still resolving, show nothing instead of
+                // flashing the folder tile (the "DI" poster) on Home.
+                if (!collection.isAllTmdbSources()) {
                     add(HomeRow.CollectionRow(collection))
                 }
             }
@@ -1171,7 +1174,7 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
                     if (tmdbRows != null) {
                         tmdbRows.forEach { add(HomeRow.Catalog(it)) }
                     }
-                    if (tmdbRows == null || !collectionEntry.isAllTmdbSources()) {
+                    if (!collectionEntry.isAllTmdbSources()) {
                         add(HomeRow.CollectionRow(collectionEntry))
                     }
                 }

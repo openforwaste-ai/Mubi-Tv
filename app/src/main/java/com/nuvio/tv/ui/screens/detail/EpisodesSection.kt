@@ -614,7 +614,11 @@ fun EpisodesRow(
         initialFirstVisibleItemIndex = initialEpisodeIndex,
         prefetchStrategy = rowPrefetchStrategy
     )
-    val episodeWindowIds = remember(dedupedEpisodes) { dedupedEpisodes.map { it.id } }
+    // Ascending (sort-independent) ids: when the sort toggle reverses
+    // the row, the window keeper must not treat it as a new window and
+    // scroll to keep the anchored episode first-visible (which, in
+    // reversed order, slides the row all the way to the end).
+    val episodeWindowIds = remember(episodes) { episodes.distinctBy { it.id }.map { it.id } }
     lazyListState.keepDetailRowWindow(
         itemIds = episodeWindowIds,
         lazyKeyAt = { index -> dedupedEpisodes.getOrNull(index)?.id },
@@ -628,7 +632,9 @@ fun EpisodesRow(
         }
     }
 
-    LaunchedEffect(restoreFocusToken, restoreEpisodeId, dedupedEpisodes) {
+    // Keyed on raw episodes (not the sorted list) so a sort toggle does
+    // not re-run the restore scroll into the reversed list's tail.
+    LaunchedEffect(restoreFocusToken, restoreEpisodeId, episodes) {
         if (restoreFocusToken <= 0 || restoreEpisodeId.isNullOrBlank()) return@LaunchedEffect
         if (dedupedEpisodes.none { it.id == restoreEpisodeId }) {
             if (dedupedEpisodes.isEmpty()) return@LaunchedEffect
@@ -655,7 +661,7 @@ fun EpisodesRow(
         onRestoreFocusHandled()
     }
 
-    LaunchedEffect(scrollToEpisodeId, dedupedEpisodes) {
+    LaunchedEffect(scrollToEpisodeId, episodes) {
         if (scrollToEpisodeId.isNullOrBlank()) return@LaunchedEffect
         val index = dedupedEpisodes.indexOfFirst { it.id == scrollToEpisodeId }
         if (index < 0) return@LaunchedEffect
