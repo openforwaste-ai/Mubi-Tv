@@ -554,6 +554,7 @@ fun StreamScreen(
                     runtime = uiState.runtime,
                     genres = uiState.genres,
                     year = uiState.year,
+                    centered = tall,
                     modifier = if (tall) Modifier.fillMaxWidth().fillMaxHeight(0.38f)
                         else Modifier.fillMaxWidth(0.4f).fillMaxHeight()
                 )
@@ -583,7 +584,8 @@ fun StreamScreen(
                     onRetry = { viewModel.onEvent(StreamScreenEvent.OnRetry) },
                     onExpandStreams = { viewModel.expandFilteredStreamsIfNeeded() },
                     hazeState = streamHazeState,
-                    modifier = if (tall) Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.62f)
+                    portrait = tall,
+                    modifier = if (tall) Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.85f).fillMaxHeight(0.62f)
                         else Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.6f).fillMaxHeight()
                 )
             }
@@ -725,6 +727,7 @@ private fun LeftContentSection(
     runtime: Int?,
     genres: String?,
     year: String?,
+    centered: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -742,8 +745,12 @@ private fun LeftContentSection(
         listOfNotNull(genres, year).joinToString(" • ")
     }
     Box(
-        modifier = modifier.padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xl),
-        contentAlignment = Alignment.CenterStart
+        modifier = if (centered) {
+            modifier.padding(horizontal = NuvioTheme.spacing.xl)
+        } else {
+            modifier.padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xl)
+        },
+        contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart
     ) {
         Column(
             verticalArrangement = Arrangement.Center,
@@ -851,6 +858,7 @@ private fun RightStreamSection(
     onRetry: () -> Unit,
     onExpandStreams: () -> Unit = {},
     hazeState: HazeState?,
+    portrait: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isRtl = isRtlLayout()
@@ -942,7 +950,12 @@ private fun RightStreamSection(
 
     Column(
         modifier = modifier
-            .padding(top = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.xxxl)
+            .padding(
+                top = NuvioTheme.spacing.xxxl,
+                start = if (portrait) NuvioTheme.spacing.xl else 0.dp,
+                end = if (portrait) NuvioTheme.spacing.xl else NuvioTheme.spacing.xxxl,
+                bottom = NuvioTheme.spacing.xxxl
+            )
     ) {
         androidx.compose.animation.AnimatedVisibility(
             visible = enter,

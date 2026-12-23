@@ -460,22 +460,30 @@ class CatalogOrderViewModel @Inject constructor(
         val unpinnedCollectionEntries = collectionEntries.filterNot { it.isPinnedToTop }
         val pinnedKeys = pinnedEntries.map { it.key }
         val pinnedKeySet = pinnedKeys.toSet()
-        // Individual Discover row headings (only for sources a collection
-        // actually uses) so they can be arranged/disabled in Reorder.
-        val usedTmdbRowKeys = collections
+        // Individual Discover row headings for every TMDB source any
+        // collection actually uses, so they can be arranged/disabled in
+        // Reorder. Synthesized from the collections' OWN sources (preset
+        // order preferred): matching only against today's presets hid
+        // the headings whenever a pack created by an older build drifted
+        // from the current presets (the row key embeds a filters hash),
+        // forcing manual re-activation before headings appeared.
+        val presetRowKeysInOrder = com.nuvio.tv.domain.model.tmdbDiscoverPresetSources
+            .map { (_, source) -> com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey(source) }
+        val tmdbEntries = collections
             .flatMap { it.folders }
             .flatMap { it.sources }
             .filterIsInstance<com.nuvio.tv.domain.model.TmdbCollectionSource>()
-            .map { com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey(it) }
-            .toSet()
-        val tmdbEntries = com.nuvio.tv.domain.model.tmdbDiscoverPresetSources
-            .filter { (_, source) -> com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey(source) in usedTmdbRowKeys }
-            .map { (title, source) ->
+            .distinctBy { com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey(it) }
+            .sortedBy { source ->
+                presetRowKeysInOrder.indexOf(com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey(source))
+                    .takeIf { it >= 0 } ?: Int.MAX_VALUE
+            }
+            .map { source ->
                 val rowKey = com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey(source)
                 CatalogOrderEntry(
                     key = rowKey,
                     disableKey = rowKey,
-                    catalogName = title,
+                    catalogName = source.title.takeIf { it.isNotBlank() } ?: "TMDB Discover",
                     addonName = "TMDB Discover",
                     addonId = "tmdb",
                     typeLabel = source.mediaType.value
