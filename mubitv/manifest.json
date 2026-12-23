@@ -120,6 +120,19 @@
       "formats": ["m3u8", "mpd", "mp4"],
       "logo": "https://cinejoy.pk/favicon.ico",
       "contentLanguage": ["en"]
+    },
+    {
+      "id": "vivarium",
+      "name": "Vivarium",
+      "description": "Vivarium (vivarium.st) streams via play backends, matched by TMDB ID",
+      "version": "1.0.0",
+      "author": "Mubi TV",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/vivarium.js",
+      "enabled": true,
+      "formats": ["m3u8", "mpd", "mp4"],
+      "logo": "https://vivarium.st/favicon.ico",
+      "contentLanguage": ["en"]
     }
   ]
 }

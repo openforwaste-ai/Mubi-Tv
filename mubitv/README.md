@@ -24,4 +24,4 @@ trailers, or promos.
 | 7 | Zenox | zenox.pw | ✅ created (`providers/zenox.js`) |
 | 8 | BingeBang | bingebang.sx | ✅ created (`providers/bingebang.js`) — VPN-free: never contacts the site (geo-blocked in IN), TMDB-ID backends only |
 | 9 | CineJoy | cinejoy.pk | ✅ created (`providers/cinejoy.js`) |
-| 10 | — | — | pending |
+| 10 | Vivarium | vivarium.st | ✅ created (`providers/vivarium.js`) |
