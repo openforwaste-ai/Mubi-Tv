@@ -3858,7 +3858,8 @@ private fun BackdropLayer(
     // Explicit height (not aspectRatio) so the card size is exact
     // regardless of how fillMaxWidth/padding measure.
     val portraitCardHeight = (configuration.screenWidthDp.dp - 32.dp) * 9f / 16f
-    val backdropImageModifier = if (motion == null && isPortrait) {
+    val classicPortraitCard = motion == null && isPortrait
+    val backdropImageModifier = if (classicPortraitCard) {
         pictureModifier
             .padding(horizontal = 16.dp)
             .onGloballyPositioned { coordinates ->
@@ -3871,10 +3872,35 @@ private fun BackdropLayer(
     } else {
         pictureModifier.fillMaxSize()
     }
+    // Phone/tablet portrait (cinema detail): the trailer is confined
+    // to the poster strip at the top of the framed card (or of the
+    // opened page) instead of covering the whole screen. The frame
+    // rect follows FrameShape: inset by FrameSide/FrameTop * rest,
+    // where rest = 1 - wide (0 framed card, 1 full screen).
+    val cinemaConfined = motion != null && isPortrait && com.nuvio.tv.ui.mobile.isTouchDevice()
+    var backdropBoxOrigin by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    val cinemaPosterRect = if (cinemaConfined && motion != null) {
+        val rest = 1f - motion.wide.value
+        with(LocalDensity.current) {
+            val origin = backdropBoxOrigin ?: androidx.compose.ui.geometry.Offset.Zero
+            val screenWidthPx = configuration.screenWidthDp.dp.toPx()
+            val left = origin.x + FrameSide.toPx() * rest
+            val top = origin.y + FrameTop.toPx() * rest
+            val right = origin.x + screenWidthPx - FrameSide.toPx() * rest
+            Rect(left, top, right, top + (right - left) * 9f / 16f)
+        }
+    } else {
+        null
+    }
     val rtl = isRtlLayout()
     val scrim = remember(motion != null, rtl) { if (motion != null) cinemaScrim(rtl) else null }
     Box(
-        modifier = backdropModifier.fillMaxSize().drawBehind {
+        modifier = backdropModifier.fillMaxSize()
+            .onGloballyPositioned { coordinates ->
+                val origin = coordinates.positionInWindow()
+                if (backdropBoxOrigin != origin) backdropBoxOrigin = origin
+            }
+            .drawBehind {
             if (motion != null && motion.wide.value < 1f) {
                 if (isTrailerShown) drawAroundCinemaCard(motion.wide.value) else drawRect(CinemaTokens.Page)
             }
@@ -3889,30 +3915,50 @@ private fun BackdropLayer(
             )
         }
         // Show hero backdrop from previous screen as persistent underlay
-        // to prevent flash/re-render during navigation transition
-        if (showHeroBackdropUnderlay && heroBackdropRequest != null) {
+        // to prevent flash/re-render during navigation transition.
+        // Classic portrait: the poster card's size/inset/clip live on
+        // this Box (the pattern the home hero uses) instead of in the
+        // image's own modifier chain, where the padding was not
+        // honored on device and the poster bled edge-to-edge.
+        Box(
+            modifier = if (classicPortraitCard) {
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .onGloballyPositioned { coordinates ->
+                        val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
+                        if (posterCardRect != rect) posterCardRect = rect
+                    }
+                    .height(portraitCardHeight)
+                    .clip(RoundedCornerShape(20.dp))
+            } else {
+                Modifier.fillMaxSize()
+            }
+        ) {
+            if (showHeroBackdropUnderlay && heroBackdropRequest != null) {
+                AsyncImage(
+                    model = heroBackdropRequest,
+                    contentDescription = null,
+                    modifier = if (classicPortraitCard) Modifier.fillMaxSize() else backdropImageModifier,
+                    alpha = if (leaving) 1f else backdropAlphaState.value,
+                    contentScale = ContentScale.Crop,
+                    alignment = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) Alignment.TopCenter else Alignment.TopEnd
+                )
+            }
             AsyncImage(
-                model = heroBackdropRequest,
+                model = backdropRequest,
                 contentDescription = null,
-                modifier = backdropImageModifier,
+                modifier = if (classicPortraitCard) Modifier.fillMaxSize() else backdropImageModifier,
                 alpha = if (leaving) 1f else backdropAlphaState.value,
+                onSuccess = {
+                    showHeroBackdropUnderlay = false
+                    artworkReady?.invoke()
+                },
+                onError = { artworkReady?.invoke() },
                 contentScale = ContentScale.Crop,
                 alignment = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) Alignment.TopCenter else Alignment.TopEnd
             )
         }
-        AsyncImage(
-            model = backdropRequest,
-            contentDescription = null,
-            modifier = backdropImageModifier,
-            alpha = if (leaving) 1f else backdropAlphaState.value,
-            onSuccess = {
-                showHeroBackdropUnderlay = false
-                artworkReady?.invoke()
-            },
-            onError = { artworkReady?.invoke() },
-            contentScale = ContentScale.Crop,
-            alignment = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) Alignment.TopCenter else Alignment.TopEnd
-        )
         if (backgroundTrailerController != null) {
             val trailerOwner = remember { "details_backdrop_${System.identityHashCode(Any())}" }
             val latestOnTrailerEnded by rememberUpdatedState(onTrailerEnded)
@@ -3924,11 +3970,16 @@ private fun BackdropLayer(
                     audioUrl = trailerAudioUrl,
                     isPaused = isTrailerPlaybackPaused,
                     // Phone/tablet portrait: confine the trailer to the
-                    // poster card (same rect the backdrop card occupies)
-                    // instead of covering the whole screen.
-                    cropToFill = if (confinedPortrait) true else isBackgroundTrailerPlaying,
-                    autoCropLetterbox = if (confinedPortrait) true else isBackgroundTrailerPlaying,
-                    bounds = if (confinedPortrait) posterCardRect else null,
+                    // poster area (the contained card in classic, the
+                    // framed card's top strip in cinema) instead of
+                    // covering the whole screen.
+                    cropToFill = if (confinedPortrait || cinemaConfined) true else isBackgroundTrailerPlaying,
+                    autoCropLetterbox = if (confinedPortrait || cinemaConfined) true else isBackgroundTrailerPlaying,
+                    bounds = when {
+                        confinedPortrait -> posterCardRect
+                        cinemaConfined -> cinemaPosterRect
+                        else -> null
+                    },
                     overscanZoom = 1f,
                     seekRequestToken = if (showTrailerControls) trailerSeekToken else 0,
                     seekDeltaMs = if (showTrailerControls) trailerSeekDeltaMs else 0L,

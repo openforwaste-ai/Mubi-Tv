@@ -599,8 +599,11 @@ fun EpisodesRow(
     // row/grid always lay out in display order with a normal layout.
     // reverseLayout was tried instead, but it anchors index 0 at the
     // far edge, so toggling showed the tail window of the season.
-    // With reversed data + normal layout the lazy scroll index is
-    // preserved across the flip, so the row stays where it was.
+    // The lazy layout also re-anchors scroll by item key when the
+    // items reorder (following the previously first-visible episode
+    // to its new position at the far end), so the toggle handler
+    // captures the numeric index/offset and the effect below
+    // restores them after the flip — the row stays where it was.
     var focusedEpisodeId by remember { mutableStateOf<String?>(null) }
     var optionsEpisode by remember { mutableStateOf<Video?>(null) }
     val isOverlayOpen = optionsEpisode != null
@@ -622,6 +625,27 @@ fun EpisodesRow(
         prefetchStrategy = rowPrefetchStrategy
     )
     val gridState = rememberLazyGridState()
+    // (firstVisibleItemIndex, firstVisibleItemScrollOffset) captured
+    // by the sort toggle just before the order flips; restored by
+    // the effect below once the flipped list has laid out.
+    var pendingSortRestore by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var pendingGridSortRestore by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    LaunchedEffect(sortNewestFirst) {
+        val rowRestore = pendingSortRestore
+        val gridRestore = pendingGridSortRestore
+        pendingSortRestore = null
+        pendingGridSortRestore = null
+        val count = dedupedEpisodes.size
+        if (count == 0) return@LaunchedEffect
+        if (rowRestore != null && !gridMode) {
+            val (index, offset) = rowRestore
+            lazyListState.scrollToItem(index.coerceIn(0, count - 1), offset)
+        }
+        if (gridRestore != null && gridMode) {
+            val (index, offset) = gridRestore
+            gridState.scrollToItem(index.coerceIn(0, count - 1), offset)
+        }
+    }
     // Ascending (sort-independent) ids: when the sort toggle reverses
     // the row, the window keeper must not treat it as a new window and
     // scroll to keep the anchored episode first-visible (which, in
@@ -734,7 +758,16 @@ fun EpisodesRow(
             Box(
                 Modifier.clip(RoundedCornerShape(10.dp))
                     .background(NuvioTheme.colors.SurfaceVariant)
-                    .clickable { sortNewestFirst = !sortNewestFirst }
+                    .clickable {
+                        // Capture the visible window before the flip so
+                        // the restore effect can put the row back at the
+                        // same numeric index once the order reverses.
+                        pendingSortRestore = lazyListState.firstVisibleItemIndex to
+                            lazyListState.firstVisibleItemScrollOffset
+                        pendingGridSortRestore = gridState.firstVisibleItemIndex to
+                            gridState.firstVisibleItemScrollOffset
+                        sortNewestFirst = !sortNewestFirst
+                    }
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Text(

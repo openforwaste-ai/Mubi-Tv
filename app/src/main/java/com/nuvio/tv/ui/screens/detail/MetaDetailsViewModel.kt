@@ -1401,9 +1401,39 @@ class MetaDetailsViewModel @Inject constructor(
             }
 
             // TMDB recommendations double as the fallback when the
-            // preferred source (Trakt/Simkl) returns nothing for this
-            // title — e.g. the meta was not enriched with an IMDb id
-            // yet when the related lookup ran.
+            // preferred source (Trakt/Simkl) returns nothing usable for
+            // this title. Id resolution is deliberately thorough: the
+            // raw add-on meta, the navigation id and the effective
+            // content id can each carry a different id shape ("tt…",
+            // "tmdb:123", plain numeric), and a wrong content-type
+            // guess 404s into an empty list — so on an empty result
+            // the other content type is tried before giving up.
+            suspend fun fetchTmdbRecommendations(
+                tmdbIdValue: String,
+                type: ContentType,
+                language: String
+            ): List<com.nuvio.tv.domain.model.MetaPreview> {
+                val result = runCatching {
+                    tmdbMetadataService.fetchMoreLikeThis(
+                        tmdbId = tmdbIdValue,
+                        contentType = type,
+                        language = language
+                    )
+                }.getOrElse {
+                    // A cancelled job must stay cancelled: swallowing
+                    // CancellationException here made superseded fetches
+                    // publish an empty list over real recommendations.
+                    if (it is CancellationException) throw it
+                    Log.w(
+                        TAG,
+                        "Failed to load More like this for ${meta.id} (tmdbId=$tmdbIdValue, type=$type): ${it.message}"
+                    )
+                    emptyList()
+                }
+                Log.d(TAG, "More like this TMDB (${meta.id}, tmdbId=$tmdbIdValue, type=$type): ${result.size} items")
+                return result
+            }
+
             suspend fun loadTmdbRecommendations(): List<com.nuvio.tv.domain.model.MetaPreview> {
                 val tmdbSettings = tmdbSettingsDataStore.settings.first()
                 if (!tmdbSettings.enabled || !tmdbSettings.useMoreLikeThis) return emptyList()
@@ -1411,21 +1441,22 @@ class MetaDetailsViewModel @Inject constructor(
                 val tmdbLookupType = tmdbContentType.toApiString()
                 val tmdbId = tmdbService.ensureTmdbId(meta.id, tmdbLookupType, fallbackImdbId = meta.imdbId)
                     ?: tmdbService.ensureTmdbId(itemId, itemType, fallbackImdbId = meta.imdbId)
+                    ?: tmdbService.ensureTmdbId(_effectiveContentId.value, itemType, fallbackImdbId = meta.imdbId)
+                    ?: meta.imdbId?.let { imdbId -> tmdbService.ensureTmdbId(imdbId, tmdbLookupType) }
+                    ?: extractTrailingTmdbNumericId(meta.id)
+                    ?: extractTrailingTmdbNumericId(itemId)
                     ?: return emptyList()
-                return runCatching {
-                    tmdbMetadataService.fetchMoreLikeThis(
-                        tmdbId = tmdbId,
-                        contentType = tmdbContentType,
-                        language = tmdbSettings.language
-                    )
-                }.getOrElse {
-                    // A cancelled job must stay cancelled: swallowing
-                    // CancellationException here made superseded fetches
-                    // publish an empty list over real recommendations.
-                    if (it is CancellationException) throw it
-                    Log.w(TAG, "Failed to load More like this for ${meta.id}: ${it.message}")
-                    emptyList()
+                val fetched = fetchTmdbRecommendations(tmdbId, tmdbContentType, tmdbSettings.language)
+                if (fetched.isNotEmpty()) return fetched
+                val otherType = if (tmdbContentType == ContentType.SERIES || tmdbContentType == ContentType.TV) {
+                    ContentType.MOVIE
+                } else {
+                    ContentType.SERIES
                 }
+                val otherId = tmdbService.ensureTmdbId(meta.id, otherType.toApiString(), fallbackImdbId = meta.imdbId)
+                    ?: tmdbService.ensureTmdbId(itemId, otherType.toApiString(), fallbackImdbId = meta.imdbId)
+                    ?: tmdbId
+                return fetchTmdbRecommendations(otherId, otherType, tmdbSettings.language)
             }
 
             var effectiveSource = source
@@ -1438,6 +1469,7 @@ class MetaDetailsViewModel @Inject constructor(
                             fallbackItemType = itemType
                         )
                     }.getOrElse {
+                        if (it is CancellationException) throw it
                         Log.w(TAG, "Failed to load Trakt related titles for ${meta.id}: ${it.message}")
                         emptyList()
                     }
@@ -1451,6 +1483,7 @@ class MetaDetailsViewModel @Inject constructor(
                             fallbackItemType = itemType
                         )
                     }.getOrElse {
+                        if (it is CancellationException) throw it
                         Log.w(TAG, "Failed to load Simkl related titles for ${meta.id}: ${it.message}")
                         emptyList()
                     }
@@ -1469,12 +1502,24 @@ class MetaDetailsViewModel @Inject constructor(
 
             val pattern = layoutPreferenceDataStore.customPosterUrlPattern.first()
             val enabledScreens = layoutPreferenceDataStore.customPosterEnabledScreens.first()
-            val recommendations = if (hideUnreleasedContent) {
-                val today = LocalDate.now()
-                rawRecommendations.filterNot { it.isUnreleased(today) }
-            } else {
-                rawRecommendations
-            }.withCustomPosterUrls(
+            val today = LocalDate.now()
+            fun applyReleaseFilter(source: List<com.nuvio.tv.domain.model.MetaPreview>) =
+                if (hideUnreleasedContent) source.filterNot { it.isUnreleased(today) } else source
+
+            var filteredRecommendations = applyReleaseFilter(rawRecommendations)
+            // The preferred source returned titles, but every one was
+            // filtered out (e.g. unreleased): fall back to TMDB
+            // recommendations before showing an empty section.
+            if (filteredRecommendations.isEmpty() && rawRecommendations.isNotEmpty() &&
+                effectiveSource != MoreLikeThisSource.TMDB
+            ) {
+                val tmdbFallback = applyReleaseFilter(loadTmdbRecommendations())
+                if (tmdbFallback.isNotEmpty()) {
+                    filteredRecommendations = tmdbFallback
+                    effectiveSource = MoreLikeThisSource.TMDB
+                }
+            }
+            val recommendations = filteredRecommendations.withCustomPosterUrls(
                 com.nuvio.tv.core.poster.patternForScreen(pattern, com.nuvio.tv.core.poster.CustomPosterScreen.DETAILS, enabledScreens)
             )
 
@@ -1877,6 +1922,12 @@ class MetaDetailsViewModel @Inject constructor(
         }
 
         return updated
+    }
+
+    /** Last-resort numeric TMDB id from shapes like "tmdb:movie:123" or "movie/123". */
+    private fun extractTrailingTmdbNumericId(raw: String?): String? {
+        val cleaned = raw?.trim()?.substringAfterLast(':')?.substringAfterLast('/')?.trim().orEmpty()
+        return cleaned.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
     }
 
     private fun resolveTmdbContentType(meta: Meta): ContentType {
