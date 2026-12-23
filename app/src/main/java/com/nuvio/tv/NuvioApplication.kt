@@ -36,6 +36,7 @@ import com.nuvio.tv.core.sync.androidtv.AndroidTvChannelSyncService
 import com.nuvio.tv.core.network.IPv4FirstDns
 import com.nuvio.tv.core.network.NoDelaySocketFactory
 import com.nuvio.tv.core.network.imageConnectivityChecker
+import com.nuvio.tv.data.local.AddonPreferences
 import com.nuvio.tv.data.local.ImagePerformancePreferences
 import com.nuvio.tv.data.local.SentrySettingsDataStore
 import com.nuvio.tv.data.mediaserver.ServerUserStateProjection
@@ -68,6 +69,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var siloArtworkRefresher: Lazy<SiloArtworkRefresher>
     @Inject lateinit var homeCatalogPrefetcher: Lazy<HomeCatalogPrefetcher>
     @Inject lateinit var pluginManager: com.nuvio.tv.core.plugin.PluginManager
+    @Inject lateinit var addonPreferences: AddonPreferences
 
     private val appStartupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val deferredServicesStarted = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -136,6 +138,11 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         appStartupScope.launch {
             runCatching { pluginManager.seedDefaultRepositoryIfNeeded() }
                 .onFailure { android.util.Log.w("NuvioApplication", "Default repo seed failed: ${it.message}") }
+            // One-time merge of our custom MovieBox/NetMirror stream
+            // addons into existing installs (fresh installs get them
+            // via the default addon set).
+            runCatching { addonPreferences.seedCustomStreamAddonsIfNeeded() }
+                .onFailure { android.util.Log.w("NuvioApplication", "Custom stream addon seed failed: ${it.message}") }
         }
         // Load locale synchronously so it's available before Activity.attachBaseContext.
         // SharedPreferences reads are fast (cached in memory after first access).

@@ -1,6 +1,7 @@
 package com.nuvio.tv.data.local
 
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -48,6 +49,7 @@ class AddonPreferences @Inject constructor(
     private val legacyUrlsKey = stringSetPreferencesKey("installed_addon_urls")
     private val userSetNamesKey = stringPreferencesKey("addon_user_set_names")
     private val addonEnabledStatesKey = stringPreferencesKey("installed_addon_enabled_states")
+    private val customStreamSeededKey = booleanPreferencesKey("custom_stream_addons_seeded_v1")
     private val manifestSuffix = "/manifest.json"
 
     private fun canonicalizeUrl(url: String): String {
@@ -92,6 +94,36 @@ class AddonPreferences @Inject constructor(
                 preferences[orderedUrlsKey] = gson.toJson(legacySet.toList())
                 preferences.remove(legacyUrlsKey)
             }
+        }
+    }
+
+    /**
+     * One-time merge of our custom MovieBox/NetMirror stream addons into
+     * installs that already have a stored addon list (fresh installs get
+     * them via [getDefaultAddons]). Mirrors PluginManager's default-repo
+     * seed: runs once per profile store; if the user removes them later
+     * they are never re-added.
+     */
+    suspend fun seedCustomStreamAddonsIfNeeded() {
+        val ds = store()
+        if (ds.data.first()[customStreamSeededKey] == true) return
+        ds.edit { preferences ->
+            val current = getCurrentList(preferences).toMutableList()
+            val states = getCurrentEnabledStates(preferences).toMutableMap()
+            var changed = false
+            for (url in customStreamAddonUrls) {
+                val normalizedUrl = canonicalizeUrl(url)
+                if (current.any { canonicalizeUrl(it).equals(normalizedUrl, ignoreCase = true) }) continue
+                current.add(normalizedUrl)
+                states[normalizedUrl] = true
+                changed = true
+            }
+            if (changed) {
+                preferences[orderedUrlsKey] = gson.toJson(current)
+                preferences[addonEnabledStatesKey] = gson.toJson(states)
+                preferences.remove(legacyUrlsKey)
+            }
+            preferences[customStreamSeededKey] = true
         }
     }
 
@@ -238,8 +270,18 @@ class AddonPreferences @Inject constructor(
         }
     }
 
+    /**
+     * Our custom stream-only addons (see addons/ in repo), hosted on
+     * Render: playback streams for titles opened from Cinemeta/other
+     * addons, no catalogs. Installed by URL like any other addon.
+     */
+    private val customStreamAddonUrls = listOf(
+        "https://nuvio-moviebox-mqxq.onrender.com",
+        "https://nuvio-netmirror.onrender.com"
+    )
+
     private fun getDefaultAddons(): Set<String> = setOf(
         "https://v3-cinemeta.strem.io",
         "https://opensubtitles-v3.strem.io"
-    )
+    ) + customStreamAddonUrls
 }
