@@ -131,6 +131,7 @@ COROUTINES_JAR="$DEPS/coroutines.jar"
 [ -f "$COROUTINES_JAR" ] || fetch_maven "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.1/kotlinx-coroutines-core-jvm-1.8.1.jar" "$COROUTINES_JAR"
 
 ANN_JAR="$(ls "$KOTLIN_HOME_RESOLVED"/lib/annotations-*.jar 2>/dev/null | head -n 1 || true)"
+log "deps: cloudstream=$(stat -c%s "$CS_JAR")B nicehttp=$(stat -c%s "$NICE_JAR")B jsoup=$(stat -c%s "$JSOUP_JAR")B okhttp=$(stat -c%s "$OKHTTP_JAR")B okio=$(stat -c%s "$OKIO_JAR")B coroutines=$(stat -c%s "$COROUTINES_JAR")B"
 
 CP="$CS_JAR:$NICE_JAR:$JSOUP_JAR:$OKHTTP_JAR:$OKIO_JAR:$COROUTINES_JAR:$STDLIB_JAR:$ANDROID_JAR"
 [ -n "$ANN_JAR" ] && CP="$CP:$ANN_JAR"
