@@ -23,5 +23,5 @@ trailers, or promos.
 | 6 | FPrime | fprime.at | ✅ created (`providers/fprime.js`) |
 | 7 | Zenox | zenox.pw | ✅ created (`providers/zenox.js`) |
 | 8 | BingeBang | bingebang.sx | ✅ created (`providers/bingebang.js`) — VPN-free: never contacts the site (geo-blocked in IN), TMDB-ID backends only |
-| 9 | — | — | pending |
+| 9 | CineJoy | cinejoy.pk | ✅ created (`providers/cinejoy.js`) |
 | 10 | — | — | pending |
