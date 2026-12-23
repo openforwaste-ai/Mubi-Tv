@@ -13,7 +13,10 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.graphics.ColorSpace
 import android.os.Build
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -212,13 +215,21 @@ fun HeroCarousel(
                 }
             }
     ) {
-        // Crossfade between slides
-        Crossfade(
-            targetState = safeActiveIndex,
-            animationSpec = tween(300),
+        // Crossfade between slides. Keyed by the ITEM snapshot, not the
+        // index: catalog reloads replace the items list in place, and an
+        // index-keyed Crossfade then blends the outgoing item with a
+        // different incoming item at the same index — the ghost-text bug.
+        // AnimatedContent captures the outgoing item value, so a reload
+        // mid-transition can never resurrect the previous slide's text.
+        val currentHeroItem = items.getOrNull(safeActiveIndex)
+        AnimatedContent(
+            targetState = currentHeroItem,
+            transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) },
+            contentKey = { it?.id },
             label = "heroSlide"
-        ) { index ->
-            val item = items.getOrNull(index) ?: return@Crossfade
+        ) { item ->
+            if (item == null) return@AnimatedContent
+            val index = items.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
             HeroCarouselSlide(
                 item = item,
                 showImdbRatings = showImdbRatings,
