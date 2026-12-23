@@ -21,7 +21,7 @@ trailers, or promos.
 | 4 | CineVids | cinevids.org | ✅ created (`providers/cinevids.js`) |
 | 5 | Reelix | reelix.ac | ✅ created (`providers/reelix.js`) |
 | 6 | FPrime | fprime.at | ✅ created (`providers/fprime.js`) |
-| 7 | — | — | pending |
+| 7 | Zenox | zenox.pw | ✅ created (`providers/zenox.js`) |
 | 8 | — | — | pending |
 | 9 | — | — | pending |
 | 10 | — | — | pending |
