@@ -615,7 +615,7 @@ class StreamScreenViewModel @Inject constructor(
         }
         streams.firstOrNull { it.matchesIdentity() }?.let { return it }
         fun tokensOf(text: String?): Set<String> =
-            Regex("\[([^\]]+)]").findAll(text.orEmpty())
+            Regex("\\[([^\\]]+)]").findAll(text.orEmpty())
                 .map { it.groupValues[1].trim().lowercase() }
                 .toSet()
         val byName = if (remembered.streamName.isNullOrBlank()) {

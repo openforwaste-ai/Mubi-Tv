@@ -108,11 +108,13 @@ import coil3.request.allowRgb565
 import coil3.request.crossfade
 import coil3.request.transformations
 import com.nuvio.tv.R
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material3.Icon
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridCells
 import com.nuvio.tv.core.tracking.TrackingMediaReference
