@@ -121,54 +121,16 @@ data class TmdbCollectionFilters(
 
 /**
  * One-tap TMDB preset rows (title to source), all filtered through TMDB
- * Discover/company/network/trending endpoints, in ClipBox home order:
- * networks, studios, Trending Now, Popular Movies/TV Shows, then genre
- * rails Anime, Action, Comedy, Horror, Sci-Fi, Drama, Animation,
- * Romance, Thriller. Top Rated/Latest/Adventure/Crime follow after
- * Thriller as extras (not in ClipBox's sequence; kept so existing
- * packs don't lose rows). Used for the "Discover" pack collection and
- * as extra presets in the collection editor.
+ * Discover/company/network/trending endpoints. Content rows follow the
+ * ClipBox home sequence: Trending Now, Popular Movies/TV Shows, then
+ * genre rails Anime, Action, Comedy, Horror, Sci-Fi, Drama, Animation,
+ * Romance, Thriller, followed by Top Rated/Latest/Adventure/Crime
+ * extras. Network and studio rows come last: ClipBox renders those as
+ * logo strips, while here each is a full poster row, so they no longer
+ * lead the catalog. Used for the "Discover" pack collection and as
+ * extra presets in the collection editor.
  */
 val tmdbDiscoverPresetSources: List<Pair<String, TmdbCollectionSource>> = listOf(
-    "Netflix" to TmdbCollectionSource(
-        TmdbCollectionSourceType.NETWORK, "Netflix", 213, TmdbCollectionMediaType.TV
-    ),
-    "Apple TV+" to TmdbCollectionSource(
-        TmdbCollectionSourceType.NETWORK, "Apple TV+", 2552, TmdbCollectionMediaType.TV
-    ),
-    "Prime Video" to TmdbCollectionSource(
-        TmdbCollectionSourceType.NETWORK, "Prime Video", 1024, TmdbCollectionMediaType.TV
-    ),
-    "Hulu" to TmdbCollectionSource(
-        TmdbCollectionSourceType.NETWORK, "Hulu", 453, TmdbCollectionMediaType.TV
-    ),
-    "Disney+" to TmdbCollectionSource(
-        TmdbCollectionSourceType.NETWORK, "Disney+", 2739, TmdbCollectionMediaType.TV
-    ),
-    "HBO" to TmdbCollectionSource(
-        TmdbCollectionSourceType.NETWORK, "HBO", 49, TmdbCollectionMediaType.TV
-    ),
-    "Marvel Studios" to TmdbCollectionSource(
-        TmdbCollectionSourceType.COMPANY, "Marvel Studios", 420, TmdbCollectionMediaType.MOVIE
-    ),
-    "Walt Disney Pictures" to TmdbCollectionSource(
-        TmdbCollectionSourceType.COMPANY, "Walt Disney Pictures", 2, TmdbCollectionMediaType.MOVIE
-    ),
-    "Pixar" to TmdbCollectionSource(
-        TmdbCollectionSourceType.COMPANY, "Pixar", 3, TmdbCollectionMediaType.MOVIE
-    ),
-    "Lucasfilm" to TmdbCollectionSource(
-        TmdbCollectionSourceType.COMPANY, "Lucasfilm", 1, TmdbCollectionMediaType.MOVIE
-    ),
-    "Warner Bros." to TmdbCollectionSource(
-        TmdbCollectionSourceType.COMPANY, "Warner Bros.", 174, TmdbCollectionMediaType.MOVIE
-    ),
-    "Paramount Pictures" to TmdbCollectionSource(
-        TmdbCollectionSourceType.COMPANY, "Paramount Pictures", 4, TmdbCollectionMediaType.MOVIE
-    ),
-    "Universal Pictures" to TmdbCollectionSource(
-        TmdbCollectionSourceType.COMPANY, "Universal Pictures", 33, TmdbCollectionMediaType.MOVIE
-    ),
     "Trending Now" to TmdbCollectionSource(
         TmdbCollectionSourceType.DISCOVER, "Trending Now",
         mediaType = TmdbCollectionMediaType.MOVIE,
@@ -262,6 +224,45 @@ val tmdbDiscoverPresetSources: List<Pair<String, TmdbCollectionSource>> = listOf
         TmdbCollectionSourceType.DISCOVER, "Crime",
         mediaType = TmdbCollectionMediaType.MOVIE,
         filters = TmdbCollectionFilters(withGenres = "80")
+    ),
+    "Netflix" to TmdbCollectionSource(
+        TmdbCollectionSourceType.NETWORK, "Netflix", 213, TmdbCollectionMediaType.TV
+    ),
+    "Apple TV+" to TmdbCollectionSource(
+        TmdbCollectionSourceType.NETWORK, "Apple TV+", 2552, TmdbCollectionMediaType.TV
+    ),
+    "Prime Video" to TmdbCollectionSource(
+        TmdbCollectionSourceType.NETWORK, "Prime Video", 1024, TmdbCollectionMediaType.TV
+    ),
+    "Hulu" to TmdbCollectionSource(
+        TmdbCollectionSourceType.NETWORK, "Hulu", 453, TmdbCollectionMediaType.TV
+    ),
+    "Disney+" to TmdbCollectionSource(
+        TmdbCollectionSourceType.NETWORK, "Disney+", 2739, TmdbCollectionMediaType.TV
+    ),
+    "HBO" to TmdbCollectionSource(
+        TmdbCollectionSourceType.NETWORK, "HBO", 49, TmdbCollectionMediaType.TV
+    ),
+    "Marvel Studios" to TmdbCollectionSource(
+        TmdbCollectionSourceType.COMPANY, "Marvel Studios", 420, TmdbCollectionMediaType.MOVIE
+    ),
+    "Walt Disney Pictures" to TmdbCollectionSource(
+        TmdbCollectionSourceType.COMPANY, "Walt Disney Pictures", 2, TmdbCollectionMediaType.MOVIE
+    ),
+    "Pixar" to TmdbCollectionSource(
+        TmdbCollectionSourceType.COMPANY, "Pixar", 3, TmdbCollectionMediaType.MOVIE
+    ),
+    "Lucasfilm" to TmdbCollectionSource(
+        TmdbCollectionSourceType.COMPANY, "Lucasfilm", 1, TmdbCollectionMediaType.MOVIE
+    ),
+    "Warner Bros." to TmdbCollectionSource(
+        TmdbCollectionSourceType.COMPANY, "Warner Bros.", 174, TmdbCollectionMediaType.MOVIE
+    ),
+    "Paramount Pictures" to TmdbCollectionSource(
+        TmdbCollectionSourceType.COMPANY, "Paramount Pictures", 4, TmdbCollectionMediaType.MOVIE
+    ),
+    "Universal Pictures" to TmdbCollectionSource(
+        TmdbCollectionSourceType.COMPANY, "Universal Pictures", 33, TmdbCollectionMediaType.MOVIE
     ),
 )
 

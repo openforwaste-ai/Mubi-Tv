@@ -94,6 +94,7 @@ fun <T> TvReorderList(
     footer: @Composable (() -> Unit)? = null,
     useHeaderAwareBringIntoView: Boolean = false,
     scrollToTopOnEdgeItem: Boolean = false,
+    userScrollEnabled: Boolean = true,
     ensureComposedKey: String? = null,
     rowHeightCache: MutableMap<String, Float> = remember { mutableMapOf() },
     itemContent: @Composable (
@@ -589,7 +590,7 @@ fun <T> TvReorderList(
                             placeable.place(0, 0)
                         }
                     }
-                    .verticalScroll(scrollState)
+                    .verticalScroll(scrollState, enabled = userScrollEnabled)
                     .onPreviewKeyEvent { event ->
                         val native = event.nativeKeyEvent
                         if (movingKey == null && native.action == KeyEvent.ACTION_DOWN) {

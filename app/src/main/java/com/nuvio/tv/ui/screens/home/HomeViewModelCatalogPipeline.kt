@@ -238,6 +238,44 @@ internal fun HomeViewModel.maybeSeedTmdbDiscoverHome() {
                 layoutPreferenceDataStore.setTmdbDiscoverClipBoxOrderV2Applied()
             }
         }
+        // One-time (v3): same saved-key re-sequencing as v2, for the
+        // updated preset order with network/studio rows at the end.
+        // Pack sources re-order themselves via the preset-order heal
+        // below; this only fixes already-saved Home row keys.
+        if (!layoutPreferenceDataStore.tmdbDiscoverClipBoxOrderV3Applied.first()) {
+            runCatching {
+                val savedKeys = layoutPreferenceDataStore.homeCatalogOrderKeys.first()
+                if (savedKeys.isNotEmpty()) {
+                    val presetRowKeys = tmdbDiscoverPresetSources.map { (_, source) ->
+                        tmdbDiscoverRowKey(source)
+                    }
+                    val presetRowKeySet = presetRowKeys.toSet()
+                    val presentTmdbKeys = savedKeys.filter { it in presetRowKeySet }.toSet()
+                    if (presentTmdbKeys.isNotEmpty()) {
+                        val sortedTmdbKeys = presetRowKeys.filter { it in presentTmdbKeys }
+                        var tmdbIndex = 0
+                        var reorderedKeys = savedKeys.map { key ->
+                            if (key in presetRowKeySet) sortedTmdbKeys[tmdbIndex++] else key
+                        }
+                        for (missingKey in presetRowKeys.filter { it !in presentTmdbKeys }) {
+                            val missingIndex = presetRowKeys.indexOf(missingKey)
+                            val insertAt = reorderedKeys.indexOfFirst { key ->
+                                presetRowKeys.indexOf(key) > missingIndex
+                            }
+                            reorderedKeys = if (insertAt >= 0) {
+                                reorderedKeys.toMutableList().apply { add(insertAt, missingKey) }
+                            } else {
+                                reorderedKeys + missingKey
+                            }
+                        }
+                        if (reorderedKeys != savedKeys) {
+                            layoutPreferenceDataStore.setHomeCatalogOrderKeys(reorderedKeys)
+                        }
+                    }
+                }
+                layoutPreferenceDataStore.setTmdbDiscoverClipBoxOrderV3Applied()
+            }
+        }
         val packTitle = appContext.getString(R.string.collections_tmdb_pack_title)
         val pack = collectionsDataStore.collections.first()
             .firstOrNull { it.title == packTitle }

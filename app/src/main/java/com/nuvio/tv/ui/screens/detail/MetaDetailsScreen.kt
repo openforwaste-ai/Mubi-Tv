@@ -1064,7 +1064,6 @@ internal fun MetaDetailsScreen(
                     isMovieWatchedPending = uiState.isMovieWatchedPending,
                     moreLikeThis = uiState.moreLikeThis,
                     moreLikeThisSource = uiState.moreLikeThisSource,
-                    moreLikeThisDebug = uiState.moreLikeThisDebug,
                     posterCardCornerRadiusDp = posterCardCornerRadiusDp,
                     collection = uiState.collection,
                     collectionName = uiState.collectionName,
@@ -1422,7 +1421,6 @@ private fun MetaDetailsContent(
     isMovieWatchedPending: Boolean,
     moreLikeThis: List<MetaPreview>,
     moreLikeThisSource: MoreLikeThisSource?,
-    moreLikeThisDebug: String = "",
     posterCardCornerRadiusDp: Int = 12,
     collection: List<MetaPreview>,
     collectionName: String?,
@@ -2272,7 +2270,10 @@ private fun MetaDetailsContent(
                     )
                 )
             }
-            if (hasMoreLikeThisSection) {
+            // Non-cinema: More Like This is not a tab — it renders as
+            // its own section below the tabbed area. Cinema keeps it
+            // in its tab sequence (styled as a cinema row there).
+            if (hasMoreLikeThisSection && cinema) {
                 add(
                     PeopleTabItem(
                         tab = PeopleSectionTab.MORE_LIKE_THIS,
@@ -2304,7 +2305,7 @@ private fun MetaDetailsContent(
     val availablePeopleTabs = remember(peopleTabItems) { peopleTabItems.map { it.tab } }
     val shouldSplitCollection = !cinema && peopleTabItems.size > 3 && peopleTabItems.any { it.tab == PeopleSectionTab.COLLECTION }
     val visiblePeopleTabItems = if (shouldSplitCollection) peopleTabItems.filterNot { it.tab == PeopleSectionTab.COLLECTION } else peopleTabItems
-    val hasVisiblePeopleSection = visiblePeopleTabItems.isNotEmpty()
+    val hasVisiblePeopleSection = visiblePeopleTabItems.isNotEmpty() || hasMoreLikeThisSection
     val hasVisiblePeopleTabs = visiblePeopleTabItems.size > 1
     val commentsItemIndex = remember(
         isSeries,
@@ -3183,27 +3184,15 @@ private fun MetaDetailsContent(
                     }
                 }
 
-                // TEMP DEBUG: shows why More Like This is empty. Remove with
-                // the moreLikeThisDebug state once MLT loads reliably.
-                if (moreLikeThis.isEmpty() && moreLikeThisDebug.isNotBlank()) {
-                    item(key = "mlt_debug", contentType = "text") {
-                        Text(
-                            text = moreLikeThisDebug,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = NuvioTheme.colors.TextTertiary,
-                            modifier = Modifier.padding(
-                                horizontal = NuvioTheme.spacing.xxxl,
-                                vertical = NuvioTheme.spacing.sm
-                            )
-                        )
-                    }
-                }
-
                 // One row of people or titles. Cinema shows every row in turn; elsewhere the tabs choose one.
                 val peopleSection: @Composable (PeopleSectionTab?, String?, Boolean) -> Unit = { only, cinemaTitle, first ->
                     val visiblePeopleTabsList = visiblePeopleTabItems.map { it.tab }
                     val visiblePeopleSection = only ?: if (hasVisiblePeopleTabs) {
-                        activePeopleTab
+                        // A stale MORE_LIKE_THIS active tab (restore
+                        // flow; MLT is no longer a non-cinema tab)
+                        // falls back to the first visible tab.
+                        activePeopleTab.takeIf { it in visiblePeopleTabsList }
+                            ?: visiblePeopleTabsList.first()
                     } else {
                         visiblePeopleTabsList.first()
                     }
@@ -3261,7 +3250,7 @@ private fun MetaDetailsContent(
                                     listState = moreLikeThisListState,
                                     sourceLabel = moreLikeThisSourceLabel,
                                     posterCardCornerRadius = posterCardCornerRadiusDp.dp,
-                                    upFocusRequester = if (cinema) null else if (hasVisiblePeopleTabs) moreLikeTabFocusRequester else seasonDownFocusRequester ?: heroPlayFocusRequester,
+                                    upFocusRequester = if (cinema || only != null) null else if (hasVisiblePeopleTabs) moreLikeTabFocusRequester else seasonDownFocusRequester ?: heroPlayFocusRequester,
                                     downFocusRequester = if (!cinema && shouldShowCommentsSection && canToggleEpisodeComments) commentsSelectedModeFocusRequester else null,
                                     sectionFocusRequester = moreLikeSectionFocusRequester,
                                     restoreItemId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.MORE_LIKE_THIS) pendingRestoreMoreLikeItemId else null,
@@ -3388,7 +3377,27 @@ private fun MetaDetailsContent(
                             }
                         }
                 } else {
-                    item(key = "cast_or_more_like", contentType = "horizontal_row") { peopleSection(null, null, false) }
+                    if (visiblePeopleTabItems.isNotEmpty()) {
+                        item(key = "cast_or_more_like", contentType = "horizontal_row") { peopleSection(null, null, false) }
+                    }
+                }
+
+                // More Like This below the cast/tabbed area instead of
+                // hidden behind a tab. Cinema already shows it in its
+                // tab sequence above.
+                if (!cinema && hasMoreLikeThisSection) {
+                    item(key = "more_like_this_below_cast", contentType = "horizontal_row") {
+                        Column(modifier = Modifier.padding(top = 20.dp)) {
+                            Text(
+                                text = strTabMoreLikeThis,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = NuvioTheme.colors.TextPrimary,
+                                modifier = Modifier.padding(horizontal = NuvioTheme.spacing.xxxl)
+                            )
+                            Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
+                            peopleSection(PeopleSectionTab.MORE_LIKE_THIS, null, false)
+                        }
+                    }
                 }
             }
 
@@ -3924,7 +3933,10 @@ private fun BackdropLayer(
     // the black page (or the full-width strip when there is no
     // artwork), scrolling away with the page via the hero item's
     // scroll offset.
-    val classicSidePadding = NuvioTheme.spacing.xxxl
+    val classicSidePadding = classicHeroSidePaddingDp(
+        configuration.screenWidthDp.dp,
+        NuvioTheme.spacing.xxxl
+    )
     val portraitHeroHeight = classicHeroImageHeightDp(
         screenWidthDp = configuration.screenWidthDp.dp,
         sidePaddingDp = classicSidePadding,
@@ -3939,7 +3951,8 @@ private fun BackdropLayer(
             .fillMaxWidth()
             .padding(top = ClassicHeroTopPadding, start = classicSidePadding, end = classicSidePadding)
             .height(classicHeroBannerHeightDp(configuration.screenWidthDp.dp, classicSidePadding))
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .border(1.dp, NuvioTheme.colors.Border, RoundedCornerShape(18.dp))
             .offset { IntOffset(0, -clampedHeroScrollPx.roundToInt()) }
             .onGloballyPositioned { coordinates ->
                 val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
@@ -4076,7 +4089,8 @@ private fun BackdropLayer(
                             .fillMaxWidth()
                             .padding(top = ClassicHeroTopPadding, start = classicSidePadding, end = classicSidePadding)
                             .height(classicHeroBannerHeightDp(configuration.screenWidthDp.dp, classicSidePadding))
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(18.dp))
+                            .border(1.dp, NuvioTheme.colors.Border, RoundedCornerShape(18.dp))
                     } else {
                         Modifier.fillMaxSize()
                     }

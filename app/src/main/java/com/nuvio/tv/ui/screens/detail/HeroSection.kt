@@ -130,10 +130,22 @@ internal val LocalHeroActionUp = staticCompositionLocalOf { FocusRequester.Cance
  * at its natural aspect is none of those. Without artwork it falls
  * back to the full-width 16:9 strip.
  */
-internal val ClassicHeroTopPadding: Dp = 28.dp
+internal val ClassicHeroTopPadding: Dp = 40.dp
 
 internal fun classicHeroBannerHeightDp(screenWidthDp: Dp, sidePaddingDp: Dp): Dp =
     (screenWidthDp - sidePaddingDp * 2) * 9f / 16f
+
+/**
+ * Banner inset, wider than the page margin: the artwork must read as a
+ * card floating on the black page (visible black bars on both sides),
+ * not as a full-width hero strip. Capped so tablets don't lose too
+ * much width.
+ */
+internal fun classicHeroSidePaddingDp(screenWidthDp: Dp, pageSidePaddingDp: Dp): Dp {
+    val wanted = screenWidthDp * 0.09f
+    val base = if (wanted > pageSidePaddingDp) wanted else pageSidePaddingDp
+    return if (base > 56.dp) 56.dp else base
+}
 
 internal fun classicHeroImageHeightDp(
     screenWidthDp: Dp,
@@ -264,7 +276,7 @@ fun HeroContentSection(
         val screenWidth = LocalConfiguration.current.screenWidthDp.dp
         val stripHeight = screenWidth * 9f / 16f
         val hasArtwork = !(meta.backdropUrl ?: meta.poster).isNullOrBlank()
-        val sidePadding = NuvioTheme.spacing.xxxl
+        val sidePadding = classicHeroSidePaddingDp(screenWidth, NuvioTheme.spacing.xxxl)
         val imageHeight = classicHeroImageHeightDp(
             screenWidthDp = screenWidth,
             sidePaddingDp = sidePadding,

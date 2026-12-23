@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,13 +37,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -142,10 +152,17 @@ fun CatalogOrderScreen(
 
             else -> {
                 val reorderScrollState = rememberScrollState()
+                val reorderScope = rememberCoroutineScope()
+                var touchDragging by remember { mutableStateOf(false) }
+                var viewportHeightPx by remember { mutableIntStateOf(0) }
                 val movingItem = uiState.movingKey?.let { movingKey ->
                     uiState.items.firstOrNull { it.key == movingKey }
                 }
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onSizeChanged { viewportHeightPx = it.height }
+                ) {
                 TvReorderList(
                     items = uiState.items,
                     key = { it.key },
@@ -172,6 +189,7 @@ fun CatalogOrderScreen(
                     },
                     useHeaderAwareBringIntoView = true,
                     scrollToTopOnEdgeItem = true,
+                    userScrollEnabled = !touchDragging,
                 ) { item, isMoving, onStartMove, onConfirmMove ->
                     CatalogOrderCard(
                         item = item,
@@ -179,6 +197,9 @@ fun CatalogOrderScreen(
                         onStartMove = onStartMove,
                         onConfirmMove = onConfirmMove,
                         onMoveStep = { direction -> viewModel.moveDuringDrag(item.key, direction) },
+                        viewportHeightPx = viewportHeightPx,
+                        onDragActiveChange = { active -> touchDragging = active },
+                        onEdgeScroll = { dy -> reorderScope.launch { reorderScrollState.scrollBy(dy) } },
                         onPinnedMoveAttempt = {
                             pinnedNoticeMessage = pinToMoveNotice
                             pinnedNoticeNonce++
@@ -326,6 +347,9 @@ private fun CatalogOrderCard(
     onStartMove: () -> Unit,
     onConfirmMove: () -> Unit,
     onMoveStep: (Int) -> Unit,
+    viewportHeightPx: Int,
+    onDragActiveChange: (Boolean) -> Unit,
+    onEdgeScroll: (Float) -> Unit,
     onPinnedMoveAttempt: () -> Unit,
     onToggleEnabled: () -> Unit,
     actionsEnabled: Boolean,
@@ -344,9 +368,21 @@ private fun CatalogOrderCard(
     } else {
         null
     }
+    // Free touch drag on the grip: press and drag the row anywhere;
+    // crossing one row height steps the draft order by one, release
+    // confirms. Tap still toggles move mode for D-pad users.
+    val dragDensity = LocalDensity.current
+    val gripScope = rememberCoroutineScope()
+    var cardHeightPx by remember { mutableIntStateOf(0) }
+    var gripWindowTopPx by remember { mutableFloatStateOf(0f) }
+    var dragAccumPx by remember { mutableFloatStateOf(0f) }
+    var dragMoved by remember { mutableStateOf(false) }
+    var suppressGripClick by remember { mutableStateOf(false) }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onSizeChanged { cardHeightPx = it.height },
         colors = CardDefaults.cardColors(containerColor = cardColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         shape = RoundedCornerShape(NuvioTheme.radii.md),
@@ -439,62 +475,6 @@ private fun CatalogOrderCard(
                         )
                     }
                 }
-                if (isMoving) {
-                    // Touch move controls: TvReorderList moves with
-                    // D-pad keys, which touch devices don't have —
-                    // without these, entering move mode on a phone is
-                    // a dead end. Tap grip again to confirm the move.
-                    Button(
-                        onClick = { onMoveStep(-1) },
-                        enabled = item.canMoveUp,
-                        colors = ButtonDefaults.colors(
-                            containerColor = NuvioTheme.colors.BackgroundCard,
-                            contentColor = NuvioTheme.colors.TextSecondary,
-                            focusedContainerColor = NuvioTheme.colors.FocusBackground,
-                            focusedContentColor = NuvioTheme.colors.Primary,
-                            disabledContainerColor = NuvioTheme.colors.BackgroundCard.copy(alpha = 0.4f),
-                            disabledContentColor = NuvioTheme.colors.TextSecondary.copy(alpha = 0.4f),
-                        ),
-                        border = ButtonDefaults.border(
-                            focusedBorder = Border(
-                                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                                shape = RoundedCornerShape(NuvioTheme.radii.md)
-                            ),
-                            focusedDisabledBorder = tvReorderDisabledFocusBorder(RoundedCornerShape(NuvioTheme.radii.md))
-                        ),
-                        shape = ButtonDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md))
-                    ) {
-                        Icon(
-                            imageVector = CinemaGlyphs.ChevronUp,
-                            contentDescription = stringResource(R.string.cd_move_up),
-                        )
-                    }
-                    Button(
-                        onClick = { onMoveStep(1) },
-                        enabled = item.canMoveDown,
-                        colors = ButtonDefaults.colors(
-                            containerColor = NuvioTheme.colors.BackgroundCard,
-                            contentColor = NuvioTheme.colors.TextSecondary,
-                            focusedContainerColor = NuvioTheme.colors.FocusBackground,
-                            focusedContentColor = NuvioTheme.colors.Primary,
-                            disabledContainerColor = NuvioTheme.colors.BackgroundCard.copy(alpha = 0.4f),
-                            disabledContentColor = NuvioTheme.colors.TextSecondary.copy(alpha = 0.4f),
-                        ),
-                        border = ButtonDefaults.border(
-                            focusedBorder = Border(
-                                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                                shape = RoundedCornerShape(NuvioTheme.radii.md)
-                            ),
-                            focusedDisabledBorder = tvReorderDisabledFocusBorder(RoundedCornerShape(NuvioTheme.radii.md))
-                        ),
-                        shape = ButtonDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md))
-                    ) {
-                        Icon(
-                            imageVector = CinemaGlyphs.ChevronDown,
-                            contentDescription = stringResource(R.string.cd_move_down),
-                        )
-                    }
-                }
                 if (item.isPinnedToTop) {
                     Button(
                         onClick = onPinnedMoveAttempt,
@@ -521,8 +501,87 @@ private fun CatalogOrderCard(
                     }
                 } else {
                     Button(
-                        onClick = if (isMoving) onConfirmMove else onStartMove,
+                        onClick = {
+                            if (suppressGripClick) {
+                                suppressGripClick = false
+                            } else if (isMoving) {
+                                onConfirmMove()
+                            } else {
+                                onStartMove()
+                            }
+                        },
                         enabled = isMoving || (item.canMove && actionsEnabled),
+                        modifier = Modifier
+                            .onGloballyPositioned { gripWindowTopPx = it.positionInWindow().y }
+                            .pointerInput(item.key) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        dragAccumPx = 0f
+                                        dragMoved = false
+                                        suppressGripClick = false
+                                        onDragActiveChange(true)
+                                        if (!isMoving) onStartMove()
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val spacingPx = with(dragDensity) {
+                                            NuvioTheme.spacing.lg.roundToPx().toFloat()
+                                        }
+                                        val stepPx = (if (cardHeightPx > 0) {
+                                            cardHeightPx.toFloat()
+                                        } else {
+                                            with(dragDensity) { 72.dp.roundToPx().toFloat() }
+                                        }) + spacingPx
+                                        dragAccumPx += dragAmount.y
+                                        var stepped = false
+                                        while (dragAccumPx >= stepPx) {
+                                            onMoveStep(1)
+                                            dragAccumPx -= stepPx
+                                            stepped = true
+                                        }
+                                        while (dragAccumPx <= -stepPx) {
+                                            onMoveStep(-1)
+                                            dragAccumPx += stepPx
+                                            stepped = true
+                                        }
+                                        if (stepped) {
+                                            dragMoved = true
+                                            suppressGripClick = true
+                                        }
+                                        if (viewportHeightPx > 0) {
+                                            val edgePx = with(dragDensity) {
+                                                96.dp.roundToPx().toFloat()
+                                            }
+                                            val gripY = gripWindowTopPx + change.position.y
+                                            if (gripY > viewportHeightPx - edgePx && dragAmount.y > 0f) {
+                                                onEdgeScroll(dragAmount.y)
+                                            } else if (gripY < edgePx && dragAmount.y < 0f) {
+                                                onEdgeScroll(dragAmount.y)
+                                            }
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        onDragActiveChange(false)
+                                        dragAccumPx = 0f
+                                        if (dragMoved) onConfirmMove()
+                                        dragMoved = false
+                                        gripScope.launch {
+                                            delay(300)
+                                            suppressGripClick = false
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        onDragActiveChange(false)
+                                        dragAccumPx = 0f
+                                        if (dragMoved) onConfirmMove()
+                                        dragMoved = false
+                                        gripScope.launch {
+                                            delay(300)
+                                            suppressGripClick = false
+                                        }
+                                    }
+                                )
+                            },
                         colors = if (isMoving) {
                             ButtonDefaults.colors(
                                 containerColor = NuvioTheme.colors.Secondary,
