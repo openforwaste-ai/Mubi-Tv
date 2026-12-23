@@ -55,17 +55,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898269+github-actions[bot]@users.noreply.github.com"
-          mkdir -p mubidex/debug
-          {
-            echo "== HEAD: $(git log --oneline -1)"
-            echo "== find cs3 under mubidex:"
-            find mubidex -name '*.cs3' | head -30
-            echo "== ls mubidex/dist:"
-            ls -la mubidex/dist 2>&1 | head -40
-            echo "== tail build-output.txt:"
-            tail -n 25 build-output.txt 2>&1
-          } > mubidex/debug/status.txt 2>&1 || true
-          cp build-output.txt mubidex/debug/build-output.txt 2>/dev/null || true
+          rm -rf mubidex/debug
           git add -A -- mubidex
           if git diff --cached --quiet; then
             echo "mubidex/dist unchanged — nothing to commit."
