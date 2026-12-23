@@ -692,6 +692,11 @@ fun EpisodesRow(
     // !cinema, which hid them on the cinema-style series page used on
     // phones.) Leanback TV keeps the plain row.
     val touchControls = com.nuvio.tv.ui.mobile.isTouchDevice()
+    // Column: this section is hosted in a Box by the detail screen, so
+    // the controls/grid/row must stack inside their own Column —
+    // siblings emitted straight into the Box overlapped, with the
+    // cards drawn over (hiding) the controls.
+    Column {
     if (touchControls && dedupedEpisodes.isNotEmpty()) {
         Row(
             Modifier.fillMaxWidth()
@@ -893,6 +898,7 @@ fun EpisodesRow(
                 onFocusRestored = episodeOnFocusRestored
             )
         }
+    }
     }
     }
     }
