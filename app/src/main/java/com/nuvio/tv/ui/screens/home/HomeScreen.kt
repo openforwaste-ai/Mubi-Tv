@@ -317,37 +317,15 @@ fun HomeScreen(
             }
 
             uiState.error == noAddonsError && uiState.catalogRows.isEmpty() -> {
-                if (!effectiveGateReleased) {
-                    HomeLoadingWheel()
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(R.string.home_no_addons),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = NuvioTheme.colors.TextSecondary
-                        )
-                    }
-                }
+                // No "no addons" message: keep spinning until catalogs
+                // actually arrive (e.g. first-run manifest fetch).
+                HomeLoadingWheel()
             }
 
             uiState.error == noCatalogAddonsError && uiState.catalogRows.isEmpty() && !hasCollectionContent && !hasHeroContent -> {
-                if (!effectiveGateReleased) {
-                    HomeLoadingWheel()
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(R.string.home_no_catalog_addons),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = NuvioTheme.colors.TextSecondary
-                        )
-                    }
-                }
+                // No "no catalogs" message: keep spinning until catalogs
+                // actually arrive (e.g. first-run manifest fetch).
+                HomeLoadingWheel()
             }
 
             uiState.error != null && uiState.catalogRows.isEmpty() -> {
@@ -358,22 +336,10 @@ fun HomeScreen(
             }
 
             !uiState.isLoading && !hasAnyContent -> {
-                // Don't show "no catalogs" until the stable gate has released —
-                // addons may still be loading from remote after a cache clear.
-                if (!effectiveGateReleased) {
-                    HomeLoadingWheel()
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(R.string.web_no_catalogs),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = NuvioTheme.colors.TextSecondary
-                        )
-                    }
-                }
+                // Spinner instead of a "no catalogs" message: on a first
+                // run addons may still be loading from remote after a
+                // cache clear, and the wheel covers that wait.
+                HomeLoadingWheel()
             }
 
             else -> {
