@@ -82,19 +82,24 @@ internal fun HomeViewModel.observeCollectionsPipeline() {
     }
 }
 
-/** Sorts that count as "latest / trending" for the hero pool. */
-private val HERO_DISCOVER_SORTS = setOf(
-    TmdbCollectionSort.POPULAR_DESC.value,
+/** Sorts that count as "latest" for the hero pool (new releases/premieres). */
+private val LATEST_DISCOVER_SORTS = setOf(
     TmdbCollectionSort.RELEASE_DATE_DESC.value,
     TmdbCollectionSort.FIRST_AIR_DATE_DESC.value
 )
 
+/** Popularity-sort fallback, used only when no latest rows exist at all. */
+private val POPULAR_DISCOVER_SORTS = setOf(
+    TmdbCollectionSort.POPULAR_DESC.value
+)
+
 /**
- * Latest/trending Discover source: popularity-sorted ("trending now") or
- * release-date sorted ("latest"), for movies and series alike.
+ * Latest/trending Discover source for the given sort set, for movies and
+ * series alike. Popularity alone is NOT enough: evergreen hits (a 1990
+ * soap still topping popularity) must not headline the hero.
  */
-private fun TmdbCollectionSource.isLatestOrTrendingDiscover(): Boolean =
-    sourceType == TmdbCollectionSourceType.DISCOVER && sortBy in HERO_DISCOVER_SORTS
+private fun TmdbCollectionSource.isLatestOrTrendingDiscover(sorts: Set<String>): Boolean =
+    sourceType == TmdbCollectionSourceType.DISCOVER && sortBy in sorts
 
 /** True when every source in this collection is a TMDB source. */
 private fun Collection.isAllTmdbSources(): Boolean {
@@ -182,6 +187,27 @@ internal fun HomeViewModel.maybeSeedTmdbDiscoverHome() {
         }
         if (!pack.pinToTop) {
             runCatching { collectionsDataStore.updateCollection(pack.copy(pinToTop = true)) }
+        }
+        // Packs seeded before the Latest presets existed have no
+        // latest rows for Home/hero to draw from: append them once.
+        val packSources = pack.folders.flatMap { it.sources }
+            .filterIsInstance<TmdbCollectionSource>()
+        val hasLatestSource = packSources.any { source ->
+            source.sourceType == TmdbCollectionSourceType.DISCOVER &&
+                source.sortBy in LATEST_DISCOVER_SORTS
+        }
+        if (!hasLatestSource && pack.folders.isNotEmpty()) {
+            val latestSources = tmdbDiscoverPresetSources.map { it.second }
+                .filter { it.sortBy in LATEST_DISCOVER_SORTS }
+                .filter { candidate -> packSources.none { it == candidate } }
+            if (latestSources.isNotEmpty()) {
+                val augmented = pack.copy(
+                    folders = pack.folders.mapIndexed { index, folder ->
+                        if (index == 0) folder.copy(sources = folder.sources + latestSources) else folder
+                    }
+                )
+                runCatching { collectionsDataStore.updateCollection(augmented) }
+            }
         }
         if (layoutPreferenceDataStore.tmdbDiscoverDefaultApplied.first()) {
             // Heal a stuck setup: marker applied but no addon catalog is
@@ -1011,23 +1037,24 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
         val fallbackHeroItemsFromSelectedCatalogs = slotShuffled(
             selectedHeroRows, { true }, currentHeroOrder
         )
-        // Hero fallback pool: TMDB latest/trending rows ONLY (popularity
-        // or release-date sorted Discover, movies + series). Addon
-        // catalogs are never hero fallbacks — pooling every home row (or
-        // every loaded catalog) is what produced the random-poster hero.
-        // Explicit hero catalog selections above still win when the user
-        // configured them, and fall through to this pool when empty.
-        val heroSourceKeys = collectionsCache
-            .flatMap { it.folders }
-            .flatMap { it.sources }
-            .filterIsInstance<TmdbCollectionSource>()
-            .filter { it.isLatestOrTrendingDiscover() }
-            .mapNotNull { tmdbCollectionSourceResolver?.sourceKey(it) }
-            .toSet()
-        val tmdbHeroRows = tmdbHomeRowsCache
-            .filterKeys { it in heroSourceKeys }
-            .values
-            .toList()
+        // Hero fallback pool: TMDB LATEST rows only (release-date sorted
+        // Discover, movies + series). Popularity-sorted rows are used
+        // solely when no latest rows exist — evergreen popular titles
+        // from decades ago must not headline the hero. Addon catalogs
+        // are never hero fallbacks. Explicit hero catalog selections
+        // above still win when the user configured them.
+        fun tmdbRowsForSorts(sorts: Set<String>): List<CatalogRow> {
+            val keys = collectionsCache
+                .flatMap { it.folders }
+                .flatMap { it.sources }
+                .filterIsInstance<TmdbCollectionSource>()
+                .filter { it.isLatestOrTrendingDiscover(sorts) }
+                .mapNotNull { tmdbCollectionSourceResolver?.sourceKey(it) }
+                .toSet()
+            return tmdbHomeRowsCache.filterKeys { it in keys }.values.toList()
+        }
+        val latestHeroRows = tmdbRowsForSorts(LATEST_DISCOVER_SORTS)
+        val tmdbHeroRows = latestHeroRows.ifEmpty { tmdbRowsForSorts(POPULAR_DISCOVER_SORTS) }
         val allHeroFallbackRows = if (hideUnreleased) {
             val today = LocalDate.now()
             tmdbHeroRows.map { it.filterReleasedItems(today) }
