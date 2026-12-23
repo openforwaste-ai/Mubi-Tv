@@ -44,30 +44,32 @@ jobs:
         id: build
         run: bash mubidex/build.sh 2>&1 | tee build-output.txt
 
+      # NOTE: do NOT `git checkout <branch>` here — with actions/checkout's
+      # detached-HEAD setup that switch discards untracked build outputs
+      # (mubidex/dist/*.cs3 vanished before staging). Commit in detached
+      # HEAD and push HEAD:<ref> instead.
       - name: Commit built DEX repo (mubidex/dist/)
         run: |
           set -euo pipefail
-          git checkout "${{ github.ref_name }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898269+github-actions[bot]@users.noreply.github.com"
-          rm -rf mubidex/debug
           mkdir -p mubidex/debug
           {
-            echo "== branch: $(git branch --show-current)"
             echo "== HEAD: $(git log --oneline -1)"
+            echo "== find cs3 under mubidex:"
+            find mubidex -name '*.cs3' | head -30
             echo "== ls mubidex/dist:"
             ls -la mubidex/dist 2>&1 | head -40
-            echo "== cs3 count: $(find mubidex/dist -name '*.cs3' 2>/dev/null | wc -l)"
-            echo "== git status --short:"
-            git status --short
+            echo "== tail build-output.txt:"
+            tail -n 25 build-output.txt 2>&1
           } > mubidex/debug/status.txt 2>&1 || true
+          cp build-output.txt mubidex/debug/build-output.txt 2>/dev/null || true
           git add -A -- mubidex
-          git status --short >> mubidex/debug/status.txt 2>&1 || true
           if git diff --cached --quiet; then
             echo "mubidex/dist unchanged — nothing to commit."
           else
             git commit -m "Mubi TV DEX: built .cs3 providers (automated)"
-            git push
+            git push origin HEAD:"${{ github.ref_name }}"
           fi
 
       - name: Save build log on failure (debug)
@@ -76,9 +78,8 @@ jobs:
           set -uo pipefail
           mkdir -p mubidex/debug
           tail -n 400 build-output.txt > mubidex/debug/last-build-failure.log || true
-          git checkout "${{ github.ref_name }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898269+github-actions[bot]@users.noreply.github.com"
           git add mubidex/debug/last-build-failure.log
           git commit -m "Mubi TV DEX: build failure log (debug)" --allow-empty
-          git push
+          git push origin HEAD:"${{ github.ref_name }}"
