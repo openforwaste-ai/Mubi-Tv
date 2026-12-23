@@ -183,24 +183,26 @@ class ReelixProvider : TmdbProvider() {
         if (siteState == 0) return false
 
         // 3) Resolve streams for this exact TMDB ID from the play
-        //    backends (no search involved).
+        //    backends (no search involved). VidLink runs first: it is
+        //    fast and reliable, so links surface promptly even if the
+        //    VidBolt leg below stalls on a dead server.
         val seen = mutableSetOf<String>()
         var emitted = 0
-        try {
-            emitted += resolveVidBoltLeg(tmdbId, isTv, s, e, seen, callback)
-        } catch (ex: CancellationException) {
-            throw ex
-        } catch (ex: Throwable) {
-            // Partial results from other legs (if any) are kept.
-        }
         if (USE_VIDLINK) {
             try {
                 emitted += resolveVidLinkLeg(tmdbId, isTv, s, e, seen, subtitleCallback, callback)
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Throwable) {
-                // Keep whatever was already emitted.
+                // Fall through to the VidBolt leg.
             }
+        }
+        try {
+            emitted += resolveVidBoltLeg(tmdbId, isTv, s, e, seen, callback)
+        } catch (ex: CancellationException) {
+            throw ex
+        } catch (ex: Throwable) {
+            // Keep whatever was already emitted.
         }
         return emitted > 0
     }
@@ -345,9 +347,13 @@ class ReelixProvider : TmdbProvider() {
     ): Int {
         var base = "$VIDBOLT_BASE/api/resolve?type=" + (if (isTv) "tv" else "movie") + "&id=$tmdbId"
         if (isTv) base += "&season=$season&episode=$episode"
+        val legStart = System.currentTimeMillis()
         var count = parseVidBolt(fetchJson(base, VIDBOLT_BASE), seen, callback)
         if (count > 0) return count
+        // Best-effort only: don't let a dead VidBolt server burn the
+        // whole playback budget retrying every fallback upstream.
         for (server in FALLBACK_SERVERS) {
+            if (System.currentTimeMillis() - legStart > 20_000) break
             count = parseVidBolt(fetchJson("$base&only=$server", VIDBOLT_BASE), seen, callback)
             if (count > 0) return count
         }
