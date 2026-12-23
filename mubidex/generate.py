@@ -274,7 +274,7 @@ class %%PREFIX%%Provider : TmdbProvider() {
             emitted += resolveVidBoltLeg(tmdbId, isTv, s, e, seen, callback)
         } catch (ex: CancellationException) {
             throw ex
-        } catch (ex: Exception) {
+        } catch (ex: Throwable) {
             // Partial results from other legs (if any) are kept.
         }
         if (USE_VIDLINK) {
@@ -282,7 +282,7 @@ class %%PREFIX%%Provider : TmdbProvider() {
                 emitted += resolveVidLinkLeg(tmdbId, isTv, s, e, seen, subtitleCallback, callback)
             } catch (ex: CancellationException) {
                 throw ex
-            } catch (ex: Exception) {
+            } catch (ex: Throwable) {
                 // Keep whatever was already emitted.
             }
         }
@@ -339,7 +339,7 @@ class %%PREFIX%%Provider : TmdbProvider() {
             }
         } catch (ex: CancellationException) {
             throw ex
-        } catch (ex: Exception) {
+        } catch (ex: Throwable) {
             // Fall through to the TMDB website title fallback below.
         }
         return fetchTmdbWebsiteTitle(tmdbId, isTv)
@@ -365,7 +365,7 @@ class %%PREFIX%%Provider : TmdbProvider() {
             return Pair(title, m.groupValues.getOrNull(2) ?: "")
         } catch (ex: CancellationException) {
             throw ex
-        } catch (ex: Exception) {
+        } catch (ex: Throwable) {
             return null
         }
     }
@@ -458,7 +458,7 @@ class %%PREFIX%%Provider : TmdbProvider() {
         if (encRes.first !in 200..299) return 0
         val encId = try {
             optStr(JSONObject(encRes.second), "result")
-        } catch (ex: Exception) {
+        } catch (ex: Throwable) {
             ""
         }
         if (encId.isEmpty()) return 0
@@ -539,6 +539,14 @@ class %%PREFIX%%Provider : TmdbProvider() {
         referer: String,
         headers: Map<String, String>
     ): Boolean {
+        // Reject obvious non-stream URLs from flaky backends (page
+        // URLs, whitespace-broken links): the player can only fail
+        // on these, so never surface them as playable streams.
+        if (url.isBlank() || url.any { it.isWhitespace() }) return false
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+        val pathOnly = url.substringBefore('?').substringBefore('#')
+        if (pathOnly.contains(".html/", ignoreCase = true)) return false
+        if (pathOnly.endsWith(".html", ignoreCase = true)) return false
         if (!seen.add(url)) return false
         try {
             callback(newExtractorLink(source, linkName, url, type) {
@@ -549,7 +557,7 @@ class %%PREFIX%%Provider : TmdbProvider() {
             return true
         } catch (ex: CancellationException) {
             throw ex
-        } catch (ex: Exception) {
+        } catch (ex: Throwable) {
             return false
         }
     }
@@ -563,7 +571,7 @@ class %%PREFIX%%Provider : TmdbProvider() {
             return Pair(res.code, res.text)
         } catch (ex: CancellationException) {
             throw ex
-        } catch (ex: Exception) {
+        } catch (ex: Throwable) {
             // Fall through to the direct OkHttp attempt below.
         }
         return try {
@@ -575,7 +583,7 @@ class %%PREFIX%%Provider : TmdbProvider() {
             resp.use { r -> Pair(r.code, r.body?.string() ?: "") }
         } catch (ex: CancellationException) {
             throw ex
-        } catch (ex: Exception) {
+        } catch (ex: Throwable) {
             null
         }
     }
@@ -595,7 +603,7 @@ class %%PREFIX%%Provider : TmdbProvider() {
             JSONObject(body)
         } catch (ex: CancellationException) {
             throw ex
-        } catch (ex: Exception) {
+        } catch (ex: Throwable) {
             null
         }
     }
