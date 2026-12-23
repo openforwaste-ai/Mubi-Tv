@@ -282,6 +282,26 @@ interface TmdbApi {
         @Query("api_key") apiKey: String,
         @Query("query") query: String
     ): Response<TmdbTvSearchResponse>
+
+    /** Movie search used to resolve a TMDB id from a title when the
+     * external-id lookup yields nothing. Results reuse the discover
+     * model (it carries the same fields). */
+    @GET("search/movie")
+    suspend fun searchMovies(
+        @Query("api_key") apiKey: String,
+        @Query("query") query: String,
+        @Query("page") page: Int = 1,
+        @Query("include_adult") includeAdult: Boolean = false
+    ): Response<TmdbDiscoverResponse>
+
+    /** TV search counterpart of [searchMovies]. */
+    @GET("search/tv")
+    suspend fun searchTvShows(
+        @Query("api_key") apiKey: String,
+        @Query("query") query: String,
+        @Query("page") page: Int = 1,
+        @Query("include_adult") includeAdult: Boolean = false
+    ): Response<TmdbDiscoverResponse>
 }
 
 @JsonClass(generateAdapter = true)

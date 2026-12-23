@@ -1445,25 +1445,61 @@ class MetaDetailsViewModel @Inject constructor(
                 val tmdbSettings = tmdbSettingsDataStore.settings.first()
                 if (!tmdbSettings.enabled || !tmdbSettings.useMoreLikeThis) return emptyList()
                 val tmdbContentType = resolveTmdbContentType(meta)
-                val tmdbLookupType = tmdbContentType.toApiString()
-                val tmdbId = tmdbService.ensureTmdbId(meta.id, tmdbLookupType, fallbackImdbId = meta.imdbId)
-                    ?: tmdbService.ensureTmdbId(itemId, itemType, fallbackImdbId = meta.imdbId)
-                    ?: tmdbService.ensureTmdbId(_effectiveContentId.value, itemType, fallbackImdbId = meta.imdbId)
-                    ?: meta.imdbId?.let { imdbId -> tmdbService.ensureTmdbId(imdbId, tmdbLookupType) }
-                    ?: extractTrailingTmdbNumericId(meta.id)
-                    ?: extractTrailingTmdbNumericId(itemId)
-                    ?: return emptyList()
-                val fetched = fetchTmdbRecommendations(tmdbId, tmdbContentType, tmdbSettings.language)
-                if (fetched.isNotEmpty()) return fetched
                 val otherType = if (tmdbContentType == ContentType.SERIES || tmdbContentType == ContentType.TV) {
                     ContentType.MOVIE
                 } else {
                     ContentType.SERIES
                 }
-                val otherId = tmdbService.ensureTmdbId(meta.id, otherType.toApiString(), fallbackImdbId = meta.imdbId)
-                    ?: tmdbService.ensureTmdbId(itemId, otherType.toApiString(), fallbackImdbId = meta.imdbId)
-                    ?: tmdbId
-                return fetchTmdbRecommendations(otherId, otherType, tmdbSettings.language)
+
+                // Candidate TMDB ids, most reliable first: ids that are
+                // already numeric, then IMDb -> TMDB conversion for
+                // both media types. Every candidate is tried against
+                // both recommendation endpoints before moving on — a
+                // wrong content-type guess 404s into an empty list, so
+                // no single guess is allowed to blank the section.
+                suspend fun tryCandidates(
+                    ids: Collection<String>
+                ): List<com.nuvio.tv.domain.model.MetaPreview> {
+                    for (candidateId in ids.take(5)) {
+                        val primary = fetchTmdbRecommendations(candidateId, tmdbContentType, tmdbSettings.language)
+                        if (primary.isNotEmpty()) return primary
+                        val secondary = fetchTmdbRecommendations(candidateId, otherType, tmdbSettings.language)
+                        if (secondary.isNotEmpty()) return secondary
+                    }
+                    return emptyList()
+                }
+
+                val candidates = LinkedHashSet<String>()
+                listOf(meta.id, itemId, _effectiveContentId.value).forEach { raw ->
+                    extractTrailingTmdbNumericId(raw)?.let { candidates.add(it) }
+                }
+                val imdbIds = listOfNotNull(
+                    meta.imdbId?.takeIf { it.startsWith("tt") },
+                    meta.id.takeIf { it.startsWith("tt") },
+                    itemId.takeIf { it.startsWith("tt") }
+                ).distinct()
+                for (imdbId in imdbIds) {
+                    tmdbService.ensureTmdbId(imdbId, "movie")?.let { candidates.add(it) }
+                    tmdbService.ensureTmdbId(imdbId, "series")?.let { candidates.add(it) }
+                }
+
+                val fromCandidates = tryCandidates(candidates)
+                if (fromCandidates.isNotEmpty()) return fromCandidates
+
+                // Last resort: resolve by title search (independent of
+                // the external-id lookup) and retry both endpoints.
+                val yearText = listOfNotNull(meta.released, meta.releaseInfo).joinToString(" ")
+                val year = Regex("\\b(19|20)\\d{2}\\b").find(yearText)?.value?.toIntOrNull()
+                val searched = tmdbService.searchTmdbId(meta.name, year, tmdbContentType.toApiString())
+                if (searched != null && searched.toString() !in candidates) {
+                    val fromSearch = tryCandidates(listOf(searched.toString()))
+                    if (fromSearch.isNotEmpty()) return fromSearch
+                }
+                Log.w(
+                    TAG,
+                    "More like this TMDB: no recommendations for ${meta.id} (${meta.name}); candidates=$candidates"
+                )
+                return emptyList()
             }
 
             suspend fun loadTraktRecommendations(): List<com.nuvio.tv.domain.model.MetaPreview> {

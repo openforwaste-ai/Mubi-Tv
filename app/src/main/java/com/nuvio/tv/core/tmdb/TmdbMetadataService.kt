@@ -784,6 +784,8 @@ class TmdbMetadataService(
                 moreLikeThisCache[cacheKey] = items
             }
             items
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Failed to fetch recommendations for $tmdbId: ${e.message}")
             emptyList()

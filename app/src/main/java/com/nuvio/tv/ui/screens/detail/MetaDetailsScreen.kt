@@ -28,6 +28,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -139,6 +140,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.isSeriesLikeType
@@ -169,6 +171,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.runtime.rememberCoroutineScope
 
 private enum class RestoreTarget {
@@ -2103,6 +2106,22 @@ private fun MetaDetailsContent(
         }
     }
 
+    // Px the hero item has scrolled up; drives the classic portrait
+    // hero's scroll-away translation in BackdropLayer (its hero stays
+    // intact on screen instead).
+    val heroScrollOffsetPx by remember {
+        derivedStateOf {
+            val heroItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "hero" }
+            when {
+                heroItem != null -> -heroItem.offset.toFloat()
+                // Hero scrolled off the top: clamp handles the rest.
+                listState.firstVisibleItemIndex > 0 -> Float.MAX_VALUE
+                // No layout yet: hero still at its resting position.
+                else -> 0f
+            }
+        }
+    }
+
     if (cinema) {
         LaunchedEffect(Unit) { snapshotFlow { isScrolledPastHero }.collect { onRowsUp(it) } }
         LaunchedEffect(scrollTopToken) {
@@ -2658,6 +2677,7 @@ private fun MetaDetailsContent(
             onTrailerProgressChanged = onTrailerProgressChanged,
             onTrailerEnded = onTrailerEnded,
             isScrolledPastHero = isScrolledPastHero,
+            heroScrollOffsetPx = heroScrollOffsetPx,
             leftGradient = leftGradientBitmap,
             bottomGradient = bottomGradientBitmap,
             motion = cinemaMotion,
@@ -3786,6 +3806,7 @@ private fun BackdropLayer(
     onTrailerProgressChanged: (Long, Long) -> Unit,
     onTrailerEnded: () -> Unit,
     isScrolledPastHero: Boolean,
+    heroScrollOffsetPx: Float = 0f,
     leftGradient: ImageBitmap,
     bottomGradient: ImageBitmap,
     motion: CinemaPageMotion? = null,
@@ -3814,11 +3835,19 @@ private fun BackdropLayer(
     }
     val isTrailerShown = isTrailerRendered ||
         (isAnyTrailerPlaying && backgroundTrailerController?.isRendering(trailerUrl) == true)
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.screenHeightDp > configuration.screenWidthDp
+    // Classic portrait: bounded top hero that scrolls away with the
+    // page over a black background (see hero container below) instead
+    // of a pinned full-screen backdrop.
+    val classicPortraitCard = motion == null && isPortrait
     val backdropAlphaState = animateFloatAsState(
         targetValue = when {
             isTrailerPlaying && isTrailerShown -> 0f
             isBackgroundTrailerVisible && isTrailerShown -> 0f
-            isScrolledPastHero && motion == null -> 0.15f
+            // Classic portrait hero scrolls off-screen intact; only
+            // fade the pinned backdrop in other layouts.
+            isScrolledPastHero && motion == null && !classicPortraitCard -> 0.15f
             else -> 1f
         },
         animationSpec = tween(durationMillis = if (isScrolledPastHero) 300 else 800),
@@ -3835,7 +3864,12 @@ private fun BackdropLayer(
         label = "trailerFade"
     )
     val gradientAlphaState = animateFloatAsState(
-        targetValue = if ((isTrailerPlaying && isTrailerShown) || (isScrolledPastHero && motion == null)) 0f else 1f,
+        // Classic portrait uses its own black fade on the hero strip;
+        // the full-screen bitmap gradients would wash the black
+        // background below the hero with the theme color.
+        targetValue = if ((isTrailerPlaying && isTrailerShown) || classicPortraitCard ||
+            (isScrolledPastHero && motion == null && !classicPortraitCard)
+        ) 0f else 1f,
         animationSpec = tween(durationMillis = if (isScrolledPastHero) 300 else 800),
         label = "gradientFade"
     )
@@ -3846,29 +3880,26 @@ private fun BackdropLayer(
         Modifier.cinemaFrame(motion).graphicsLayer { alpha = if (motion.low.value >= 1f) 0f else 1f }
     }
     val pictureModifier = if (motion == null) artworkModifier else artworkModifier.cinemaParallax(motion)
-    val configuration = LocalConfiguration.current
-    val isPortrait = configuration.screenHeightDp > configuration.screenWidthDp
-    // Phone/tablet portrait (classic detail): the poster is a
-    // contained 16:9 card at the top, and trailers play inside that
-    // card instead of expanding over the whole screen.
+    // Phone/tablet portrait (classic detail): the trailer is confined
+    // to the hero strip at the top instead of expanding over the whole
+    // screen.
     val confinedPortrait = motion == null && isPortrait && com.nuvio.tv.ui.mobile.isTouchDevice()
     var posterCardRect by remember { mutableStateOf<Rect?>(null) }
-    // Classic portrait: contained 16:9 card at the top instead of a
-    // full-bleed backdrop stretched across the top of the screen.
-    // Explicit height (not aspectRatio) so the card size is exact
-    // regardless of how fillMaxWidth/padding measure.
-    val portraitCardHeight = (configuration.screenWidthDp.dp - 32.dp) * 9f / 16f
-    val classicPortraitCard = motion == null && isPortrait
+    // Classic portrait hero: full-width 16:9 strip at the top (no card
+    // inset/clip) that scrolls away with the page — translated by the
+    // hero item's scroll offset — and fades into the black background.
+    val portraitHeroHeight = (configuration.screenWidthDp * 9f / 16f).dp
+    val heroHeightPx = with(LocalDensity.current) { portraitHeroHeight.toPx() }
+    val clampedHeroScrollPx = heroScrollOffsetPx.coerceIn(0f, heroHeightPx)
     val backdropImageModifier = if (classicPortraitCard) {
         pictureModifier
-            .padding(horizontal = 16.dp)
+            .fillMaxWidth()
+            .height(portraitHeroHeight)
+            .offset { IntOffset(0, -clampedHeroScrollPx.roundToInt()) }
             .onGloballyPositioned { coordinates ->
                 val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
                 if (posterCardRect != rect) posterCardRect = rect
             }
-            .fillMaxWidth()
-            .height(portraitCardHeight)
-            .clip(RoundedCornerShape(20.dp))
     } else {
         pictureModifier.fillMaxSize()
     }
@@ -3903,6 +3934,10 @@ private fun BackdropLayer(
             .drawBehind {
             if (motion != null && motion.wide.value < 1f) {
                 if (isTrailerShown) drawAroundCinemaCard(motion.wide.value) else drawRect(CinemaTokens.Page)
+            } else if (classicPortraitCard && !leaving) {
+                // Black page background behind the classic portrait
+                // hero and the content below it.
+                drawRect(Color.Black)
             }
         }
     ) {
@@ -3916,21 +3951,20 @@ private fun BackdropLayer(
         }
         // Show hero backdrop from previous screen as persistent underlay
         // to prevent flash/re-render during navigation transition.
-        // Classic portrait: the poster card's size/inset/clip live on
-        // this Box (the pattern the home hero uses) instead of in the
-        // image's own modifier chain, where the padding was not
-        // honored on device and the poster bled edge-to-edge.
+        // Classic portrait: bounded hero strip at the top. It is
+        // translated up by the hero item's scroll offset so it scrolls
+        // away with the page (unlike Modern's pinned hero), and the
+        // images inside fade into the black background below.
         Box(
             modifier = if (classicPortraitCard) {
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .height(portraitHeroHeight)
+                    .offset { IntOffset(0, -clampedHeroScrollPx.roundToInt()) }
                     .onGloballyPositioned { coordinates ->
                         val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
                         if (posterCardRect != rect) posterCardRect = rect
                     }
-                    .height(portraitCardHeight)
-                    .clip(RoundedCornerShape(20.dp))
             } else {
                 Modifier.fillMaxSize()
             }
@@ -3958,6 +3992,32 @@ private fun BackdropLayer(
                 contentScale = ContentScale.Crop,
                 alignment = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) Alignment.TopCenter else Alignment.TopEnd
             )
+            if (classicPortraitCard) {
+                // Modern-style transition: fade the hero into the black
+                // page background instead of ending at a hard card edge,
+                // with a slight top shade under the status bar.
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.45f to Color.Transparent,
+                                0.78f to Color.Black.copy(alpha = 0.6f),
+                                1f to Color.Black
+                            )
+                        )
+                    )
+                )
+                Box(
+                    Modifier.fillMaxWidth().height(56.dp).background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.Black.copy(alpha = 0.35f),
+                                1f to Color.Transparent
+                            )
+                        )
+                    )
+                )
+            }
         }
         if (backgroundTrailerController != null) {
             val trailerOwner = remember { "details_backdrop_${System.identityHashCode(Any())}" }
