@@ -1,0 +1,8 @@
+{
+  "name": "Mubi TV DEX",
+  "description": "Mubi TV site providers as DEX (.cs3) CloudStream extensions (VidBolt + VidLink).",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "plugins.json"
+  ]
+}
