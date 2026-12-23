@@ -178,6 +178,7 @@ fun CatalogOrderScreen(
                         isMoving = isMoving,
                         onStartMove = onStartMove,
                         onConfirmMove = onConfirmMove,
+                        onMoveStep = { direction -> viewModel.moveDuringDrag(item.key, direction) },
                         onPinnedMoveAttempt = {
                             pinnedNoticeMessage = pinToMoveNotice
                             pinnedNoticeNonce++
@@ -324,6 +325,7 @@ private fun CatalogOrderCard(
     isMoving: Boolean,
     onStartMove: () -> Unit,
     onConfirmMove: () -> Unit,
+    onMoveStep: (Int) -> Unit,
     onPinnedMoveAttempt: () -> Unit,
     onToggleEnabled: () -> Unit,
     actionsEnabled: Boolean,
@@ -434,6 +436,62 @@ private fun CatalogOrderCard(
                                 checkedThumbColor = NuvioTheme.colors.Secondary,
                                 checkedTrackColor = NuvioTheme.colors.Secondary.copy(alpha = 0.3f)
                             )
+                        )
+                    }
+                }
+                if (isMoving) {
+                    // Touch move controls: TvReorderList moves with
+                    // D-pad keys, which touch devices don't have —
+                    // without these, entering move mode on a phone is
+                    // a dead end. Tap grip again to confirm the move.
+                    Button(
+                        onClick = { onMoveStep(-1) },
+                        enabled = item.canMoveUp,
+                        colors = ButtonDefaults.colors(
+                            containerColor = NuvioTheme.colors.BackgroundCard,
+                            contentColor = NuvioTheme.colors.TextSecondary,
+                            focusedContainerColor = NuvioTheme.colors.FocusBackground,
+                            focusedContentColor = NuvioTheme.colors.Primary,
+                            disabledContainerColor = NuvioTheme.colors.BackgroundCard.copy(alpha = 0.4f),
+                            disabledContentColor = NuvioTheme.colors.TextSecondary.copy(alpha = 0.4f),
+                        ),
+                        border = ButtonDefaults.border(
+                            focusedBorder = Border(
+                                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                                shape = RoundedCornerShape(NuvioTheme.radii.md)
+                            ),
+                            focusedDisabledBorder = tvReorderDisabledFocusBorder(RoundedCornerShape(NuvioTheme.radii.md))
+                        ),
+                        shape = ButtonDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md))
+                    ) {
+                        Icon(
+                            imageVector = CinemaGlyphs.ChevronUp,
+                            contentDescription = stringResource(R.string.cd_move_up),
+                        )
+                    }
+                    Button(
+                        onClick = { onMoveStep(1) },
+                        enabled = item.canMoveDown,
+                        colors = ButtonDefaults.colors(
+                            containerColor = NuvioTheme.colors.BackgroundCard,
+                            contentColor = NuvioTheme.colors.TextSecondary,
+                            focusedContainerColor = NuvioTheme.colors.FocusBackground,
+                            focusedContentColor = NuvioTheme.colors.Primary,
+                            disabledContainerColor = NuvioTheme.colors.BackgroundCard.copy(alpha = 0.4f),
+                            disabledContentColor = NuvioTheme.colors.TextSecondary.copy(alpha = 0.4f),
+                        ),
+                        border = ButtonDefaults.border(
+                            focusedBorder = Border(
+                                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                                shape = RoundedCornerShape(NuvioTheme.radii.md)
+                            ),
+                            focusedDisabledBorder = tvReorderDisabledFocusBorder(RoundedCornerShape(NuvioTheme.radii.md))
+                        ),
+                        shape = ButtonDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md))
+                    ) {
+                        Icon(
+                            imageVector = CinemaGlyphs.ChevronDown,
+                            contentDescription = stringResource(R.string.cd_move_down),
                         )
                     }
                 }

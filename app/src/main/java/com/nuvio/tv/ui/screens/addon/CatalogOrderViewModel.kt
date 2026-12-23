@@ -525,7 +525,7 @@ class CatalogOrderViewModel @Inject constructor(
         val effectiveOrder = pinnedKeys + unpinnedEffectiveOrder
         val firstUnpinnedIndex = pinnedKeySet.size
 
-        return effectiveOrder.mapIndexedNotNull { index, key ->
+        val orderedItems = effectiveOrder.mapIndexedNotNull { index, key ->
             val entry = availableMap[key] ?: return@mapIndexedNotNull null
             val displayName = customTitles[key]?.takeIf { it.isNotBlank() } ?: entry.catalogName
             val isCollection = key.startsWith("collection_") || key.startsWith("tmdbdiscover_")
@@ -563,6 +563,15 @@ class CatalogOrderViewModel @Inject constructor(
                 canMove = canMoveUp || canMoveDown
             )
         }
+        // Disabled headers sink to the bottom of the reorder list
+        // (pinned entries stay put): they are toggled back on from
+        // there instead of cluttering the top. Display only —
+        // persisted order keys are untouched until a move confirms,
+        // at which point the confirmed order includes this layout.
+        val unpinnedItems = orderedItems.drop(firstUnpinnedIndex)
+        return orderedItems.take(firstUnpinnedIndex) +
+            unpinnedItems.filter { !it.isDisabled } +
+            unpinnedItems.filter { it.isDisabled }
     }
 
     private fun computeFollowAddonsOrderKeys(

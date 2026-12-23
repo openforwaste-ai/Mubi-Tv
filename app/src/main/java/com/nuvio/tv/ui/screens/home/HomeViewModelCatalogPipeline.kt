@@ -193,6 +193,33 @@ internal fun HomeViewModel.maybeSeedTmdbDiscoverHome() {
         // half-applied (marker set but keys written where Home never
         // reads them, pack present but not pinned) converges on a later
         // launch instead of sticking forever.
+        // One-time: reorder saved Discover row keys into ClipBox preset
+        // order (networks, studios, popular/latest, genres), keeping
+        // every non-Discover key in its existing slot. Runs once; the
+        // user's own Reorder adjustments afterwards are respected.
+        if (!layoutPreferenceDataStore.tmdbDiscoverClipBoxOrderApplied.first()) {
+            runCatching {
+                val savedKeys = layoutPreferenceDataStore.homeCatalogOrderKeys.first()
+                if (savedKeys.isNotEmpty()) {
+                    val presetRowKeys = tmdbDiscoverPresetSources.map { (_, source) ->
+                        tmdbDiscoverRowKey(source)
+                    }
+                    val presetRowKeySet = presetRowKeys.toSet()
+                    val presentTmdbKeys = savedKeys.filter { it in presetRowKeySet }.toSet()
+                    if (presentTmdbKeys.isNotEmpty()) {
+                        val sortedTmdbKeys = presetRowKeys.filter { it in presentTmdbKeys }
+                        var tmdbIndex = 0
+                        val reorderedKeys = savedKeys.map { key ->
+                            if (key in presetRowKeySet) sortedTmdbKeys[tmdbIndex++] else key
+                        }
+                        if (reorderedKeys != savedKeys) {
+                            layoutPreferenceDataStore.setHomeCatalogOrderKeys(reorderedKeys)
+                        }
+                    }
+                }
+                layoutPreferenceDataStore.setTmdbDiscoverClipBoxOrderApplied()
+            }
+        }
         val packTitle = appContext.getString(R.string.collections_tmdb_pack_title)
         val pack = collectionsDataStore.collections.first()
             .firstOrNull { it.title == packTitle }
@@ -213,18 +240,35 @@ internal fun HomeViewModel.maybeSeedTmdbDiscoverHome() {
             source.sourceType == TmdbCollectionSourceType.DISCOVER &&
                 source.sortBy in LATEST_DISCOVER_SORTS
         }
-        if (!hasLatestSource && pack.folders.isNotEmpty()) {
-            val latestSources = tmdbDiscoverPresetSources.map { it.second }
+        val missingLatestSources = if (!hasLatestSource && pack.folders.isNotEmpty()) {
+            tmdbDiscoverPresetSources.map { it.second }
                 .filter { it.sortBy in LATEST_DISCOVER_SORTS }
                 .filter { candidate -> packSources.none { it == candidate } }
-            if (latestSources.isNotEmpty()) {
-                val augmented = pack.copy(
-                    folders = pack.folders.mapIndexed { index, folder ->
-                        if (index == 0) folder.copy(sources = folder.sources + latestSources) else folder
-                    }
+        } else {
+            emptyList()
+        }
+        if (pack.folders.size == 1) {
+            // Feed the seeded Discover pack in ClipBox preset order:
+            // preset sources in preset order first, any custom sources
+            // after them in their existing relative order. Idempotent
+            // once applied (no write when already ordered).
+            val presetSources = tmdbDiscoverPresetSources.map { it.second }
+            val withLatest = pack.folders[0].sources + missingLatestSources
+            val reorderedSources = presetSources.filter { it in withLatest } +
+                withLatest.filter { it !in presetSources }
+            if (reorderedSources != pack.folders[0].sources) {
+                val updated = pack.copy(
+                    folders = listOf(pack.folders[0].copy(sources = reorderedSources))
                 )
-                runCatching { collectionsDataStore.updateCollection(augmented) }
+                runCatching { collectionsDataStore.updateCollection(updated) }
             }
+        } else if (missingLatestSources.isNotEmpty()) {
+            val augmented = pack.copy(
+                folders = pack.folders.mapIndexed { index, folder ->
+                    if (index == 0) folder.copy(sources = folder.sources + missingLatestSources) else folder
+                }
+            )
+            runCatching { collectionsDataStore.updateCollection(augmented) }
         }
         if (layoutPreferenceDataStore.tmdbDiscoverDefaultApplied.first()) {
             // Heal a stuck setup: marker applied but no addon catalog is
