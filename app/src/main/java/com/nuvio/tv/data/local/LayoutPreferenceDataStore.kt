@@ -68,6 +68,20 @@ class LayoutPreferenceDataStore @Inject constructor(
     private fun store(profileId: Int = profileManager.activeProfileId.value) =
         factory.get(profileId, FEATURE)
 
+    /**
+     * Profile whose store actually holds the home-catalog settings.
+     * Mirrors the resolution in the order/disabled flows below: secondary
+     * profiles that reuse the primary profile's addons read the primary
+     * store. Writers MUST use this — writing to the active profile's own
+     * store while readers look at the primary one made disabled-catalog
+     * toggles and reorder saves silently vanish on such profiles.
+     */
+    private fun effectiveCatalogProfileId(pid: Int = profileManager.activeProfileId.value): Int {
+        val profile = profileManager.profiles.value.find { it.id == pid }
+        val usePrimary = profile != null && !profile.isPrimary && profile.usesPrimaryAddons
+        return if (usePrimary) 1 else pid
+    }
+
     private val gson = Gson()
 
     private val layoutKey = stringPreferencesKey("selected_layout")
@@ -217,19 +231,13 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     val homeCatalogOrderKeys: Flow<List<String>> = profileManager.activeProfileId.flatMapLatest { pid ->
-        val profile = profileManager.profiles.value.find { it.id == pid }
-        val usePrimary = profile != null && !profile.isPrimary && profile.usesPrimaryAddons
-        val effectivePid = if (usePrimary) 1 else pid
-        factory.get(effectivePid, FEATURE).data.map { prefs ->
+        factory.get(effectiveCatalogProfileId(pid), FEATURE).data.map { prefs ->
             parseCatalogKeys(prefs.getStringOrMigrateSet(homeCatalogOrderKeysKey))
         }
     }
 
     val disabledHomeCatalogKeys: Flow<List<String>> = profileManager.activeProfileId.flatMapLatest { pid ->
-        val profile = profileManager.profiles.value.find { it.id == pid }
-        val usePrimary = profile != null && !profile.isPrimary && profile.usesPrimaryAddons
-        val effectivePid = if (usePrimary) 1 else pid
-        factory.get(effectivePid, FEATURE).data.map { prefs ->
+        factory.get(effectiveCatalogProfileId(pid), FEATURE).data.map { prefs ->
             parseCatalogKeys(prefs.getStringOrMigrateSet(disabledHomeCatalogKeysKey))
         }
     }
@@ -586,7 +594,7 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     suspend fun setHomeCatalogOrderKeys(keys: List<String>) {
         val normalizedKeys = normalizeCatalogOrderKeys(keys)
-        store().edit { prefs ->
+        store(effectiveCatalogProfileId()).edit { prefs ->
             if (normalizedKeys.isEmpty()) {
                 prefs.remove(homeCatalogOrderKeysKey)
             } else {
@@ -597,7 +605,9 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     /** One-time marker: TMDB Discover home-default setup already applied. */
     val tmdbDiscoverDefaultApplied: Flow<Boolean> =
-        store().data.map { it[tmdbDiscoverDefaultAppliedKey] ?: false }
+        profileManager.activeProfileId.flatMapLatest { pid ->
+            factory.get(pid, FEATURE).data.map { it[tmdbDiscoverDefaultAppliedKey] ?: false }
+        }
 
     suspend fun setTmdbDiscoverDefaultApplied() {
         store().edit { prefs -> prefs[tmdbDiscoverDefaultAppliedKey] = true }
@@ -605,7 +615,7 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     suspend fun setDisabledHomeCatalogKeys(keys: List<String>) {
         val normalizedKeys = normalizeCatalogOrderKeys(keys)
-        store().edit { prefs ->
+        store(effectiveCatalogProfileId()).edit { prefs ->
             if (normalizedKeys.isEmpty()) {
                 prefs.remove(disabledHomeCatalogKeysKey)
             } else {
@@ -997,7 +1007,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     internal suspend fun getHomeCatalogSettingsState(): LocalHomeCatalogSettingsState {
-        return readHomeCatalogSettingsState(store().data.first())
+        return readHomeCatalogSettingsState(store(effectiveCatalogProfileId()).data.first())
     }
 
     internal suspend fun exportCatalogSettingsToSyncPayload(
@@ -1027,7 +1037,7 @@ class LayoutPreferenceDataStore @Inject constructor(
             key to item.customTitle
         }.filterValues { it.isNotBlank() }
 
-        store().edit { prefs ->
+        store(effectiveCatalogProfileId()).edit { prefs ->
             val local = readHomeCatalogSettingsState(prefs)
             val orderKeys = remoteOrderKeys.withLocalServerKeys(local.orderKeys)
             val disabledKeys = remoteDisabledKeys + local.disabledKeys.filter(ServerCatalog::isServerKey)
