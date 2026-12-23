@@ -622,7 +622,10 @@ fun EpisodesRow(
     lazyListState.keepDetailRowWindow(
         itemIds = episodeWindowIds,
         lazyKeyAt = { index -> dedupedEpisodes.getOrNull(index)?.id },
-        resetKey = windowResetKey
+        // A sort toggle only reverses the displayed order: discard the
+        // anchored episode instead of scrolling to keep it first-visible
+        // (which slides the row to the far end in reversed order).
+        resetKey = listOfNotNull(windowResetKey, "sort-$sortNewestFirst").joinToString("|")
     )
     var lastHorizontalKeyRepeatTime by remember { mutableStateOf(0L) }
     val episodeIds = remember(dedupedEpisodes) { dedupedEpisodes.mapTo(mutableSetOf()) { it.id } }
@@ -632,9 +635,11 @@ fun EpisodesRow(
         }
     }
 
-    // Keyed on raw episodes (not the sorted list) so a sort toggle does
-    // not re-run the restore scroll into the reversed list's tail.
-    LaunchedEffect(restoreFocusToken, restoreEpisodeId, episodes) {
+    // Keyed on the sort-independent episode ids (structural equality) so
+    // a sort toggle — or a parent recomposition handing us a fresh list
+    // instance — does not re-run the restore scroll into the reversed
+    // list's tail.
+    LaunchedEffect(restoreFocusToken, restoreEpisodeId, episodeWindowIds) {
         if (restoreFocusToken <= 0 || restoreEpisodeId.isNullOrBlank()) return@LaunchedEffect
         if (dedupedEpisodes.none { it.id == restoreEpisodeId }) {
             if (dedupedEpisodes.isEmpty()) return@LaunchedEffect
@@ -661,7 +666,7 @@ fun EpisodesRow(
         onRestoreFocusHandled()
     }
 
-    LaunchedEffect(scrollToEpisodeId, episodes) {
+    LaunchedEffect(scrollToEpisodeId, episodeWindowIds) {
         if (scrollToEpisodeId.isNullOrBlank()) return@LaunchedEffect
         val index = dedupedEpisodes.indexOfFirst { it.id == scrollToEpisodeId }
         if (index < 0) return@LaunchedEffect
@@ -671,7 +676,7 @@ fun EpisodesRow(
     }
 
     var anchorPlaced by remember { mutableStateOf(false) }
-    LaunchedEffect(dedupedEpisodes) {
+    LaunchedEffect(episodeWindowIds) {
         if (anchorPlaced) return@LaunchedEffect
         if (!restoreEpisodeId.isNullOrBlank() || !scrollToEpisodeId.isNullOrBlank()) {
             anchorPlaced = true

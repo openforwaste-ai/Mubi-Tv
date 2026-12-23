@@ -1093,6 +1093,7 @@
     <string name="autoplay_quality_up_to">Up to %1$s</string>
     <string name="autoplay_size_any">Any size</string>
     <string name="autoplay_size_up_to_gb">Up to %1$s GB</string>
+    <string name="autoplay_size_up_to_mb">Up to %1$s MB</string>
     <string name="autoplay_no_items">No items available</string>
     <string name="autoplay_mode_manual_desc">Always show source list and let me choose.</string>
     <string name="autoplay_mode_first_desc">Play the first available source automatically.</string>

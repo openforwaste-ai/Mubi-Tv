@@ -31,6 +31,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.collectLatest
@@ -146,20 +147,27 @@ internal fun HomeViewModel.refreshTmdbHomeRowsPipeline() {
         var attempt = 0
         while (attempt < 10 && merged.size < wantedKeys.size) {
             attempt++
-            sources.filter { resolver.sourceKey(it) !in merged }.forEach { source ->
-                val row = runCatching {
-                    // resolve() emits Loading first — take the terminal result.
-                    val result = resolver.resolve(source, 1)
-                        .first { it is NetworkResult.Success || it is NetworkResult.Error }
-                    (result as? NetworkResult.Success)?.data
-                }.getOrNull() ?: return@forEach
-                // Home paging goes through addon catalogs; TMDB rows page via the
-                // filter page instead, so never offer skip-based load-more here.
-                merged[row.catalogId] = row.copy(supportsSkip = false)
-            }
-            if (merged.isNotEmpty()) {
-                tmdbHomeRowsCache = merged.toMap()
-                scheduleUpdateCatalogRows()
+            // Resolve sources concurrently and publish each row the moment
+            // it lands: sequentially awaiting ~20 TMDB sources left Home
+            // on a black/empty screen for seconds at launch even though
+            // the first rows were ready almost immediately.
+            val pendingSources = sources.filter { resolver.sourceKey(it) !in merged }
+            coroutineScope {
+                pendingSources.forEach { source ->
+                    launch {
+                        val row = runCatching {
+                            // resolve() emits Loading first — take the terminal result.
+                            val result = resolver.resolve(source, 1)
+                                .first { it is NetworkResult.Success || it is NetworkResult.Error }
+                            (result as? NetworkResult.Success)?.data
+                        }.getOrNull() ?: return@launch
+                        // Home paging goes through addon catalogs; TMDB rows page via the
+                        // filter page instead, so never offer skip-based load-more here.
+                        merged[row.catalogId] = row.copy(supportsSkip = false)
+                        tmdbHomeRowsCache = merged.toMap()
+                        scheduleUpdateCatalogRows()
+                    }
+                }
             }
             if (merged.size < wantedKeys.size && attempt < 10) {
                 kotlinx.coroutines.delay(minOf(2000L * attempt, 15000L))

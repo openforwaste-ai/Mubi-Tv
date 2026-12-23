@@ -116,10 +116,12 @@ internal fun PlaybackStreamSelectionSection(
             subtitle = streamMaxQualityLabel(settings.streamAutoPlayMaxQuality),
             onClick = { onOpenDialog(PlaybackDialog.STREAM_MAX_QUALITY) }
         )
-        SettingsActionRow(
+        SliderSettingsItem(
             title = stringResource(R.string.autoplay_max_size),
-            subtitle = streamMaxSizeLabel(settings.streamAutoPlayMaxSizeMb),
-            onClick = { onOpenDialog(PlaybackDialog.STREAM_MAX_SIZE) }
+            values = STREAM_MAX_SIZE_OPTIONS_MB,
+            selected = nearestStreamMaxSizeOption(settings.streamAutoPlayMaxSizeMb),
+            valueText = streamMaxSizeLabel(settings.streamAutoPlayMaxSizeMb),
+            onValueChange = { sizeMb -> onUpdate { setStreamAutoPlayMaxSizeMb(sizeMb.toLong()) } }
         )
     }
 
@@ -444,14 +446,6 @@ internal fun AutoPlaySettingsDialogs(
             },
             onDismiss = onDismiss
         )
-        PlaybackDialog.STREAM_MAX_SIZE -> StreamMaxSizeDialog(
-            selectedSizeMb = settings.streamAutoPlayMaxSizeMb,
-            onSizeSelected = { sizeMb ->
-                onUpdate { setStreamAutoPlayMaxSizeMb(sizeMb) }
-                onDismiss()
-            },
-            onDismiss = onDismiss
-        )
         PlaybackDialog.NEXT_EPISODE_THRESHOLD_MODE -> NextEpisodeThresholdModeDialog(
             selectedMode = settings.nextEpisodeThresholdMode,
             onModeSelected = { mode ->
@@ -570,8 +564,31 @@ private fun streamMaxQualityLabel(quality: String): String =
 
 @Composable
 private fun streamMaxSizeLabel(sizeMb: Long): String =
-    if (sizeMb <= 0L) stringResource(R.string.autoplay_size_any)
-    else stringResource(R.string.autoplay_size_up_to_gb, (sizeMb / 1024L).toString())
+    when {
+        sizeMb <= 0L -> stringResource(R.string.autoplay_size_any)
+        sizeMb < 1024L -> stringResource(R.string.autoplay_size_up_to_mb, sizeMb.toString())
+        sizeMb % 1024L == 0L -> stringResource(R.string.autoplay_size_up_to_gb, (sizeMb / 1024L).toString())
+        else -> {
+            val tenths = sizeMb * 10L / 1024L
+            val gbText = if (tenths % 10L == 0L) (tenths / 10L).toString() else "${tenths / 10L}.${tenths % 10L}"
+            stringResource(R.string.autoplay_size_up_to_gb, gbText)
+        }
+    }
+
+/**
+ * Slider stops for the maximum stream size, in MB. 0 = any size (no
+ * limit); low end is fine-grained so sub-GB caps ("<1 GB") are possible,
+ * high end runs past 30 GB up to 64 GB.
+ */
+private val STREAM_MAX_SIZE_OPTIONS_MB = listOf(
+    0, 256, 512, 768, 1024, 1536, 2048, 3072, 4096, 5120, 6144, 8192,
+    10240, 15360, 16384, 20480, 25600, 30720, 32768, 40960, 65536
+)
+
+private fun nearestStreamMaxSizeOption(sizeMb: Long): Int {
+    val current = sizeMb.coerceIn(0L, 65536L).toInt()
+    return STREAM_MAX_SIZE_OPTIONS_MB.minByOrNull { kotlin.math.abs(it - current) } ?: 4096
+}
 
 @Composable
 private fun StreamMaxQualityDialog(
@@ -588,27 +605,6 @@ private fun StreamMaxQualityDialog(
         options = options,
         selectedValue = selectedQuality.uppercase(),
         onOptionSelected = onQualitySelected,
-        onDismiss = onDismiss,
-        width = 460.dp,
-        maxHeight = 320.dp
-    )
-}
-
-@Composable
-private fun StreamMaxSizeDialog(
-    selectedSizeMb: Long,
-    onSizeSelected: (Long) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val options = listOf(0L, 1024L, 2048L, 4096L, 8192L, 16384L, 32768L).map { sizeMb ->
-        SettingsPickerOption(sizeMb, streamMaxSizeLabel(sizeMb))
-    }
-
-    SettingsSingleChoiceDialog(
-        title = stringResource(R.string.autoplay_max_size),
-        options = options,
-        selectedValue = selectedSizeMb,
-        onOptionSelected = onSizeSelected,
         onDismiss = onDismiss,
         width = 460.dp,
         maxHeight = 320.dp

@@ -39,6 +39,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.CircularProgressIndicator
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -71,6 +72,21 @@ private data class HomePosterOptionsTarget(
 )
 
 private const val HOME_STABLE_GATE_TIMEOUT_MS = 5_000L
+
+/**
+ * Centered loading wheel shown while Home has no content yet (catalogs
+ * still resolving). Replaces the old blank/black wait so the page reads
+ * as loading instead of empty.
+ */
+@Composable
+private fun HomeLoadingWheel() {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        CircularProgressIndicator()
+    }
+}
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -294,12 +310,12 @@ fun HomeScreen(
             }
 
             uiState.isLoading && !hasAnyContent -> {
-                Unit
+                HomeLoadingWheel()
             }
 
             uiState.error == noAddonsError && uiState.catalogRows.isEmpty() -> {
                 if (!effectiveGateReleased) {
-                    Unit
+                    HomeLoadingWheel()
                 } else {
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -316,7 +332,7 @@ fun HomeScreen(
 
             uiState.error == noCatalogAddonsError && uiState.catalogRows.isEmpty() && !hasCollectionContent && !hasHeroContent -> {
                 if (!effectiveGateReleased) {
-                    Unit
+                    HomeLoadingWheel()
                 } else {
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -342,7 +358,7 @@ fun HomeScreen(
                 // Don't show "no catalogs" until the stable gate has released —
                 // addons may still be loading from remote after a cache clear.
                 if (!effectiveGateReleased) {
-                    Unit
+                    HomeLoadingWheel()
                 } else {
                     Box(
                         modifier = Modifier.fillMaxSize(),
