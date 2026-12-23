@@ -2565,13 +2565,14 @@ private fun MetaDetailsContent(
         }
     }
 
-    // Classic portrait hero artwork: the portrait poster, shown as a
-    // natural-aspect card at the top of the black page. Deliberately
-    // no .size() here: forcing an exact decode size distorted the
-    // poster; Coil loads the natural aspect and the card crops it.
-    val posterDataUrl = meta.poster?.takeIf { it.isNotBlank() }
-    val posterRequest = remember(localContext, posterDataUrl) {
-        posterDataUrl?.let { url ->
+    // Classic portrait hero artwork: the landscape backdrop at its
+    // natural aspect for the inset banner card. Deliberately no
+    // .size() here: forcing an exact decode size distorted artwork
+    // in earlier attempts; Coil loads the natural aspect and the
+    // banner's Crop only ever scales uniformly.
+    val classicArtworkUrl = backdropDataUrl?.takeIf { it.isNotBlank() }
+    val classicArtworkRequest = remember(localContext, classicArtworkUrl) {
+        classicArtworkUrl?.let { url ->
             ImageRequest.Builder(localContext)
                 .data(url)
                 .crossfade(400)
@@ -2680,7 +2681,7 @@ private fun MetaDetailsContent(
             backdropModifier = if (buttonBackdrop == null) Modifier else Modifier.hazeSource(buttonBackdrop),
             backdropRequest = backdropRequest,
             heroBackdropRequest = if (shouldShowSeedBackdropUnderlay) heroBackdropRequest else null,
-            posterRequest = posterRequest,
+            classicArtworkRequest = classicArtworkRequest,
             trailerUrl = trailerUrl,
             trailerAudioUrl = trailerAudioUrl,
             isTrailerPlaying = isTrailerPlaying,
@@ -3826,7 +3827,7 @@ private fun BackdropLayer(
     backdropModifier: Modifier = Modifier,
     backdropRequest: ImageRequest,
     heroBackdropRequest: ImageRequest? = null,
-    posterRequest: ImageRequest? = null,
+    classicArtworkRequest: ImageRequest? = null,
     trailerUrl: String?,
     trailerAudioUrl: String?,
     isTrailerPlaying: Boolean,
@@ -3919,26 +3920,26 @@ private fun BackdropLayer(
     // screen.
     val confinedPortrait = motion == null && isPortrait && com.nuvio.tv.ui.mobile.isTouchDevice()
     var posterCardRect by remember { mutableStateOf<Rect?>(null) }
-    // Classic portrait hero: poster card at the top of the black page
-    // (or the 16:9 backdrop strip when there is no poster), scrolling
-    // away with the page via the hero item's scroll offset.
+    // Classic portrait hero: inset 16:9 banner card at the top of
+    // the black page (or the full-width strip when there is no
+    // artwork), scrolling away with the page via the hero item's
+    // scroll offset.
+    val classicSidePadding = NuvioTheme.spacing.xxxl
     val portraitHeroHeight = classicHeroImageHeightDp(
         screenWidthDp = configuration.screenWidthDp.dp,
-        hasPoster = posterRequest != null
+        sidePaddingDp = classicSidePadding,
+        hasArtwork = classicArtworkRequest != null
     )
     val heroHeightPx = with(LocalDensity.current) { portraitHeroHeight.toPx() }
-    // The confined trailer keeps its landscape 16:9 strip at the very
-    // top of the hero, independent of the artwork area below it.
-    val trailerStripHeightPx = with(LocalDensity.current) {
-        (configuration.screenWidthDp * 9f / 16f).dp.toPx()
-    }
     val clampedHeroScrollPx = heroScrollOffsetPx.coerceIn(0f, heroHeightPx)
     val backdropImageModifier = if (classicPortraitCard) {
         // Only the fallback trailer player uses this in classic
-        // portrait, so it keeps the landscape trailer strip height.
+        // portrait: keep it on the inset banner geometry.
         pictureModifier
             .fillMaxWidth()
-            .height((configuration.screenWidthDp * 9f / 16f).dp)
+            .padding(top = ClassicHeroTopPadding, start = classicSidePadding, end = classicSidePadding)
+            .height(classicHeroBannerHeightDp(configuration.screenWidthDp.dp, classicSidePadding))
+            .clip(RoundedCornerShape(12.dp))
             .offset { IntOffset(0, -clampedHeroScrollPx.roundToInt()) }
             .onGloballyPositioned { coordinates ->
                 val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
@@ -3974,9 +3975,23 @@ private fun BackdropLayer(
     val classicPosterRect = if (classicPortraitCard) {
         with(LocalDensity.current) {
             val origin = backdropBoxOrigin ?: androidx.compose.ui.geometry.Offset.Zero
-            val stripWidthPx = configuration.screenWidthDp.dp.toPx()
-            val top = origin.y - clampedHeroScrollPx
-            Rect(origin.x, top, origin.x + stripWidthPx, top + trailerStripHeightPx)
+            val screenWidthPx = configuration.screenWidthDp.dp.toPx()
+            if (classicArtworkRequest != null) {
+                // Trailer confined to the inset banner rect.
+                val sidePadPx = classicSidePadding.toPx()
+                val bannerWidthPx = screenWidthPx - sidePadPx * 2
+                val top = origin.y + ClassicHeroTopPadding.toPx() - clampedHeroScrollPx
+                Rect(
+                    origin.x + sidePadPx,
+                    top,
+                    origin.x + sidePadPx + bannerWidthPx,
+                    top + bannerWidthPx * 9f / 16f
+                )
+            } else {
+                // Fallback strip geometry (no artwork).
+                val top = origin.y - clampedHeroScrollPx
+                Rect(origin.x, top, origin.x + screenWidthPx, top + screenWidthPx * 9f / 16f)
+            }
         }
     } else {
         null
@@ -4030,11 +4045,11 @@ private fun BackdropLayer(
                 Modifier.fillMaxSize()
             }
         ) {
-            // Classic portrait with poster artwork skips the landscape
-            // seed underlay: it would flash the stretched backdrop
-            // slice before the poster loads (black page shows instead).
+            // Classic portrait with banner artwork skips the seed
+            // underlay: it would flash the full-width backdrop behind
+            // the inset banner before the banner artwork loads.
             if (showHeroBackdropUnderlay && heroBackdropRequest != null &&
-                !(classicPortraitCard && posterRequest != null)
+                !(classicPortraitCard && classicArtworkRequest != null)
             ) {
                 AsyncImage(
                     model = heroBackdropRequest,
@@ -4046,17 +4061,21 @@ private fun BackdropLayer(
                 )
             }
             AsyncImage(
-                // Classic portrait with a poster shows the poster as a
-                // natural-aspect card at the top-start; every other
-                // layout keeps the landscape backdrop.
-                model = if (classicPortraitCard && posterRequest != null) posterRequest else backdropRequest,
+                // Classic portrait shows the backdrop as an inset 16:9
+                // banner card between the page margins; every other
+                // layout keeps the full-screen landscape backdrop.
+                model = if (classicPortraitCard && classicArtworkRequest != null) {
+                    classicArtworkRequest
+                } else {
+                    backdropRequest
+                },
                 contentDescription = null,
                 modifier = if (classicPortraitCard) {
-                    if (posterRequest != null) {
+                    if (classicArtworkRequest != null) {
                         Modifier
-                            .padding(top = ClassicPosterTopPadding, start = NuvioTheme.spacing.xxxl)
-                            .width(classicPosterCardWidthDp(configuration.screenWidthDp.dp))
-                            .height(classicPosterCardHeightDp(configuration.screenWidthDp.dp))
+                            .fillMaxWidth()
+                            .padding(top = ClassicHeroTopPadding, start = classicSidePadding, end = classicSidePadding)
+                            .height(classicHeroBannerHeightDp(configuration.screenWidthDp.dp, classicSidePadding))
                             .clip(RoundedCornerShape(12.dp))
                     } else {
                         Modifier.fillMaxSize()
@@ -4074,8 +4093,8 @@ private fun BackdropLayer(
                 alignment = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) Alignment.TopCenter else Alignment.TopEnd
             )
             // The fade-to-black overlays belong to the full-width strip;
-            // the poster card keeps its crisp edges on the black page.
-            if (classicPortraitCard && posterRequest == null) {
+            // the banner card keeps its crisp edges on the black page.
+            if (classicPortraitCard && classicArtworkRequest == null) {
                 // Modern-style transition: fade the hero into the black
                 // page background instead of ending at a hard card edge,
                 // with a slight top shade under the status bar.

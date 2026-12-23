@@ -121,23 +121,27 @@ internal val LocalHeroActionUp = staticCompositionLocalOf { FocusRequester.Cance
  * (BackdropLayer) so the two never disagree about where the artwork
  * ends and the content below it begins.
  *
- * With poster artwork the hero is a natural 2:3 poster card at the
- * top-start of the black page (below the status bar), content below
- * it. The landscape backdrop stretched into a full-width strip read
- * as distorted, and a full-bleed portrait crop distorted the poster
- * and left a black gap under the confined trailer — a card at the
- * poster's own aspect ratio avoids both. Without a poster it falls
- * back to the 16:9 backdrop strip.
+ * The hero is an inset landscape banner card: backdrop artwork at
+ * true 16:9 between the page's side margins, rounded corners, on
+ * the black page below the status bar, content below it. The
+ * earlier attempts all read as stretched on device — the backdrop
+ * cropped into a full-width strip, a full-bleed portrait crop of
+ * the poster, and a vertical 2:3 poster card. An inset 16:9 banner
+ * at its natural aspect is none of those. Without artwork it falls
+ * back to the full-width 16:9 strip.
  */
-internal val ClassicPosterTopPadding: Dp = 32.dp
+internal val ClassicHeroTopPadding: Dp = 28.dp
 
-internal fun classicPosterCardWidthDp(screenWidthDp: Dp): Dp = screenWidthDp * 0.52f
+internal fun classicHeroBannerHeightDp(screenWidthDp: Dp, sidePaddingDp: Dp): Dp =
+    (screenWidthDp - sidePaddingDp * 2) * 9f / 16f
 
-internal fun classicPosterCardHeightDp(screenWidthDp: Dp): Dp = classicPosterCardWidthDp(screenWidthDp) * 1.5f
-
-internal fun classicHeroImageHeightDp(screenWidthDp: Dp, hasPoster: Boolean): Dp =
-    if (hasPoster) {
-        ClassicPosterTopPadding + classicPosterCardHeightDp(screenWidthDp)
+internal fun classicHeroImageHeightDp(
+    screenWidthDp: Dp,
+    sidePaddingDp: Dp,
+    hasArtwork: Boolean
+): Dp =
+    if (hasArtwork) {
+        ClassicHeroTopPadding + classicHeroBannerHeightDp(screenWidthDp, sidePaddingDp)
     } else {
         screenWidthDp * 9f / 16f
     }
@@ -250,7 +254,7 @@ fun HeroContentSection(
             screenHeight - CinemaDetailSize.HeroShort
         }
     } else if (screenHeight > LocalConfiguration.current.screenWidthDp.dp) {
-        // Classic portrait: poster card at the top (see BackdropLayer)
+        // Classic portrait: inset banner card at the top (see BackdropLayer)
         // on the black page, with the logo/buttons/info block below it
         // instead of overlaying the artwork. Height = artwork height
         // + allowance for the bottom-aligned content block. While a
@@ -259,18 +263,27 @@ fun HeroContentSection(
         // directly below the video instead of across a black gap.
         val screenWidth = LocalConfiguration.current.screenWidthDp.dp
         val stripHeight = screenWidth * 9f / 16f
-        val hasPoster = !meta.poster.isNullOrBlank()
+        val hasArtwork = !(meta.backdropUrl ?: meta.poster).isNullOrBlank()
+        val sidePadding = NuvioTheme.spacing.xxxl
         val imageHeight = classicHeroImageHeightDp(
             screenWidthDp = screenWidth,
-            hasPoster = hasPoster
+            sidePaddingDp = sidePadding,
+            hasArtwork = hasArtwork
         )
         val confinedTrailer = isTrailerPlaying && com.nuvio.tv.ui.mobile.isTouchDevice()
         if (confinedTrailer) {
-            (stripHeight + 170.dp).coerceIn(320.dp, 560.dp)
+            // Hero shrinks to just under the inset trailer banner so
+            // the logo sits directly below the video, no black gap.
+            val bannerHeight = if (hasArtwork) {
+                ClassicHeroTopPadding + classicHeroBannerHeightDp(screenWidth, sidePadding)
+            } else {
+                stripHeight
+            }
+            (bannerHeight + 170.dp).coerceIn(320.dp, 560.dp)
         } else {
-            // Poster card has crisp edges (no fade zone for the logo
+            // Banner card has crisp edges (no fade zone for the logo
             // to overlap), so its content allowance is larger.
-            val allowance = if (hasPoster) 260.dp else 210.dp
+            val allowance = if (hasArtwork) 230.dp else 210.dp
             val maxHeroHeight = (screenHeight - 48.dp).coerceAtLeast(imageHeight + 160.dp)
             (imageHeight + allowance).coerceIn(320.dp, maxHeroHeight)
         }
