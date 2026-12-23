@@ -24,7 +24,7 @@ trailers, or promos.
 | 7 | CineJoy | cinejoy.pk | ✅ created (`providers/cinejoy.js`) |
 | 8 | AllFlix | allflix.org | ✅ created (`providers/allflix.js`) — tested first: TMDB-ID routes + SSR titles verified; site backend = BingeAPI embeds |
 | 9 | Movisu | movisu.app | ✅ created (`providers/movisu.js`) — tested first: SSR detail titles + TMDB-ID routes verified; player backend not exposed to fetching |
-| 10 | — | — | pending (only added if it passes testing) |
+| 10 | Daoban | daoban.lol | ✅ created (`providers/daoban.js`) — tested first: SSR detail titles + TMDB-ID routes verified; internal servers not exposed to fetching |
 
 Removed after review (unlikely to work as intended): Cyneva
 (dead VidLink leg + unverified Vidy), BingeBang (no site
