@@ -3,7 +3,7 @@
     "name": "AllFlix",
     "internalName": "allflix",
     "description": "Mubi TV DEX provider for AllFlix",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -14,13 +14,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/allflix.cs3",
-    "fileSize": 28612
+    "fileSize": 29166
   },
   {
     "name": "Atlantic",
     "internalName": "atlantic",
     "description": "Mubi TV DEX provider for Atlantic",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -31,13 +31,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/atlantic.cs3",
-    "fileSize": 28604
+    "fileSize": 29169
   },
   {
     "name": "BoredFlix",
     "internalName": "boredflix",
     "description": "Mubi TV DEX provider for BoredFlix",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -48,13 +48,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/boredflix.cs3",
-    "fileSize": 28682
+    "fileSize": 29244
   },
   {
     "name": "CineBros",
     "internalName": "cinebros",
     "description": "Mubi TV DEX provider for CineBros",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -65,13 +65,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/cinebros.cs3",
-    "fileSize": 28629
+    "fileSize": 29172
   },
   {
     "name": "CineJoy",
     "internalName": "cinejoy",
     "description": "Mubi TV DEX provider for CineJoy",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -82,13 +82,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/cinejoy.cs3",
-    "fileSize": 28635
+    "fileSize": 29178
   },
   {
     "name": "CineVids",
     "internalName": "cinevids",
     "description": "Mubi TV DEX provider for CineVids",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -99,13 +99,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/cinevids.cs3",
-    "fileSize": 28605
+    "fileSize": 29161
   },
   {
     "name": "Cinevu",
     "internalName": "cinevu",
     "description": "Mubi TV DEX provider for Cinevu",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -116,13 +116,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/cinevu.cs3",
-    "fileSize": 28600
+    "fileSize": 29148
   },
   {
     "name": "Dulo",
     "internalName": "dulo",
     "description": "Mubi TV DEX provider for Dulo",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -133,13 +133,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/dulo.cs3",
-    "fileSize": 28608
+    "fileSize": 29158
   },
   {
     "name": "Filmex",
     "internalName": "filmex",
     "description": "Mubi TV DEX provider for Filmex",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -150,13 +150,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/filmex.cs3",
-    "fileSize": 28697
+    "fileSize": 29240
   },
   {
     "name": "Flickbuff",
     "internalName": "flickbuff",
     "description": "Mubi TV DEX provider for Flickbuff",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -167,13 +167,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/flickbuff.cs3",
-    "fileSize": 28621
+    "fileSize": 29178
   },
   {
     "name": "Flixbaba",
     "internalName": "flixbaba",
     "description": "Mubi TV DEX provider for Flixbaba",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -184,13 +184,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/flixbaba.cs3",
-    "fileSize": 28686
+    "fileSize": 29237
   },
   {
     "name": "Flixeo",
     "internalName": "flixeo",
     "description": "Mubi TV DEX provider for Flixeo",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -201,13 +201,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/flixeo.cs3",
-    "fileSize": 28690
+    "fileSize": 29229
   },
   {
     "name": "FlyStream",
     "internalName": "flystream",
     "description": "Mubi TV DEX provider for FlyStream",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -218,13 +218,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/flystream.cs3",
-    "fileSize": 28607
+    "fileSize": 29171
   },
   {
     "name": "FPrime",
     "internalName": "fprime",
     "description": "Mubi TV DEX provider for FPrime",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -235,13 +235,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/fprime.cs3",
-    "fileSize": 28628
+    "fileSize": 29191
   },
   {
     "name": "Ghostflix",
     "internalName": "ghostflix",
     "description": "Mubi TV DEX provider for Ghostflix",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -252,13 +252,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/ghostflix.cs3",
-    "fileSize": 28600
+    "fileSize": 29175
   },
   {
     "name": "MovieNerds",
     "internalName": "movienerds",
     "description": "Mubi TV DEX provider for MovieNerds",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -269,13 +269,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/movienerds.cs3",
-    "fileSize": 28632
+    "fileSize": 29142
   },
   {
     "name": "Nexa",
     "internalName": "nexa",
     "description": "Mubi TV DEX provider for Nexa",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -286,13 +286,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/nexa.cs3",
-    "fileSize": 28606
+    "fileSize": 29132
   },
   {
     "name": "Nova",
     "internalName": "nova",
     "description": "Mubi TV DEX provider for Nova",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -303,13 +303,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/nova.cs3",
-    "fileSize": 28568
+    "fileSize": 29105
   },
   {
     "name": "Reelix",
     "internalName": "reelix",
     "description": "Mubi TV DEX provider for Reelix",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -320,13 +320,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/reelix.cs3",
-    "fileSize": 28456
+    "fileSize": 28835
   },
   {
     "name": "Rive",
     "internalName": "rive",
     "description": "Mubi TV DEX provider for Rive",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -337,13 +337,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/rive.cs3",
-    "fileSize": 28562
+    "fileSize": 29119
   },
   {
     "name": "Rivo",
     "internalName": "rivo",
     "description": "Mubi TV DEX provider for Rivo",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -354,13 +354,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/rivo.cs3",
-    "fileSize": 28642
+    "fileSize": 29176
   },
   {
     "name": "Sinya",
     "internalName": "sinya",
     "description": "Mubi TV DEX provider for Sinya",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -371,13 +371,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/sinya.cs3",
-    "fileSize": 28638
+    "fileSize": 29201
   },
   {
     "name": "Vexo",
     "internalName": "vexo",
     "description": "Mubi TV DEX provider for Vexo",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -388,13 +388,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/vexo.cs3",
-    "fileSize": 28570
+    "fileSize": 29110
   },
   {
     "name": "WolfTV",
     "internalName": "wolftv",
     "description": "Mubi TV DEX provider for WolfTV",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -405,13 +405,13 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/wolftv.cs3",
-    "fileSize": 27987
+    "fileSize": 29134
   },
   {
     "name": "Zenox",
     "internalName": "zenox",
     "description": "Mubi TV DEX provider for Zenox",
-    "version": 2,
+    "version": 4,
     "apiVersion": 1,
     "status": 1,
     "authors": [
@@ -422,6 +422,6 @@
       "TvSeries"
     ],
     "url": "https://raw.githubusercontent.com/openforwaste-ai/Nuvio/arena/e7af0ab3-nuvio/mubidex/dist/zenox.cs3",
-    "fileSize": 28573
+    "fileSize": 29113
   }
 ]
