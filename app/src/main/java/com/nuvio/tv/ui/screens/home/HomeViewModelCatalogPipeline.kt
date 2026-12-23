@@ -440,7 +440,21 @@ internal fun HomeViewModel.observeInstalledAddonsPipeline() {
 internal fun HomeViewModel.schedulePlaceholderCatalogError() {
     placeholderCatalogErrorJob?.cancel()
     placeholderCatalogErrorJob = viewModelScope.launch {
-        delay(12_000L)
+        // First run has no manifest cache: the initial fetch can fail
+        // or crawl. Retry the missing manifests from here (a success
+        // caches and re-emits in the repository, rerunning the
+        // pipeline, which cancels this job) before concluding.
+        var attempt = 0
+        while (true) {
+            delay(if (attempt == 0) 12_000L else 15_000L)
+            if (_uiState.value.catalogRows.isNotEmpty() || !_uiState.value.isLoading) return@launch
+            val missing = addonsCache.filter { it.version.isBlank() }
+            if (missing.isEmpty() || attempt >= 2) break
+            attempt++
+            missing.forEach { addon ->
+                runCatching { addonRepository.fetchAddon(addon.baseUrl) }
+            }
+        }
         if (_uiState.value.catalogRows.isEmpty() && _uiState.value.isLoading) {
             catalogsLoadInProgress = false
             _uiState.update {
