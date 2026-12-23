@@ -22,6 +22,8 @@ trailers, or promos.
 | 5 | FPrime | fprime.at | ✅ created (`providers/fprime.js`) |
 | 6 | Zenox | zenox.pw | ✅ created (`providers/zenox.js`) |
 | 7 | CineJoy | cinejoy.pk | ✅ created (`providers/cinejoy.js`) |
+| 8 | AllFlix | allflix.org | ✅ created (`providers/allflix.js`) — tested first: TMDB-ID routes + SSR titles verified; site backend = BingeAPI embeds |
+| 9 | — | — | pending (only added if it passes testing) |
 
 Removed after review (unlikely to work as intended): Cyneva
 (dead VidLink leg + unverified Vidy), BingeBang (no site
