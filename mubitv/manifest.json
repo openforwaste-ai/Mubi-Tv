@@ -68,6 +68,19 @@
       "formats": ["m3u8", "mpd", "mp4"],
       "logo": "https://reelix.ac/favicon.ico",
       "contentLanguage": ["en"]
+    },
+    {
+      "id": "fprime",
+      "name": "FPrime",
+      "description": "FPrime (fprime.at) streams via play backends, matched by TMDB ID",
+      "version": "1.0.0",
+      "author": "Mubi TV",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/fprime.js",
+      "enabled": true,
+      "formats": ["m3u8", "mpd", "mp4"],
+      "logo": "https://fprime.at/favicon.ico",
+      "contentLanguage": ["en"]
     }
   ]
 }
