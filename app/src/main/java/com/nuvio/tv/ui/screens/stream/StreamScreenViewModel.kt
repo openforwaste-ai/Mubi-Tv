@@ -282,11 +282,13 @@ class StreamScreenViewModel @Inject constructor(
                         }
                         val updatedAllStreams = updatedAddonStreams.flattenInSearchOrder()
                         val currentFilter = state.selectedAddonFilter
-                        val fullFiltered = groupStreamsByProvider((if (currentFilter == null.filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)) {
-                            updatedAllStreams
-                        } else {
-                            updatedAllStreams.filter { it.addonGroupName == currentFilter }
-                        })
+                        val fullFiltered = groupStreamsByProvider(
+                            (if (currentFilter == null) {
+                                updatedAllStreams
+                            } else {
+                                updatedAllStreams.filter { it.addonGroupName == currentFilter }
+                            }).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
+                        )
                         streamFilterFullList = fullFiltered
                         val pageEnd = state.filteredStreams.size
                             .coerceAtLeast(STREAM_FILTER_PAGE_SIZE.coerceAtMost(fullFiltered.size))
@@ -1017,11 +1019,13 @@ class StreamScreenViewModel @Inject constructor(
                 }
 
                 val currentFilter = _uiState.value.selectedAddonFilter?.takeIf { it in availableAddons }
-                val fullFiltered = groupStreamsByProvider((if (currentFilter == null.filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)) {
-                    allStreams
-                } else {
-                    allStreams.filter { it.addonGroupName == currentFilter }
-                })
+                val fullFiltered = groupStreamsByProvider(
+                    (if (currentFilter == null) {
+                        allStreams
+                    } else {
+                        allStreams.filter { it.addonGroupName == currentFilter }
+                    }).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
+                )
                 streamFilterFullList = fullFiltered
                 val currentPageSize = _uiState.value.filteredStreams.size
                 val isFirstLoad = currentPageSize == 0
@@ -1132,11 +1136,13 @@ class StreamScreenViewModel @Inject constructor(
                                     addonStreams.streams
                                 }
                                 val currentFilter = state.selectedAddonFilter
-                                val fullFiltered = groupStreamsByProvider((if (currentFilter == null.filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)) {
-                                    updatedAllStreams
-                                } else {
-                                    updatedAllStreams.filter { it.addonGroupName == currentFilter }
-                                })
+                                val fullFiltered = groupStreamsByProvider(
+                                    (if (currentFilter == null) {
+                                        updatedAllStreams
+                                    } else {
+                                        updatedAllStreams.filter { it.addonGroupName == currentFilter }
+                                    }).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
+                                )
                                 streamFilterFullList = fullFiltered
                                 val pageEnd = state.filteredStreams.size
                                     .coerceAtLeast(STREAM_FILTER_PAGE_SIZE.coerceAtMost(fullFiltered.size))
@@ -1658,11 +1664,13 @@ class StreamScreenViewModel @Inject constructor(
             if (state.selectedAddonFilter == addonName) {
                 return@updateUiStateIfChanged state
             }
-            val fullFiltered = groupStreamsByProvider((if (addonName == null.filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)) {
-                state.allStreams
-            } else {
-                state.allStreams.filter { it.addonGroupName == addonName }
-            })
+            val fullFiltered = groupStreamsByProvider(
+                (if (addonName == null) {
+                    state.allStreams
+                } else {
+                    state.allStreams.filter { it.addonGroupName == addonName }
+                }).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
+            )
             streamFilterFullList = fullFiltered
             val paginatedStreams = if (fullFiltered.size > STREAM_FILTER_PAGE_SIZE) {
                 fullFiltered.subList(0, STREAM_FILTER_PAGE_SIZE)
