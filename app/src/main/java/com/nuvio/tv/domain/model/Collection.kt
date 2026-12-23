@@ -145,6 +145,18 @@ val tmdbDiscoverPresetSources: List<Pair<String, TmdbCollectionSource>> = listOf
         sortBy = TmdbCollectionSort.VOTE_AVERAGE_DESC.value,
         filters = TmdbCollectionFilters(voteCountGte = 300)
     ),
+    "Latest Movies" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Latest Movies",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        sortBy = TmdbCollectionSort.RELEASE_DATE_DESC.value,
+        filters = TmdbCollectionFilters(voteCountGte = 100)
+    ),
+    "Latest TV Shows" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Latest TV Shows",
+        mediaType = TmdbCollectionMediaType.TV,
+        sortBy = TmdbCollectionSort.FIRST_AIR_DATE_DESC.value,
+        filters = TmdbCollectionFilters(voteCountGte = 50)
+    ),
     "Action" to TmdbCollectionSource(
         TmdbCollectionSourceType.DISCOVER, "Action",
         mediaType = TmdbCollectionMediaType.MOVIE,

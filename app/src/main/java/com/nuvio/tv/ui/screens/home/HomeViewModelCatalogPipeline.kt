@@ -10,6 +10,8 @@ import com.nuvio.tv.domain.model.CatalogRow
 import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.model.HomeLayout
 import com.nuvio.tv.domain.model.TmdbCollectionSource
+import com.nuvio.tv.domain.model.TmdbCollectionSort
+import com.nuvio.tv.domain.model.TmdbCollectionSourceType
 import com.nuvio.tv.core.sync.disableAllAddonCatalogsOnHome
 import com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey
 import com.nuvio.tv.domain.model.CollectionFolder
@@ -79,6 +81,20 @@ internal fun HomeViewModel.observeCollectionsPipeline() {
             }
     }
 }
+
+/** Sorts that count as "latest / trending" for the hero pool. */
+private val HERO_DISCOVER_SORTS = setOf(
+    TmdbCollectionSort.POPULAR_DESC.value,
+    TmdbCollectionSort.RELEASE_DATE_DESC.value,
+    TmdbCollectionSort.FIRST_AIR_DATE_DESC.value
+)
+
+/**
+ * Latest/trending Discover source: popularity-sorted ("trending now") or
+ * release-date sorted ("latest"), for movies and series alike.
+ */
+private fun TmdbCollectionSource.isLatestOrTrendingDiscover(): Boolean =
+    sourceType == TmdbCollectionSourceType.DISCOVER && sortBy in HERO_DISCOVER_SORTS
 
 /** True when every source in this collection is a TMDB source. */
 private fun Collection.isAllTmdbSources(): Boolean {
@@ -150,12 +166,32 @@ internal fun HomeViewModel.maybeSeedTmdbDiscoverHome() {
     viewModelScope.launch {
         // One-time setup gated by a persisted marker: transition-detection
         // between debounced emissions raced (the pack could land inside
-        // the debounce window and the disable step never ran).
-        if (layoutPreferenceDataStore.tmdbDiscoverDefaultApplied.first()) return@launch
+        // the debounce window and the disable step never ran). Every step
+        // below is idempotent and self-healing, so a setup that landed
+        // half-applied (marker set but keys written where Home never
+        // reads them, pack present but not pinned) converges on a later
+        // launch instead of sticking forever.
         val packTitle = appContext.getString(R.string.collections_tmdb_pack_title)
-        val titles = collectionsDataStore.collections.first().map { it.title }
-        if (packTitle !in titles) {
-            seedTmdbDiscoverPackOnce(packTitle)
+        val pack = collectionsDataStore.collections.first()
+            .firstOrNull { it.title == packTitle }
+        if (pack == null) {
+            if (!layoutPreferenceDataStore.tmdbDiscoverDefaultApplied.first()) {
+                seedTmdbDiscoverPackOnce(packTitle)
+            }
+            return@launch
+        }
+        if (!pack.pinToTop) {
+            runCatching { collectionsDataStore.updateCollection(pack.copy(pinToTop = true)) }
+        }
+        if (layoutPreferenceDataStore.tmdbDiscoverDefaultApplied.first()) {
+            // Heal a stuck setup: marker applied but no addon catalog is
+            // disabled at all — the disable write never landed where Home
+            // reads it. Re-running only unions keys, so it is safe.
+            val disabledKeys = layoutPreferenceDataStore.disabledHomeCatalogKeys.first()
+            val hasDisabledAddonCatalog = disabledKeys.any { key ->
+                !key.startsWith("collection_") && !key.startsWith("tmdbdiscover_")
+            }
+            if (!hasDisabledAddonCatalog) disableAddonCatalogsForTmdbDiscover()
             return@launch
         }
         disableAddonCatalogsForTmdbDiscover()
@@ -975,24 +1011,29 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
         val fallbackHeroItemsFromSelectedCatalogs = slotShuffled(
             selectedHeroRows, { true }, currentHeroOrder
         )
-        // When orderedRows is empty (all catalogs disabled), include any
-        // hero-only loaded catalogs as fallback hero sources.
-        // TMDB discover rows carry backdrops too; include them so the hero
-        // still renders when every addon catalog is disabled on Home.
-        val tmdbHeroRows = tmdbHomeRowsCache.values.toList()
-        val allHeroFallbackRows = (if (orderedRows.isNotEmpty()) {
-            orderedRows
+        // Hero fallback pool: TMDB latest/trending rows ONLY (popularity
+        // or release-date sorted Discover, movies + series). Addon
+        // catalogs are never hero fallbacks — pooling every home row (or
+        // every loaded catalog) is what produced the random-poster hero.
+        // Explicit hero catalog selections above still win when the user
+        // configured them, and fall through to this pool when empty.
+        val heroSourceKeys = collectionsCache
+            .flatMap { it.folders }
+            .flatMap { it.sources }
+            .filterIsInstance<TmdbCollectionSource>()
+            .filter { it.isLatestOrTrendingDiscover() }
+            .mapNotNull { tmdbCollectionSourceResolver?.sourceKey(it) }
+            .toSet()
+        val tmdbHeroRows = tmdbHomeRowsCache
+            .filterKeys { it in heroSourceKeys }
+            .values
+            .toList()
+        val allHeroFallbackRows = if (hideUnreleased) {
+            val today = LocalDate.now()
+            tmdbHeroRows.map { it.filterReleasedItems(today) }
         } else {
-            val nonOrderedRows = catalogSnapshot.keys
-                .filter { it !in orderedKeySet }
-                .mapNotNull { catalogSnapshot[it] }
-            if (hideUnreleased) {
-                val today = LocalDate.now()
-                nonOrderedRows.map { it.filterReleasedItems(today) }
-            } else {
-                nonOrderedRows
-            }
-        }) + tmdbHeroRows
+            tmdbHeroRows
+        }
         val fallbackHeroItemsWithArtwork = slotShuffled(
             allHeroFallbackRows, { it.hasHeroArtwork() }, currentHeroOrder
         )
