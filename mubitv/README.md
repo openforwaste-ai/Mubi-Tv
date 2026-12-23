@@ -16,12 +16,14 @@ trailers, or promos.
 | # | Provider | Site | Status |
 |---|----------|------|--------|
 | 1 | WolfTV | wolftv.st | ✅ created (`providers/wolftv.js`) |
-| 2 | Cyneva | cyneva.space | ✅ created (`providers/cyneva.js`) |
-| 3 | CineBros | cinebros.net | ✅ created (`providers/cinebros.js`) |
-| 4 | CineVids | cinevids.org | ✅ created (`providers/cinevids.js`) |
-| 5 | Reelix | reelix.ac | ✅ created (`providers/reelix.js`) |
-| 6 | FPrime | fprime.at | ✅ created (`providers/fprime.js`) |
-| 7 | Zenox | zenox.pw | ✅ created (`providers/zenox.js`) |
-| 8 | BingeBang | bingebang.sx | ✅ created (`providers/bingebang.js`) — VPN-free: never contacts the site (geo-blocked in IN), TMDB-ID backends only |
-| 9 | CineJoy | cinejoy.pk | ✅ created (`providers/cinejoy.js`) |
-| 10 | Vivarium | vivarium.st | ✅ created (`providers/vivarium.js`) |
+| 2 | CineBros | cinebros.net | ✅ created (`providers/cinebros.js`) |
+| 3 | CineVids | cinevids.org | ✅ created (`providers/cinevids.js`) |
+| 4 | Reelix | reelix.ac | ✅ created (`providers/reelix.js`) |
+| 5 | FPrime | fprime.at | ✅ created (`providers/fprime.js`) |
+| 6 | Zenox | zenox.pw | ✅ created (`providers/zenox.js`) |
+| 7 | CineJoy | cinejoy.pk | ✅ created (`providers/cinejoy.js`) |
+
+Removed after review (unlikely to work as intended): Cyneva
+(dead VidLink leg + unverified Vidy), BingeBang (no site
+verification possible), Vivarium (JS-only site; title check
+unreliable).
