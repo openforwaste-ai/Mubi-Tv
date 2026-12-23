@@ -422,6 +422,23 @@ fun <T> TvReorderList(
         return true
     }
 
+    // Touch-drag callers reorder the backing items directly (bypassing
+    // performMove). Sync those external steps into the animated slot
+    // order so the moving row visibly travels with the drag instead of
+    // staying pinned at its start slot until the move is confirmed.
+    LaunchedEffect(itemKeys, movingKey) {
+        val activeKey = movingKey ?: return@LaunchedEffect
+        if (itemKeys == slotOrderKeys) return@LaunchedEffect
+        if (activeKey !in itemKeys || activeKey !in slotOrderKeys) return@LaunchedEffect
+        if (itemKeys.toSet() != slotOrderKeys.toSet()) return@LaunchedEffect
+        val oldIndex = slotOrderKeys.indexOf(activeKey)
+        val newIndex = itemKeys.indexOf(activeKey)
+        if (oldIndex != newIndex) {
+            animateMove(activeKey, oldIndex, newIndex)
+            keepNeighborVisible(newIndex, if (newIndex > oldIndex) 1 else -1)
+        }
+    }
+
     fun confirmFromUi(fromOkKey: Boolean) {
         val activeKey = movingKey ?: return
         stopRepeat()

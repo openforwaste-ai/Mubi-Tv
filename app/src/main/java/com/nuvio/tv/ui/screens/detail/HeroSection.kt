@@ -142,9 +142,9 @@ internal fun classicHeroBannerHeightDp(screenWidthDp: Dp, sidePaddingDp: Dp): Dp
  * much width.
  */
 internal fun classicHeroSidePaddingDp(screenWidthDp: Dp, pageSidePaddingDp: Dp): Dp {
-    val wanted = screenWidthDp * 0.09f
+    val wanted = screenWidthDp * 0.15f
     val base = if (wanted > pageSidePaddingDp) wanted else pageSidePaddingDp
-    return if (base > 56.dp) 56.dp else base
+    return if (base > 64.dp) 64.dp else base
 }
 
 internal fun classicHeroImageHeightDp(

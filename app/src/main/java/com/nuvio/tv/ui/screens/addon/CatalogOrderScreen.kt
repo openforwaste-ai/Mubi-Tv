@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -54,6 +55,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -61,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.Border
@@ -197,7 +200,7 @@ fun CatalogOrderScreen(
                         isMoving = isMoving,
                         onStartMove = onStartMove,
                         onConfirmMove = onConfirmMove,
-                        onMoveStep = { direction -> viewModel.moveDuringDrag(item.key, direction) },
+                        onMoveStep = { direction -> viewModel.moveDuringDrag(item.key, direction) != null },
                         viewportHeightPx = viewportHeightPx,
                         onDragActiveChange = { active -> touchDragging = active },
                         onEdgeScroll = { dy -> reorderScope.launch { reorderScrollState.animateScrollBy(dy) } },
@@ -347,7 +350,7 @@ private fun CatalogOrderCard(
     isMoving: Boolean,
     onStartMove: () -> Unit,
     onConfirmMove: () -> Unit,
-    onMoveStep: (Int) -> Unit,
+    onMoveStep: (Int) -> Boolean,
     viewportHeightPx: Int,
     onDragActiveChange: (Boolean) -> Unit,
     onEdgeScroll: (Float) -> Unit,
@@ -376,13 +379,19 @@ private fun CatalogOrderCard(
     val gripScope = rememberCoroutineScope()
     var cardHeightPx by remember { mutableIntStateOf(0) }
     var gripWindowTopPx by remember { mutableFloatStateOf(0f) }
-    var dragAccumPx by remember { mutableFloatStateOf(0f) }
+    var totalDragPx by remember { mutableFloatStateOf(0f) }
+    var dragStepsApplied by remember { mutableIntStateOf(0) }
+    var dragVisualPx by remember { mutableFloatStateOf(0f) }
     var dragMoved by remember { mutableStateOf(false) }
     var suppressGripClick by remember { mutableStateOf(false) }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            // While grip-dragging, the tile follows the finger between
+            // slot swaps (remainder past the applied steps); the list
+            // itself animates the slot change underneath.
+            .offset { IntOffset(0, dragVisualPx.roundToInt()) }
             .onSizeChanged { cardHeightPx = it.height },
         colors = CardDefaults.cardColors(containerColor = cardColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -517,7 +526,9 @@ private fun CatalogOrderCard(
                             .pointerInput(item.key) {
                                 detectDragGestures(
                                     onDragStart = {
-                                        dragAccumPx = 0f
+                                        totalDragPx = 0f
+                                        dragStepsApplied = 0
+                                        dragVisualPx = 0f
                                         dragMoved = false
                                         suppressGripClick = false
                                         onDragActiveChange(true)
@@ -533,18 +544,25 @@ private fun CatalogOrderCard(
                                         } else {
                                             with(dragDensity) { 72.dp.roundToPx().toFloat() }
                                         }) + spacingPx
-                                        dragAccumPx += dragAmount.y
+                                        totalDragPx += dragAmount.y
+                                        // Swap slots when the dragged
+                                        // tile's center crosses into the
+                                        // next slot (half-row thresholds),
+                                        // and keep the tile stuck to the
+                                        // finger between swaps via
+                                        // dragVisualPx (card offset above).
                                         var stepped = false
-                                        while (dragAccumPx >= stepPx) {
-                                            onMoveStep(1)
-                                            dragAccumPx -= stepPx
+                                        while (totalDragPx >= (dragStepsApplied + 0.5f) * stepPx) {
+                                            if (!onMoveStep(1)) break
+                                            dragStepsApplied++
                                             stepped = true
                                         }
-                                        while (dragAccumPx <= -stepPx) {
-                                            onMoveStep(-1)
-                                            dragAccumPx += stepPx
+                                        while (totalDragPx <= (dragStepsApplied - 0.5f) * stepPx) {
+                                            if (!onMoveStep(-1)) break
+                                            dragStepsApplied--
                                             stepped = true
                                         }
+                                        dragVisualPx = totalDragPx - dragStepsApplied * stepPx
                                         if (stepped) {
                                             dragMoved = true
                                             suppressGripClick = true
@@ -563,7 +581,9 @@ private fun CatalogOrderCard(
                                     },
                                     onDragEnd = {
                                         onDragActiveChange(false)
-                                        dragAccumPx = 0f
+                                        totalDragPx = 0f
+                                        dragStepsApplied = 0
+                                        dragVisualPx = 0f
                                         if (dragMoved) onConfirmMove()
                                         dragMoved = false
                                         gripScope.launch {
@@ -573,7 +593,9 @@ private fun CatalogOrderCard(
                                     },
                                     onDragCancel = {
                                         onDragActiveChange(false)
-                                        dragAccumPx = 0f
+                                        totalDragPx = 0f
+                                        dragStepsApplied = 0
+                                        dragVisualPx = 0f
                                         if (dragMoved) onConfirmMove()
                                         dragMoved = false
                                         gripScope.launch {
