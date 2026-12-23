@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -199,7 +200,7 @@ fun CatalogOrderScreen(
                         onMoveStep = { direction -> viewModel.moveDuringDrag(item.key, direction) },
                         viewportHeightPx = viewportHeightPx,
                         onDragActiveChange = { active -> touchDragging = active },
-                        onEdgeScroll = { dy -> reorderScope.launch { reorderScrollState.scrollBy(dy) } },
+                        onEdgeScroll = { dy -> reorderScope.launch { reorderScrollState.animateScrollBy(dy) } },
                         onPinnedMoveAttempt = {
                             pinnedNoticeMessage = pinToMoveNotice
                             pinnedNoticeNonce++
