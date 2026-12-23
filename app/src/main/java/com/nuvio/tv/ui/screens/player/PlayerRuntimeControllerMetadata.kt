@@ -128,7 +128,10 @@ internal fun PlayerRuntimeController.updateEpisodeDescription() {
  */
 internal fun PlayerRuntimeController.enrichCastFromTmdbIfNeeded(id: String?, type: String?) {
     if (id.isNullOrBlank() || type.isNullOrBlank()) return
-    if (_uiState.value.castMembers.isNotEmpty()) return
+    // Names-only casts (synthesized from addon meta) still upgrade to
+    // TMDB members with photos/characters when available.
+    val currentCast = _uiState.value.castMembers
+    if (currentCast.isNotEmpty() && currentCast.any { !it.photo.isNullOrBlank() }) return
     scope.launch {
         val settings = tmdbSettingsDataStore.settings.first()
         if (!settings.useCredits) return@launch
@@ -146,8 +149,9 @@ internal fun PlayerRuntimeController.enrichCastFromTmdbIfNeeded(id: String?, typ
         }.getOrNull() ?: return@launch
         if (enrichment.castMembers.isNotEmpty()) {
             _uiState.update { state ->
-                if (state.castMembers.isEmpty()) state.copy(castMembers = enrichment.castMembers)
-                else state
+                if (state.castMembers.isEmpty() || state.castMembers.all { it.photo.isNullOrBlank() }) {
+                    state.copy(castMembers = enrichment.castMembers)
+                } else state
             }
         }
     }

@@ -1672,9 +1672,48 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Credits-only TMDB enrichment used when the TMDB master toggle is
+     * off: fills cast members (photos/characters) + director/writer for
+     * the people row without enabling the rest of the enrichment.
+     */
+    private suspend fun enrichCastOnly(meta: Meta, settings: TmdbSettings): Meta {
+        if (!settings.useCredits) return meta
+        val tmdbContentType = resolveTmdbContentType(meta)
+        val tmdbLookupType = tmdbContentType.toApiString()
+        val tmdbId = tmdbService.ensureTmdbId(meta.id, tmdbLookupType, fallbackImdbId = meta.imdbId)
+            ?: tmdbService.ensureTmdbId(itemId, itemType, fallbackImdbId = meta.imdbId)
+            ?: return meta
+        val enrichment = runCatching {
+            tmdbMetadataService.fetchEnrichment(
+                tmdbId = tmdbId,
+                contentType = tmdbContentType,
+                language = settings.language
+            )
+        }.getOrNull() ?: return meta
+        val peopleCredits = buildList {
+            addAll(enrichment.directorMembers)
+            addAll(enrichment.writerMembers)
+            addAll(enrichment.castMembers)
+        }
+            .filter { it.name.isNotBlank() }
+            .distinctBy { it.tmdbId ?: (it.name.lowercase() + "|" + (it.character ?: "")) }
+        if (peopleCredits.isEmpty()) return meta
+        return meta.copy(
+            castMembers = peopleCredits,
+            cast = enrichment.castMembers.takeIf { it.isNotEmpty() }?.map { it.name } ?: meta.cast,
+            director = if (enrichment.director.isNotEmpty()) enrichment.director else meta.director,
+            writer = if (enrichment.writer.isNotEmpty()) enrichment.writer else meta.writer
+        )
+    }
+
     private suspend fun enrichMeta(meta: Meta): Meta {
         val settings = tmdbSettingsDataStore.settings.first()
-        if (!settings.enabled) return meta
+        if (!settings.enabled) {
+            // Cast names/photos for the people row must not depend on
+            // the TMDB master toggle: addon meta carries names only.
+            return enrichCastOnly(meta, settings)
+        }
 
         val tmdbContentType = resolveTmdbContentType(meta)
         val tmdbLookupType = tmdbContentType.toApiString()

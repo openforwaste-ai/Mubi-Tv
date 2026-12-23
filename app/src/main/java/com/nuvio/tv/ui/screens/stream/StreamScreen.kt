@@ -663,6 +663,8 @@ internal fun StreamBackdrop(
         animationSpec = tween(500),
         label = "backdrop_image_alpha"
     )
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val portraitBackdrop = config.screenHeightDp > config.screenWidthDp
 
     Box(modifier = modifier
         .fillMaxSize()
@@ -677,12 +679,16 @@ internal fun StreamBackdrop(
                     .fillMaxSize()
                     .graphicsLayer { alpha = imageAlpha },
                 contentScale = ContentScale.Crop,
-                alignment = Alignment.TopEnd
+                // Portrait: center the crop (TopEnd pushed the artwork
+                // off-frame, reading as a stretched image). Landscape
+                // keeps the right-anchored composition.
+                alignment = if (portraitBackdrop) Alignment.Center else Alignment.TopEnd
             )
         }
 
         StreamGradientLayer(
             bgColor = backgroundColor,
+            portrait = portraitBackdrop,
             modifier = Modifier.fillMaxSize()
         )
     }
@@ -691,24 +697,41 @@ internal fun StreamBackdrop(
 @Composable
 private fun StreamGradientLayer(
     bgColor: Color,
+    portrait: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
             .drawWithCache {
-                val combinedGradient = Brush.horizontalGradient(
-                    colorStops = arrayOf(
-                        0.0f to bgColor,
-                        0.15f to bgColor.copy(alpha = 0.85f),
-                        0.30f to bgColor.copy(alpha = 0.40f),
-                        0.50f to bgColor.copy(alpha = 0.15f),
-                        0.70f to bgColor.copy(alpha = 0.40f),
-                        0.85f to bgColor.copy(alpha = 0.85f),
-                        1.0f to bgColor
-                    ),
-                    startX = 0f,
-                    endX = size.width
-                )
+                // Landscape: horizontal bands shade both side panels.
+                // Portrait: shade only the bottom (source list legibility)
+                // — side bands crushed the artwork into a dark strip.
+                val combinedGradient = if (portrait) {
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.Transparent,
+                            0.45f to Color.Transparent,
+                            0.72f to bgColor.copy(alpha = 0.55f),
+                            1.0f to bgColor.copy(alpha = 0.94f)
+                        ),
+                        startY = 0f,
+                        endY = size.height
+                    )
+                } else {
+                    Brush.horizontalGradient(
+                        colorStops = arrayOf(
+                            0.0f to bgColor,
+                            0.15f to bgColor.copy(alpha = 0.85f),
+                            0.30f to bgColor.copy(alpha = 0.40f),
+                            0.50f to bgColor.copy(alpha = 0.15f),
+                            0.70f to bgColor.copy(alpha = 0.40f),
+                            0.85f to bgColor.copy(alpha = 0.85f),
+                            1.0f to bgColor
+                        ),
+                        startX = 0f,
+                        endX = size.width
+                    )
+                }
                 onDrawBehind {
                     drawRect(brush = combinedGradient)
                 }

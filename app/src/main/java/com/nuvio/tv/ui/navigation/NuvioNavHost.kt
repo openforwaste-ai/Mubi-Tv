@@ -116,7 +116,8 @@ fun NuvioNavHost(
             val currentRoutePattern = currentBackStackEntry?.destination?.route.orEmpty()
             val drawsFullBleed = currentRoutePattern == Screen.Home.route ||
                 currentRoutePattern.startsWith("detail/") ||
-                currentRoutePattern.startsWith("player/")
+                currentRoutePattern.startsWith("player/") ||
+                currentRoutePattern.startsWith("stream/")
             // Full-bleed app background: paints the status-bar strip area so it
             // matches the screens (no black strip) while content pads itself.
             Box(modifier = Modifier.fillMaxSize().background(NuvioTheme.colors.Background)) {
