@@ -741,8 +741,9 @@ private fun PlayerRuntimeController.setApiSkipIntervals(api: List<SkipInterval>)
 internal fun PlayerRuntimeController.recomputeMergedSkipIntervals() {
     val isMovie = contentType.equals("movie", ignoreCase = true)
     val merged = mergeSkipIntervals(apiSkipIntervals, chapterSkipIntervals, isMovie = isMovie)
-    if (merged == skipIntervals) return
+    if (merged == skipIntervals && _uiState.value.skipIntervals == merged) return
     skipIntervals = merged
+    _uiState.update { it.copy(skipIntervals = merged) }
 }
 
 internal fun PlayerRuntimeController.tryApplyPendingResumeProgress(player: Player) {

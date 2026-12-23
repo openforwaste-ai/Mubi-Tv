@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Close
+import com.nuvio.tv.data.repository.SkipInterval
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.runtime.*
@@ -54,6 +56,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -308,6 +311,27 @@ private fun TimePill(text: String, emphasis: Float = 1f) {
  * own thumb, scrubbable by finger and by tap — the same visual language as the reference
  * player's timeline. [shownFraction] drives the bands while dragging; commit on release.
  */
+private fun skipSegmentColor(type: String): Color = when (type.trim().lowercase()) {
+    "op", "opening", "mixed-op", "intro" -> Color(0xFF8E6BFF)
+    "recap" -> Color(0xFFFFB300)
+    "ed", "ending", "mixed-ed", "outro", "credits" -> Color(0xFF2D9CDB)
+    "movie-credits" -> Color(0xFF95A5A6)
+    "post-credits" -> Color(0xFFE35D87)
+    else -> Color(0xFF7C4DFF)
+}
+
+@Composable
+private fun touchSkipLabel(type: String?, targetsPostCredits: Boolean): String =
+    when (type?.trim()?.lowercase()) {
+        "op", "opening", "mixed-op", "intro" -> stringResource(com.nuvio.tv.R.string.skip_intro)
+        "ed", "ending", "mixed-ed", "outro", "credits" ->
+            stringResource(if (targetsPostCredits) com.nuvio.tv.R.string.skip_to_post_credits else com.nuvio.tv.R.string.skip_ending)
+        "movie-credits" ->
+            stringResource(if (targetsPostCredits) com.nuvio.tv.R.string.skip_to_post_credits else com.nuvio.tv.R.string.skip_movie_credits)
+        "recap" -> stringResource(com.nuvio.tv.R.string.skip_recap)
+        else -> stringResource(com.nuvio.tv.R.string.skip_intro)
+    }
+
 @Composable
 private fun TouchSeekBar(
     durationMs: Long,
@@ -315,6 +339,7 @@ private fun TouchSeekBar(
     shownFraction: Float,
     scrubbing: Boolean,
     accent: Color,
+    segments: List<SkipInterval> = emptyList(),
     onScrubTo: (Long) -> Unit,
     onScrubStart: () -> Unit = {},
     onScrubEnd: () -> Unit = {},
@@ -380,6 +405,23 @@ private fun TouchSeekBar(
             )
             band(Color.White.copy(alpha = 0.50f), maxOf(bufferedF, shownF))
             band(accent, shownF)
+            // Intro/outro/recap segment bands (AniLife-style markers):
+            // drawn over the played portion so sections stay readable.
+            if (durationMs > 0) {
+                segments.forEach { segment ->
+                    val startF = (segment.startTime * 1000.0 / durationMs).toFloat().coerceIn(0f, 1f)
+                    val endF = (segment.endTime * 1000.0 / durationMs).toFloat().coerceIn(0f, 1f)
+                    if (endF > startF) {
+                        val segH = trackHeight.toPx() + with(density) { 2.dp.toPx() }
+                        drawRoundRect(
+                            color = skipSegmentColor(segment.type),
+                            topLeft = Offset(left + trackW * startF, cy - segH / 2f),
+                            size = Size(trackW * (endF - startF), segH),
+                            cornerRadius = CornerRadius(segH / 2f)
+                        )
+                    }
+                }
+            }
             // Thumb
             val tx = left + trackW * shownF
             drawCircle(accent, radius = thumbR, center = Offset(tx, cy))
@@ -715,6 +757,44 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 .displayCutoutPadding()
                 .padding(start = 20.dp, end = 20.dp, top = if (compact) 12.dp else 28.dp, bottom = 8.dp)
         ) {
+            // Touch skip button (mirrors the TV SkipIntroButton): shown
+            // while the playhead is inside an intro/outro/recap segment.
+            val activeSegment = state.activeSkipInterval
+            if (activeSegment != null && !state.skipIntervalDismissed) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.92f))
+                            .clickable { send(PlayerEvent.OnSkipIntro) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Filled.SkipNext, null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                            Text(
+                                touchSkipLabel(activeSegment.type, state.activeSkipTargetsPostCredits),
+                                color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .clickable { send(PlayerEvent.OnDismissSkipIntro) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.Close, "Dismiss", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -727,6 +807,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         shownFraction = shownFraction,
                         scrubbing = drag != null,
                         accent = accent,
+                        segments = state.skipIntervals,
                         onScrubTo = { ms ->
                             if (duration > 0) drag = (ms.toFloat() / duration).coerceIn(0f, 1f)
                         },

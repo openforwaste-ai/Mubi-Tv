@@ -216,6 +216,10 @@ data class PlayerUiState(
     val parentalGuideHasShown: Boolean = false,
     // Skip intro
     val activeSkipInterval: SkipInterval? = null,
+    // Full merged segment list (intro/outro/recap/credits...) so the
+    // touch seekbar can draw AniLife-style segment bands; the TV
+    // skip button only needs the active segment above.
+    val skipIntervals: List<SkipInterval> = emptyList(),
     val activeSkipTargetsPostCredits: Boolean = false,
     val skipIntervalDismissed: Boolean = false,
     // Next episode card
