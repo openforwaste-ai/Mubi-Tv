@@ -25,9 +25,37 @@ trailers, or promos.
 | 8 | AllFlix | allflix.org | ✅ created (`providers/allflix.js`) — tested first: TMDB-ID routes + SSR titles verified; site backend = BingeAPI embeds |
 | 9 | Atlantic | atlantic.bz | ✅ created (`providers/atlantic.js`) — from BestFreeStreaming list; tested: SSR titles verified |
 | 10 | Nexa | nexa.mov | ✅ created (`providers/nexa.js`) — from BestFreeStreaming list; tested: watch-page titles verified |
+| 11 | Nova | novahd.cc | ✅ created (`providers/nova.js`) — `/m/{id}`, `/s/{id}`; SSR title verified |
+| 12 | FlyStream | flystream.net | ✅ created (`providers/flystream.js`) — `/movie/{id}`, `/tv/{id}`; SSR title verified |
+| 13 | Cinevu | cinevu.icu | ✅ created (`providers/cinevu.js`) — `details.html?type=&id=`; SSR title verified |
+| 14 | Ghostflix | ghostflix.st | ✅ created (`providers/ghostflix.js`) — `/movie/{id}`, `/tv/{id}`; SSR title verified |
+| 15 | Flickbuff | flickbuff.co | ✅ created (`providers/flickbuff.js`) — `/movie|tv/detail/{id}`; SSR title verified |
+| 16 | Dulo | dulo.foo | ✅ created (`providers/dulo.foo.js`) — `/title/movie|tv/{id}/`; SSR title verified |
+| 17 | Vexo | vexo.surf | ✅ created (`providers/vexo.js`) — `/movie/{id}` verified; `/tv/{id}` assumed |
+| 18 | Rive | rivestream.app | ✅ created (`providers/rive.js`) — `/detail?type=&id=`; SSR title verified |
+| 19 | MovieNerds | movienerds.site | ✅ created (`providers/movienerds.js`) — `/movie/{id}` verified; `/tv/{id}` assumed |
+| 20 | Flixeo | flixeo.tv | ✅ created (`providers/flixeo.js`) — `/movie|tv/{id}/{slug}`; SSR title verified |
+| 21 | Rivo | rivo.st | ✅ created (`providers/rivo.js`) — `/movie|tv/{id}-{slug}`; SSR title verified |
+| 22 | Sinya | sinya.st | ✅ created (`providers/sinya.js`) — `/m|s/{slug}-{id}`; SSR title verified |
+| 23 | BoredFlix | boredflix.to | ✅ created (`providers/boredflix.js`) — `/movie|tv/{id}/{slug}`; SSR title verified |
+| 24 | Flixbaba | flixbaba.cx | ✅ created (`providers/flixbaba.js`) — `/movie|tv/{id}/{slug}`; SSR title verified |
+| 25 | Filmex | filmex.to | ✅ created (`providers/filmex.js`) — `/movie|tv/{id}-{slug}-{year}`; SSR title verified |
 
 Removed after review (unlikely to work as intended): Cyneva
 (dead VidLink leg + unverified Vidy), BingeBang (no site
 verification possible), Vivarium (JS-only site; title check
 unreliable), Movisu and Daoban (backends fully opaque to
 fetching; least likely to work).
+
+Screening (2026-12-21): the full bestfreestreaming.org list was
+checked site by site — TMDB-ID-addressable detail route plus an
+SSR page-title test (Avengers: Infinity War, TMDB 299536).
+Passing sites became providers 11–25 above. Rejected: generic
+page titles that never contain the work's title (Cineshine,
+Cineruv, Watched, Redflix, Freekz/bCine, Flaxfer); slug-only URLs
+with no TMDB ID (2Flix, Movish, MooPlay, MoviesJoy, RidoMovies,
+SolarMovie, YesMovies); internal numeric IDs instead of TMDB IDs
+(CornClick, StreamingUnity, VidPlay, TheFlixBay, HydraHD, NEPU);
+JS-only shells with no SSR title (Flixer, NetPrime); bot-cookie
+verification walls (NOXX, AZMovies); no TMDB route found / site
+unreachable to fetching (Nuuh, ZetMoon, ZXCStream).
