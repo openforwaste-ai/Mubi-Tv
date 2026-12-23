@@ -18,6 +18,9 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Lock
@@ -868,6 +872,8 @@ fun PortraitPlayerPanel(
     var expanded by remember { mutableStateOf(false) }
     var showCastDetails by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("") }
+    var sortNewestFirst by remember { mutableStateOf(false) }
+    var playerGridMode by remember { mutableStateOf(false) }
     // Cast strip is for movies (series panels are filled by Episodes);
     // tapping the series-name row opens the cast screen, series only.
     val panelIsSeries = state.currentSeason != null || state.episodes.isNotEmpty()
@@ -1128,7 +1134,7 @@ fun PortraitPlayerPanel(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            // Range dropdown (season) + filter field + grid toggle (visual parity)
+            // Range dropdown (season) + filter field + sort toggle + numbers grid
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1161,14 +1167,60 @@ fun PortraitPlayerPanel(
                         }
                     )
                 }
+                Box(
+                    Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2A2E))
+                        .clickable { sortNewestFirst = !sortNewestFirst }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        if (sortNewestFirst) "\u2193 Newest" else "\u2191 Oldest",
+                        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium
+                    )
+                }
+                Box(
+                    Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                        .background(if (playerGridMode) Color(0xFF3A3320) else Color(0xFF2A2A2E))
+                        .clickable { playerGridMode = !playerGridMode },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Apps, "Episode numbers grid", tint = Color.White, modifier = Modifier.size(20.dp))
+                }
             }
             Spacer(Modifier.height(12.dp))
             // Episode list (filter applied locally). Rows mirror the side-panel
             // episode list: thumbnail with S/E badge, title, air date and a
             // two-line overview. Tap plays the episode on the current server.
-            val filtered = if (filter.isBlank()) state.episodes else state.episodes.filter {
+            val filteredBase = if (filter.isBlank()) state.episodes else state.episodes.filter {
                 it.title.contains(filter, ignoreCase = true)
             }
+            val filtered = if (sortNewestFirst) filteredBase.reversed() else filteredBase
+            if (playerGridMode) {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(76.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(filtered, key = { "pgrid-" + it.id }) { ep ->
+                        val isCurrent = ep.id == state.currentVideoId
+                        Box(
+                            Modifier.clip(RoundedCornerShape(10.dp))
+                                .background(if (isCurrent) Color(0xFF3A3320) else Color(0xFF1C1C1F))
+                                .clickable(enabled = !isCurrent) { onEpisodeClick(ep) }
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = ep.episode?.toString() ?: "?",
+                                color = if (isCurrent) accent else Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 filtered.take(100).forEach { ep ->
                     val isCurrent = ep.id == state.currentVideoId
@@ -1248,6 +1300,7 @@ fun PortraitPlayerPanel(
                         }
                     }
                 }
+            }
             }
         }
         if (showCastDetails) {

@@ -2159,6 +2159,7 @@ fun PlayerScreen(
                     },
                     onStreamSelected = { viewModel.onEvent(PlayerEvent.OnEpisodeStreamSelected(it)) },
                     bottomAnchored = touchWindowed,
+                    touchControls = isTouchUi,
                     modifier = if (touchWindowed) Modifier.align(Alignment.BottomCenter)
                         else Modifier.align(Alignment.CenterEnd)
                 )

@@ -22,6 +22,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +84,7 @@ import com.nuvio.tv.ui.screens.detail.EpisodeOptionsOverlay
 import com.nuvio.tv.ui.screens.detail.adjacentEpisode
 import com.nuvio.tv.ui.screens.detail.formatReleaseDate
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Visibility
 import coil3.compose.AsyncImage
@@ -112,6 +117,7 @@ internal fun EpisodesSidePanel(
     onEpisodeManualPlay: (Video) -> Unit,
     onStreamSelected: (Stream) -> Unit,
     bottomAnchored: Boolean = false,
+    touchControls: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     LaunchedEffect(
@@ -181,7 +187,8 @@ internal fun EpisodesSidePanel(
                         episodesFocusRequester = episodesFocusRequester,
                         onSeasonSelected = onSeasonSelected,
                         onEpisodeSelected = onEpisodeSelected,
-                        onEpisodeManualPlay = onEpisodeManualPlay
+                        onEpisodeManualPlay = onEpisodeManualPlay,
+                        touchControls = touchControls
                     )
                 }
             }
@@ -534,12 +541,18 @@ private fun EpisodesListView(
     episodesFocusRequester: FocusRequester,
     onSeasonSelected: (Int) -> Unit,
     onEpisodeSelected: (Video) -> Unit,
-    onEpisodeManualPlay: (Video) -> Unit
+    onEpisodeManualPlay: (Video) -> Unit,
+    touchControls: Boolean = false
 ) {
     val seasonTabFocusRequester = remember { FocusRequester() }
     val episodesListState = rememberLazyListState()
     var seasonTabsFocused by remember { mutableStateOf(false) }
     var detailsEpisode by remember { mutableStateOf<Video?>(null) }
+    var sortNewestFirst by remember { mutableStateOf(false) }
+    var sideGridMode by remember { mutableStateOf(false) }
+    val displayedEpisodes = remember(uiState.episodes, sortNewestFirst) {
+        if (sortNewestFirst) uiState.episodes.reversed() else uiState.episodes
+    }
     val isEpisodeWatched: (Video) -> Boolean = { episode ->
         val episodeKey = episode.season?.let { s -> episode.episode?.let { e -> s to e } }
         episodeKey != null && (
@@ -561,14 +574,15 @@ private fun EpisodesListView(
         }
     }
 
-    LaunchedEffect(uiState.showEpisodeStreams, uiState.episodes, currentEpisodeIndex) {
-        if (uiState.showEpisodeStreams || uiState.episodes.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(uiState.showEpisodeStreams, uiState.episodes, currentEpisodeIndex, sortNewestFirst, sideGridMode) {
+        if (uiState.showEpisodeStreams || uiState.episodes.isEmpty() || sideGridMode) return@LaunchedEffect
 
-        val targetIndex = when {
+        val rawTargetIndex = when {
             lastOpenedEpisodeIndex >= 0 -> lastOpenedEpisodeIndex
             currentEpisodeIndex >= 0 -> currentEpisodeIndex
             else -> 0
         }
+        val targetIndex = if (sortNewestFirst) uiState.episodes.lastIndex - rawTargetIndex else rawTargetIndex
         runCatching {
             episodesListState.scrollToItem(targetIndex)
             // Focusing a tab loads its season and re-runs this effect, so pulling focus down here would drag the user off the tab row while browsing.
@@ -628,6 +642,80 @@ private fun EpisodesListView(
                     Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
                 }
 
+                if (touchControls && uiState.episodes.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${displayedEpisodes.size}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = NuvioTheme.colors.TextSecondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            Modifier.clip(RoundedCornerShape(10.dp))
+                                .background(NuvioTheme.colors.SurfaceVariant)
+                                .clickable { sortNewestFirst = !sortNewestFirst }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = if (sortNewestFirst) "\u2193 Newest" else "\u2191 Oldest",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NuvioTheme.colors.TextPrimary
+                            )
+                        }
+                        Box(
+                            Modifier.size(38.dp).clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (sideGridMode) NuvioTheme.colors.SurfaceVariant
+                                    else NuvioTheme.colors.SurfaceVariant.copy(alpha = 0.55f)
+                                )
+                                .clickable { sideGridMode = !sideGridMode },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.Apps,
+                                contentDescription = "Episode numbers grid",
+                                tint = NuvioTheme.colors.TextPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
+                }
+
+                if (touchControls && sideGridMode) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(76.dp),
+                        modifier = Modifier.fillMaxHeight(),
+                        contentPadding = PaddingValues(top = NuvioTheme.spacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
+                    ) {
+                        items(displayedEpisodes, key = { "sidegrid-" + it.id }) { episode ->
+                            val isCurrent = episode.season == uiState.currentSeason &&
+                                episode.episode == uiState.currentEpisode
+                            Box(
+                                Modifier.clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (isCurrent) NuvioTheme.colors.SurfaceVariant
+                                        else NuvioTheme.colors.SurfaceVariant.copy(alpha = 0.55f)
+                                    )
+                                    .clickable(enabled = !isCurrent) { onEpisodeSelected(episode) }
+                                    .padding(vertical = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = episode.episode?.toString() ?: "?",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (isCurrent) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+                } else {
                 LazyColumn(
                     state = episodesListState,
                     verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
@@ -636,7 +724,7 @@ private fun EpisodesListView(
                         .fillMaxHeight()
                         .focusProperties { up = seasonTabFocusRequester }
                 ) {
-                    itemsIndexed(uiState.episodes) { index, episode ->
+                    itemsIndexed(displayedEpisodes) { index, episode ->
                         val isCurrent = episode.season == uiState.currentSeason &&
                             episode.episode == uiState.currentEpisode
                         val requestInitialFocus = when {
@@ -661,6 +749,7 @@ private fun EpisodesListView(
                             onLongClick = { detailsEpisode = episode }
                         )
                     }
+                }
                 }
             }
         }

@@ -686,10 +686,12 @@ fun EpisodesRow(
     }
 
     val endKey = RtlKeyUtils.endDpadKey(isRtlLayout())
-    // Touch (non-cinema) layouts get AniLife-style episode controls:
+    // Touch devices get AniLife-style episode controls in BOTH layouts:
     // count, newest/oldest sort toggle, and a numbers grid so a whole
-    // season can be browsed on one screen. TV/cinema keeps the row.
-    val touchControls = !cinema
+    // season can be browsed on one screen. (Previously gated on
+    // !cinema, which hid them on the cinema-style series page used on
+    // phones.) Leanback TV keeps the plain row.
+    val touchControls = com.nuvio.tv.ui.mobile.isTouchDevice()
     if (touchControls && dedupedEpisodes.isNotEmpty()) {
         Row(
             Modifier.fillMaxWidth()
