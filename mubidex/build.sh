@@ -62,48 +62,98 @@ fi
 log "kotlinc:    $KOTLINC"
 log "android.jar: $ANDROID_JAR"
 log "d8:          $D8"
+log "SDK=$SDK platforms=[$(ls "$SDK/platforms" 2>/dev/null | tr '\n' ' ')] build-tools=[$(ls "$SDK/build-tools" 2>/dev/null | tr '\n' ' ')]"
 
 # ---------------- dependency downloads ----------------
-fetch() { curl -fsSL --retry 3 -o "$2" "$1"; }
+fetch() { curl -fsSL --retry 3 --max-time 180 -o "$2" "$1"; }
 is_zip() { [ -f "$1" ] && [ "$(head -c 2 "$1" | od -An -tx1 | tr -d ' \n')" = "7003" ]; }
 
-# Download a jitpack artifact. Preference: *-jvm.jar, then *.jar, then
-# *.aar (classes.jar extracted). Explicit fallback filenames are tried
-# after anything found in the listing.
-fetch_jitpack() { # $1 listing base url (trailing /), $2 out jar, rest: fallback filenames
-  local base="$1" out="$2"; shift 2
-  local listing="$WORK/.listing.html" files="" cand=""
-  if curl -fsSL "$base" -o "$listing" 2>/dev/null; then
-    files="$(grep -oE 'href="[^"]+"' "$listing" | sed 's/^href="//; s/"$//' | grep -E '\.(jar|aar)$' | grep -vE 'sources|javadoc' || true)"
+# Print candidate artifact filenames for a jitpack coordinateURL base
+# ($1 = base url with trailing /, $2 = artifactId, $3 = version):
+#  1) from Gradle module metadata (.module JSON), jvm variants first
+#  2) from the jitpack directory listing HTML
+jitpack_candidates() {
+  local base="$1" art="$2" ver="$3"
+  local mm="$DEPS/.gmm-$art-$ver.json"
+  if curl -fsSL --max-time 60 -o "$mm" "${base}${art}-${ver}.module" 2>/dev/null; then
+    log "jitpack: GMM found for $art-$ver at $base"
+    python3 - "$mm" <<'PYEOF'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    sys.exit(0)
+out = []
+for v in d.get("variants", []):
+    attrs = v.get("attributes", {}) or {}
+    plat = attrs.get("org.jetbrains.kotlin.platform.type", "")
+    for f in v.get("files", []):
+        fn = f.get("name", "")
+        if fn.endswith("-sources.jar") or fn.endswith("-javadoc.jar"):
+            continue
+        if fn.endswith(".jar"):
+            score = 0 if plat == "jvm" else (1 if "jvm" in fn else 2)
+            out.append((score, fn))
+        elif fn.endswith(".aar"):
+            out.append((3, fn))
+for _, fn in sorted(out):
+    print(fn)
+PYEOF
   fi
-  cand="$(printf '%s\n' "$files" | grep -E -- '-jvm\.jar$' | head -n 1 || true)"
-  [ -z "$cand" ] && cand="$(printf '%s\n' "$files" | grep -E '\.jar$' | head -n 1 || true)"
-  [ -z "$cand" ] && cand="$(printf '%s\n' "$files" | grep -E '\.aar$' | head -n 1 || true)"
-  local tried="" f tmp
-  for f in $cand "$@"; do
+  local listing="$DEPS/.listing-$art-$ver.html"
+  if curl -fsSL --max-time 60 -o "$listing" "$base" 2>/dev/null; then
+    local nlinks
+    nlinks="$(grep -c 'href=' "$listing" || true)"
+    log "jitpack: listing fetched for $base ($nlinks links)"
+    grep -oE 'href="[^"]+"' "$listing" | sed 's/^href="//; s/"$//' | grep -E '\.(jar|aar)$' | grep -vE 'sources|javadoc' || true
+  else
+    log "jitpack: listing fetch FAILED for $base"
+  fi
+}
+
+# Try downloading each candidate filename from $1 (base url) into $2 (out jar).
+try_candidates() {
+  local base="$1" out="$2"; shift 2
+  local f tmp code size
+  for f in "$@"; do
     [ -z "$f" ] && continue
-    case "$tried" in *"|$f|"*) continue ;; esac
-    tried="$tried|$f|"
     tmp="$DEPS/.dl-$RANDOM"
-    log "jitpack: trying ${base}${f}"
-    if fetch "${base}${f}" "$tmp" 2>/dev/null && is_zip "$tmp"; then
-      log "jitpack: got $f ($(stat -c%s "$tmp") bytes)"
+    code="$(curl -sSL --max-time 180 -o "$tmp" -w '%{http_code}' "${base}${f}" 2>/dev/null || echo ERR)"
+    size="$(stat -c%s "$tmp" 2>/dev/null || echo 0)"
+    log "jitpack: ${base}${f} -> HTTP $code (${size}B)"
+    if [ "$code" = "200" ] && is_zip "$tmp"; then
       case "$f" in
         *.aar)
           rm -rf "$DEPS/.aarx"; mkdir -p "$DEPS/.aarx"
           if (cd "$DEPS/.aarx" && unzip -oq "$tmp" classes.jar); then
-            cp "$DEPS/.aarx/classes.jar" "$out"
-            rm -f "$tmp"
-            return 0
-          fi
-          rm -f "$tmp" ;;
+            cp "$DEPS/.aarx/classes.jar" "$out"; rm -f "$tmp"; return 0
+          fi ;;
         *.jar)
-          mv "$tmp" "$out"
-          return 0 ;;
+          mv "$tmp" "$out"; return 0 ;;
       esac
     fi
     rm -f "$tmp"
   done
+  return 1
+}
+
+# $1 out jar, $2 artifactId, $3 version, $4 primary base url,
+# $5 alternate base url (may be ""), $6 alternate artifactId (may be ""),
+# rest: fallback filenames relative to the primary base.
+fetch_jitpack() {
+  local out="$1" art="$2" ver="$3" base1="$4" base2="$5" alt_art="$6"; shift 6
+  local -a cands=()
+  local line
+  while IFS= read -r line; do [ -n "$line" ] && cands+=("$line"); done < <(jitpack_candidates "$base1" "$art" "$ver")
+  local f
+  for f in "$@"; do cands+=("$f"); done
+  if try_candidates "$base1" "$out" "${cands[@]}"; then return 0; fi
+  if [ -n "$base2" ]; then
+    local -a cands2=()
+    while IFS= read -r line; do [ -n "$line" ] && cands2+=("$line"); done < <(jitpack_candidates "$base2" "$alt_art" "$ver")
+    cands2+=("$alt_art-$ver-jvm.jar" "$alt_art-$ver.jar" "$alt_art-$ver.aar")
+    if try_candidates "$base2" "$out" "${cands2[@]}"; then return 0; fi
+  fi
   return 1
 }
 
@@ -113,13 +163,19 @@ fetch_maven() { # $1 url $2 out
 
 CS_JAR="$DEPS/cloudstream.jar"
 if [ ! -f "$CS_JAR" ]; then
-  fetch_jitpack "https://jitpack.io/com/github/recloudstream/cloudstream/library/$CS_VERSION/" "$CS_JAR" \
-    "library-$CS_VERSION-jvm.jar" "library-$CS_VERSION.jar" "library-$CS_VERSION.aar" \
+  fetch_jitpack "$CS_JAR" "library" "$CS_VERSION" \
+    "https://jitpack.io/com/github/recloudstream/cloudstream/library/$CS_VERSION/" \
+    "https://jitpack.io/com/github/recloudstream/cloudstream/library-jvm/$CS_VERSION/" \
+    "library-jvm" \
+    "library-$CS_VERSION-jvm.jar" "library-jvm-$CS_VERSION.jar" "library-$CS_VERSION.jar" \
+    "library-$CS_VERSION.aar" "library-android-$CS_VERSION.aar" \
     || die "could not download cloudstream library $CS_VERSION from jitpack"
 fi
 NICE_JAR="$DEPS/nicehttp.jar"
 if [ ! -f "$NICE_JAR" ]; then
-  fetch_jitpack "https://jitpack.io/com/github/Blatzar/NiceHttp/$NICEHTTP_VERSION/" "$NICE_JAR" \
+  fetch_jitpack "$NICE_JAR" "NiceHttp" "$NICEHTTP_VERSION" \
+    "https://jitpack.io/com/github/Blatzar/NiceHttp/$NICEHTTP_VERSION/" \
+    "" "" \
     "NiceHttp-$NICEHTTP_VERSION-jvm.jar" "NiceHttp-$NICEHTTP_VERSION.jar" "NiceHttp-$NICEHTTP_VERSION.aar" \
     || die "could not download NiceHttp $NICEHTTP_VERSION from jitpack"
 fi

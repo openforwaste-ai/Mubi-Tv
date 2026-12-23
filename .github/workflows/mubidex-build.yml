@@ -42,7 +42,9 @@ jobs:
 
       - name: Build .cs3 providers + repo manifests
         id: build
-        run: bash mubidex/build.sh 2>&1 | tee build-output.txt
+        run: |
+          set -eo pipefail
+          bash mubidex/build.sh 2>&1 | tee build-output.txt
 
       # NOTE: do NOT `git checkout <branch>` here — with actions/checkout's
       # detached-HEAD setup that switch discards untracked build outputs
