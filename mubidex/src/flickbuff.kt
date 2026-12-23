@@ -222,6 +222,13 @@ class FlickbuffProvider : TmdbProvider() {
     // identity is already verified against TMDB by exact ID and the
     // play backends are addressed by that same ID, so an unverifiable
     // site check cannot yield wrong content.
+    // Site cross-check result: 1 = title matches, 0 = title positively
+    // mismatches (reject), -1 = could not verify (site unreachable,
+    // bot-wall page, only generic/homepage titles present, or no title
+    // found). Callers reject only on 0: identity is already verified
+    // against TMDB by exact ID and the play backends are addressed by
+    // that same ID, so an unverifiable site check cannot yield wrong
+    // content.
     private suspend fun verifySiteTitle(pageUrl: String, tmdbTitle: String): Int {
         val (siteCode, html) = fetchText(
             pageUrl,
@@ -230,21 +237,35 @@ class FlickbuffProvider : TmdbProvider() {
         if (siteCode !in 200..299) return -1
         if (html.isEmpty()) return -1
         val lowerHtml = html.lowercase()
-        if (lowerHtml.contains("challenge-platform") || lowerHtml.contains("/cdn-cgi/challenge")) return -1
+        if (lowerHtml.contains("challenge-platform") || lowerHtml.contains("/cdn-cgi/")) return -1
         val candidates = mutableListOf<String>()
         Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE).find(html)
             ?.let { candidates.add(it.groupValues[1]) }
         val ogTitle = Regex("property=\"og:title\"\\s+content=\"([^\"]*)\"", RegexOption.IGNORE_CASE).find(html)
             ?: Regex("content=\"([^\"]*)\"\\s+property=\"og:title\"", RegexOption.IGNORE_CASE).find(html)
         ogTitle?.let { candidates.add(it.groupValues[1]) }
-        if (candidates.isEmpty()) return -1
+        Regex("<h1[^>]*>([^<]*)</h1>", RegexOption.IGNORE_CASE).find(html)
+            ?.let { candidates.add(it.groupValues[1]) }
+        // SPA shells often carry the real title only in embedded JSON
+        // (JSON-LD / __NEXT_DATA__ "name":"..." fields).
+        Regex("\"name\"\\s*:\\s*\"([^\"]+)\"").findAll(html).take(3)
+            .forEach { candidates.add(it.groupValues[1]) }
         val want = normalizeTitle(tmdbTitle)
         if (want.isEmpty()) return -1
+        val generic = HashSet<String>()
+        generic.add(normalizeTitle(name))
+        generic.addAll(listOf("home", "just a moment", "attention required", "checking your browser", "please wait"))
+        var sawSpecificMismatch = false
         for (candidate in candidates) {
             val got = normalizeTitle(candidate)
-            if (got.isNotEmpty() && (got.contains(want) || want.contains(got))) return 1
+            if (got.isEmpty()) continue
+            // Generic/homepage/bot-wall titles are not evidence of a
+            // mismatch: treat the cross-check as unverifiable.
+            if (got.length < 3 || generic.contains(got)) continue
+            if (got.contains(want) || want.contains(got)) return 1
+            sawSpecificMismatch = true
         }
-        return 0
+        return if (sawSpecificMismatch) 0 else -1
     }
 
 
@@ -498,17 +519,20 @@ class FlickbuffProvider : TmdbProvider() {
         referer: String,
         headers: Map<String, String>
     ): Boolean {
-        // Reject obvious non-stream URLs from flaky backends (page
-        // URLs, whitespace-broken links): the player can only fail
-        // on these, so never surface them as playable streams.
-        if (url.isBlank() || url.any { it.isWhitespace() }) return false
-        if (!url.startsWith("http://") && !url.startsWith("https://")) return false
-        val pathOnly = url.substringBefore('?').substringBefore('#')
+        // Normalize then validate: some backends return stream URLs
+        // with raw spaces (e.g. VidLink "ailok.pe/info/The Matrix-...");
+        // encode them (%20) instead of rejecting. Still reject
+        // obvious non-streams (other whitespace, non-http schemes,
+        // .html page paths): the player can only fail on those.
+        val cleanUrl = url.trim().replace(" ", "%20")
+        if (cleanUrl.isBlank() || cleanUrl.any { it.isWhitespace() }) return false
+        if (!cleanUrl.startsWith("http://", true) && !cleanUrl.startsWith("https://", true)) return false
+        val pathOnly = cleanUrl.substringBefore('?').substringBefore('#')
         if (pathOnly.contains(".html/", ignoreCase = true)) return false
         if (pathOnly.endsWith(".html", ignoreCase = true)) return false
-        if (!seen.add(url)) return false
+        if (!seen.add(cleanUrl)) return false
         try {
-            callback(newExtractorLink(source, linkName, url, type) {
+            callback(newExtractorLink(source, linkName, cleanUrl, type) {
                 this.quality = quality
                 this.referer = referer
                 this.headers = headers

@@ -490,17 +490,20 @@ class ReelixProvider : TmdbProvider() {
         referer: String,
         headers: Map<String, String>
     ): Boolean {
-        // Reject obvious non-stream URLs from flaky backends (page
-        // URLs, whitespace-broken links): the player can only fail
-        // on these, so never surface them as playable streams.
-        if (url.isBlank() || url.any { it.isWhitespace() }) return false
-        if (!url.startsWith("http://") && !url.startsWith("https://")) return false
-        val pathOnly = url.substringBefore('?').substringBefore('#')
+        // Normalize then validate: some backends return stream URLs
+        // with raw spaces (e.g. VidLink "ailok.pe/info/The Matrix-...");
+        // encode them (%20) instead of rejecting. Still reject
+        // obvious non-streams (other whitespace, non-http schemes,
+        // .html page paths): the player can only fail on those.
+        val cleanUrl = url.trim().replace(" ", "%20")
+        if (cleanUrl.isBlank() || cleanUrl.any { it.isWhitespace() }) return false
+        if (!cleanUrl.startsWith("http://", true) && !cleanUrl.startsWith("https://", true)) return false
+        val pathOnly = cleanUrl.substringBefore('?').substringBefore('#')
         if (pathOnly.contains(".html/", ignoreCase = true)) return false
         if (pathOnly.endsWith(".html", ignoreCase = true)) return false
-        if (!seen.add(url)) return false
+        if (!seen.add(cleanUrl)) return false
         try {
-            callback(newExtractorLink(source, linkName, url, type) {
+            callback(newExtractorLink(source, linkName, cleanUrl, type) {
                 this.quality = quality
                 this.referer = referer
                 this.headers = headers
