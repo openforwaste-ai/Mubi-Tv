@@ -57,6 +57,9 @@ enum class TmdbCollectionMediaType(val value: String) {
 
 enum class TmdbCollectionSort(val value: String) {
     ORIGINAL("original"),
+    // Sentinel, not a TMDB Discover sort: the resolver routes sources
+    // with this sort to the real trending/{media_type}/day endpoint.
+    TRENDING("trending"),
     POPULAR_DESC("popularity.desc"),
     VOTE_AVERAGE_DESC("vote_average.desc"),
     VOTE_COUNT_DESC("vote_count.desc"),
@@ -118,10 +121,13 @@ data class TmdbCollectionFilters(
 
 /**
  * One-tap TMDB preset rows (title to source), all filtered through TMDB
- * Discover/company/network endpoints, in ClipBox home order: networks,
- * then studios, then popular/top-rated/latest rails, then movie genre
- * rails and anime. Used for the "Discover" pack collection and as extra
- * presets in the collection editor.
+ * Discover/company/network/trending endpoints, in ClipBox home order:
+ * networks, studios, Trending Now, Popular Movies/TV Shows, then genre
+ * rails Anime, Action, Comedy, Horror, Sci-Fi, Drama, Animation,
+ * Romance, Thriller. Top Rated/Latest/Adventure/Crime follow after
+ * Thriller as extras (not in ClipBox's sequence; kept so existing
+ * packs don't lose rows). Used for the "Discover" pack collection and
+ * as extra presets in the collection editor.
  */
 val tmdbDiscoverPresetSources: List<Pair<String, TmdbCollectionSource>> = listOf(
     "Netflix" to TmdbCollectionSource(
@@ -129,7 +135,7 @@ val tmdbDiscoverPresetSources: List<Pair<String, TmdbCollectionSource>> = listOf
     ),
     "Apple TV+" to TmdbCollectionSource(
         TmdbCollectionSourceType.NETWORK, "Apple TV+", 2552, TmdbCollectionMediaType.TV
-    )
+    ),
     "Prime Video" to TmdbCollectionSource(
         TmdbCollectionSourceType.NETWORK, "Prime Video", 1024, TmdbCollectionMediaType.TV
     ),
@@ -163,6 +169,11 @@ val tmdbDiscoverPresetSources: List<Pair<String, TmdbCollectionSource>> = listOf
     "Universal Pictures" to TmdbCollectionSource(
         TmdbCollectionSourceType.COMPANY, "Universal Pictures", 33, TmdbCollectionMediaType.MOVIE
     ),
+    "Trending Now" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Trending Now",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        sortBy = TmdbCollectionSort.TRENDING.value
+    ),
     "Popular Movies" to TmdbCollectionSource(
         TmdbCollectionSourceType.DISCOVER, "Popular Movies",
         mediaType = TmdbCollectionMediaType.MOVIE,
@@ -172,6 +183,51 @@ val tmdbDiscoverPresetSources: List<Pair<String, TmdbCollectionSource>> = listOf
         TmdbCollectionSourceType.DISCOVER, "Popular TV Shows",
         mediaType = TmdbCollectionMediaType.TV,
         sortBy = TmdbCollectionSort.POPULAR_DESC.value
+    ),
+    "Anime" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Anime",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "16", withOriginalLanguage = "ja")
+    ),
+    "Action" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Action",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "28")
+    ),
+    "Comedy" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Comedy",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "35")
+    ),
+    "Horror" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Horror",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "27")
+    ),
+    "Sci-Fi" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Sci-Fi",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "878")
+    ),
+    "Drama" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Drama",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "18")
+    ),
+    "Animation" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Animation",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "16")
+    ),
+    "Romance" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Romance",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "10749")
+    ),
+    "Thriller" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Thriller",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        filters = TmdbCollectionFilters(withGenres = "53")
     ),
     "Top Rated Movies" to TmdbCollectionSource(
         TmdbCollectionSourceType.DISCOVER, "Top Rated Movies",
@@ -197,60 +253,15 @@ val tmdbDiscoverPresetSources: List<Pair<String, TmdbCollectionSource>> = listOf
         sortBy = TmdbCollectionSort.FIRST_AIR_DATE_DESC.value,
         filters = TmdbCollectionFilters(voteCountGte = 50)
     ),
-    "Action" to TmdbCollectionSource(
-        TmdbCollectionSourceType.DISCOVER, "Action",
-        mediaType = TmdbCollectionMediaType.MOVIE,
-        filters = TmdbCollectionFilters(withGenres = "28")
-    ),
     "Adventure" to TmdbCollectionSource(
         TmdbCollectionSourceType.DISCOVER, "Adventure",
         mediaType = TmdbCollectionMediaType.MOVIE,
         filters = TmdbCollectionFilters(withGenres = "12")
     ),
-    "Animation" to TmdbCollectionSource(
-        TmdbCollectionSourceType.DISCOVER, "Animation",
-        mediaType = TmdbCollectionMediaType.MOVIE,
-        filters = TmdbCollectionFilters(withGenres = "16")
-    ),
-    "Anime" to TmdbCollectionSource(
-        TmdbCollectionSourceType.DISCOVER, "Anime",
-        mediaType = TmdbCollectionMediaType.MOVIE,
-        filters = TmdbCollectionFilters(withGenres = "16", withOriginalLanguage = "ja")
-    ),
-    "Comedy" to TmdbCollectionSource(
-        TmdbCollectionSourceType.DISCOVER, "Comedy",
-        mediaType = TmdbCollectionMediaType.MOVIE,
-        filters = TmdbCollectionFilters(withGenres = "35")
-    ),
     "Crime" to TmdbCollectionSource(
         TmdbCollectionSourceType.DISCOVER, "Crime",
         mediaType = TmdbCollectionMediaType.MOVIE,
         filters = TmdbCollectionFilters(withGenres = "80")
-    ),
-    "Drama" to TmdbCollectionSource(
-        TmdbCollectionSourceType.DISCOVER, "Drama",
-        mediaType = TmdbCollectionMediaType.MOVIE,
-        filters = TmdbCollectionFilters(withGenres = "18")
-    ),
-    "Horror" to TmdbCollectionSource(
-        TmdbCollectionSourceType.DISCOVER, "Horror",
-        mediaType = TmdbCollectionMediaType.MOVIE,
-        filters = TmdbCollectionFilters(withGenres = "27")
-    ),
-    "Romance" to TmdbCollectionSource(
-        TmdbCollectionSourceType.DISCOVER, "Romance",
-        mediaType = TmdbCollectionMediaType.MOVIE,
-        filters = TmdbCollectionFilters(withGenres = "10749")
-    ),
-    "Sci-Fi" to TmdbCollectionSource(
-        TmdbCollectionSourceType.DISCOVER, "Sci-Fi",
-        mediaType = TmdbCollectionMediaType.MOVIE,
-        filters = TmdbCollectionFilters(withGenres = "878")
-    ),
-    "Thriller" to TmdbCollectionSource(
-        TmdbCollectionSourceType.DISCOVER, "Thriller",
-        mediaType = TmdbCollectionMediaType.MOVIE,
-        filters = TmdbCollectionFilters(withGenres = "53")
     ),
 )
 

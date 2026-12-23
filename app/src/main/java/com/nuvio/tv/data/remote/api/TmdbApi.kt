@@ -214,6 +214,15 @@ interface TmdbApi {
         @Query("without_watch_providers") withoutWatchProviders: String? = null
     ): Response<TmdbDiscoverResponse>
 
+    @GET("trending/{media_type}/{time_window}")
+    suspend fun getTrending(
+        @Path("media_type") mediaType: String,
+        @Path("time_window") timeWindow: String,
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String? = null,
+        @Query("page") page: Int = 1
+    ): Response<TmdbDiscoverResponse>
+
     @GET("list/{list_id}")
     suspend fun getListDetails(
         @Path("list_id") listId: Int,

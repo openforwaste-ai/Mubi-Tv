@@ -193,11 +193,14 @@ internal fun HomeViewModel.maybeSeedTmdbDiscoverHome() {
         // half-applied (marker set but keys written where Home never
         // reads them, pack present but not pinned) converges on a later
         // launch instead of sticking forever.
-        // One-time: reorder saved Discover row keys into ClipBox preset
-        // order (networks, studios, popular/latest, genres), keeping
-        // every non-Discover key in its existing slot. Runs once; the
-        // user's own Reorder adjustments afterwards are respected.
-        if (!layoutPreferenceDataStore.tmdbDiscoverClipBoxOrderApplied.first()) {
+        // One-time (v2): reorder saved Discover row keys into the full
+        // ClipBox preset order (networks, studios, Trending Now,
+        // Popular Movies/TV, Anime/Action/Comedy/Horror/Sci-Fi/Drama/
+        // Animation/Romance/Thriller, then Top Rated/Latest/Adventure/
+        // Crime extras), keeping every non-Discover key in its existing
+        // slot. Runs once; the user's own Reorder adjustments
+        // afterwards are respected.
+        if (!layoutPreferenceDataStore.tmdbDiscoverClipBoxOrderV2Applied.first()) {
             runCatching {
                 val savedKeys = layoutPreferenceDataStore.homeCatalogOrderKeys.first()
                 if (savedKeys.isNotEmpty()) {
@@ -209,15 +212,30 @@ internal fun HomeViewModel.maybeSeedTmdbDiscoverHome() {
                     if (presentTmdbKeys.isNotEmpty()) {
                         val sortedTmdbKeys = presetRowKeys.filter { it in presentTmdbKeys }
                         var tmdbIndex = 0
-                        val reorderedKeys = savedKeys.map { key ->
+                        var reorderedKeys = savedKeys.map { key ->
                             if (key in presetRowKeySet) sortedTmdbKeys[tmdbIndex++] else key
+                        }
+                        // Slot preset keys missing from the saved order
+                        // (e.g. Trending Now, added by this sequence)
+                        // before the first later preset key, instead of
+                        // leaving them to append at the end.
+                        for (missingKey in presetRowKeys.filter { it !in presentTmdbKeys }) {
+                            val missingIndex = presetRowKeys.indexOf(missingKey)
+                            val insertAt = reorderedKeys.indexOfFirst { key ->
+                                presetRowKeys.indexOf(key) > missingIndex
+                            }
+                            reorderedKeys = if (insertAt >= 0) {
+                                reorderedKeys.toMutableList().apply { add(insertAt, missingKey) }
+                            } else {
+                                reorderedKeys + missingKey
+                            }
                         }
                         if (reorderedKeys != savedKeys) {
                             layoutPreferenceDataStore.setHomeCatalogOrderKeys(reorderedKeys)
                         }
                     }
                 }
-                layoutPreferenceDataStore.setTmdbDiscoverClipBoxOrderApplied()
+                layoutPreferenceDataStore.setTmdbDiscoverClipBoxOrderV2Applied()
             }
         }
         val packTitle = appContext.getString(R.string.collections_tmdb_pack_title)
@@ -247,25 +265,35 @@ internal fun HomeViewModel.maybeSeedTmdbDiscoverHome() {
         } else {
             emptyList()
         }
+        // Packs seeded before Trending Now existed: insert it once;
+        // the preset-order heal below then slots it after Studios.
+        val missingTrendingSources = if (pack.folders.isNotEmpty()) {
+            tmdbDiscoverPresetSources.map { it.second }
+                .filter { it.sortBy == TmdbCollectionSort.TRENDING.value }
+                .filter { candidate -> packSources.none { it == candidate } }
+        } else {
+            emptyList()
+        }
+        val missingPresetSources = missingLatestSources + missingTrendingSources
         if (pack.folders.size == 1) {
             // Feed the seeded Discover pack in ClipBox preset order:
             // preset sources in preset order first, any custom sources
             // after them in their existing relative order. Idempotent
             // once applied (no write when already ordered).
             val presetSources = tmdbDiscoverPresetSources.map { it.second }
-            val withLatest = pack.folders[0].sources + missingLatestSources
-            val reorderedSources = presetSources.filter { it in withLatest } +
-                withLatest.filter { it !in presetSources }
+            val withMissingPresets = pack.folders[0].sources + missingPresetSources
+            val reorderedSources = presetSources.filter { it in withMissingPresets } +
+                withMissingPresets.filter { it !in presetSources }
             if (reorderedSources != pack.folders[0].sources) {
                 val updated = pack.copy(
                     folders = listOf(pack.folders[0].copy(sources = reorderedSources))
                 )
                 runCatching { collectionsDataStore.updateCollection(updated) }
             }
-        } else if (missingLatestSources.isNotEmpty()) {
+        } else if (missingPresetSources.isNotEmpty()) {
             val augmented = pack.copy(
                 folders = pack.folders.mapIndexed { index, folder ->
-                    if (index == 0) folder.copy(sources = folder.sources + missingLatestSources) else folder
+                    if (index == 0) folder.copy(sources = folder.sources + missingPresetSources) else folder
                 }
             )
             runCatching { collectionsDataStore.updateCollection(augmented) }

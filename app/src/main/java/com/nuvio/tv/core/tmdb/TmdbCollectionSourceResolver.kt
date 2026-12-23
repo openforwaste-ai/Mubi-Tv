@@ -228,6 +228,12 @@ class TmdbCollectionSourceResolver @Inject constructor(
     }
 
     private suspend fun resolveDiscover(source: TmdbCollectionSource, language: String, page: Int): CatalogRow {
+        // TrendingNow-style rows ride on a Discover source with the
+        // TRENDING sort sentinel; serve them from TMDB's trending
+        // endpoint instead of discover (which has no trending sort).
+        if (source.sortBy == TmdbCollectionSort.TRENDING.value) {
+            return resolveTrending(source, language, page)
+        }
         val mediaType = if (source.sourceType == TmdbCollectionSourceType.NETWORK) {
             TmdbCollectionMediaType.TV
         } else {
@@ -303,6 +309,25 @@ class TmdbCollectionSourceResolver @Inject constructor(
         val items = response.results.orEmpty().mapNotNull { it.toPreview(mediaType) }.distinctBy { it.id }
         return row(
             source = source.copy(mediaType = mediaType),
+            page = response.page ?: page,
+            hasMore = (response.page ?: page) < (response.totalPages ?: page) && items.isNotEmpty(),
+            items = items
+        )
+    }
+
+    private suspend fun resolveTrending(source: TmdbCollectionSource, language: String, page: Int): CatalogRow {
+        val response = tmdbApi.getTrending(
+            mediaType = source.mediaType.value,
+            timeWindow = "day",
+            apiKey = BuildConfig.TMDB_API_KEY,
+            language = language,
+            page = page
+        ).body() ?: error(string(R.string.tmdb_error_discover_no_data))
+        val items = response.results.orEmpty()
+            .mapNotNull { it.toPreview(source.mediaType) }
+            .distinctBy { it.id }
+        return row(
+            source = source,
             page = response.page ?: page,
             hasMore = (response.page ?: page) < (response.totalPages ?: page) && items.isNotEmpty(),
             items = items

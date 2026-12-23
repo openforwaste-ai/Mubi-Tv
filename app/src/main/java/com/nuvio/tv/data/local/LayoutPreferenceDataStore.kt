@@ -92,6 +92,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val disabledHomeCatalogKeysKey = stringPreferencesKey("disabled_home_catalog_keys")
     private val tmdbDiscoverDefaultAppliedKey = booleanPreferencesKey("tmdb_discover_home_default_applied")
     private val tmdbDiscoverClipBoxOrderAppliedKey = booleanPreferencesKey("tmdb_discover_clipbox_order_applied")
+    private val tmdbDiscoverClipBoxOrderV2AppliedKey = booleanPreferencesKey("tmdb_discover_clipbox_order_v2_applied")
     private val customCatalogTitlesKey = stringPreferencesKey("custom_catalog_titles")
     private val sidebarCollapsedKey = booleanPreferencesKey("sidebar_collapsed_by_default")
     private val modernSidebarEnabledKey = booleanPreferencesKey("modern_sidebar_enabled")
@@ -622,6 +623,16 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     suspend fun setTmdbDiscoverClipBoxOrderApplied() {
         store().edit { prefs -> prefs[tmdbDiscoverClipBoxOrderAppliedKey] = true }
+    }
+
+    /** One-time marker: Discover rows re-sequenced to the full ClipBox order (v2). */
+    val tmdbDiscoverClipBoxOrderV2Applied: Flow<Boolean> =
+        profileManager.activeProfileId.flatMapLatest { pid ->
+            factory.get(pid, FEATURE).data.map { it[tmdbDiscoverClipBoxOrderV2AppliedKey] ?: false }
+        }
+
+    suspend fun setTmdbDiscoverClipBoxOrderV2Applied() {
+        store().edit { prefs -> prefs[tmdbDiscoverClipBoxOrderV2AppliedKey] = true }
     }
 
     suspend fun setDisabledHomeCatalogKeys(keys: List<String>) {

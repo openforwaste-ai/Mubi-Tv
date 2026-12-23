@@ -2956,6 +2956,7 @@
     <string name="collections_editor_trakt_list">Trakt list</string>
     <string name="collections_editor_trakt_search_results">Search results</string>
     <string name="collections_editor_trakt_trending">Trending lists</string>
+    <string name="tmdb_sort_trending">Trending</string>
     <string name="collections_editor_trakt_popular">Popular lists</string>
     <string name="collections_editor_trakt_direction">Direction</string>
     <string name="collections_editor_trakt_ascending">Ascending</string>

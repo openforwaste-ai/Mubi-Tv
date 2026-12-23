@@ -344,6 +344,7 @@ fun tmdbSourceSubtitle(source: TmdbCollectionSource): String {
     }
     val sort = when (source.sortBy) {
         TmdbCollectionSort.ORIGINAL.value -> stringResource(R.string.collections_editor_sort_original)
+        TmdbCollectionSort.TRENDING.value -> stringResource(R.string.tmdb_sort_trending)
         TmdbCollectionSort.POPULAR_DESC.value -> stringResource(R.string.tmdb_entity_rail_popular)
         TmdbCollectionSort.VOTE_AVERAGE_DESC.value -> stringResource(R.string.tmdb_entity_rail_top_rated)
         TmdbCollectionSort.VOTE_COUNT_DESC.value -> stringResource(R.string.tmdb_entity_rail_most_voted)
