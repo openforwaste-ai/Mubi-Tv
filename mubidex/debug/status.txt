@@ -1,0 +1,10 @@
+== branch: arena/e7af0ab3-nuvio
+== HEAD: 005e2cf Mubi TV DEX CI: diagnostics in commit step + failure log step
+== ls mubidex/dist:
+total 8
+drwxr-xr-x 2 runner runner 4096 Dec 23 21:26 .
+drwxr-xr-x 6 runner runner 4096 Dec 23 21:26 ..
+== cs3 count: 0
+== git status --short:
+?? build-output.txt
+?? mubidex/debug/
