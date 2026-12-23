@@ -1,10 +1,14 @@
-== branch: arena/e7af0ab3-nuvio
-== HEAD: 005e2cf Mubi TV DEX CI: diagnostics in commit step + failure log step
+== HEAD: f431985 Mubi TV DEX CI: push HEAD:<ref> instead of mid-job checkout (was discarding dist/)
+== find cs3 under mubidex:
 == ls mubidex/dist:
 total 8
-drwxr-xr-x 2 runner runner 4096 Dec 23 21:26 .
-drwxr-xr-x 6 runner runner 4096 Dec 23 21:26 ..
-== cs3 count: 0
-== git status --short:
-?? build-output.txt
-?? mubidex/debug/
+drwxr-xr-x 2 runner runner 4096 Dec 23 21:28 .
+drwxr-xr-x 6 runner runner 4096 Dec 23 21:28 ..
+== tail build-output.txt:
+[mubidex] kotlinc:    /home/runner/work/_temp/kotlinc/bin/kotlinc
+[mubidex] android.jar: /usr/local/lib/android/sdk/platforms/android-38.0-beta1/android.jar
+[mubidex] d8:          /usr/local/lib/android/sdk/build-tools/37.0.0/d8
+[mubidex] jitpack: trying https://jitpack.io/com/github/recloudstream/cloudstream/library/v4.8.0/library-v4.8.0-jvm.jar
+[mubidex] jitpack: trying https://jitpack.io/com/github/recloudstream/cloudstream/library/v4.8.0/library-v4.8.0.jar
+[mubidex] jitpack: trying https://jitpack.io/com/github/recloudstream/cloudstream/library/v4.8.0/library-v4.8.0.aar
+[mubidex] ERROR: could not download cloudstream library v4.8.0 from jitpack

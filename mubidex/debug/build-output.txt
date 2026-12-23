@@ -1,0 +1,7 @@
+[mubidex] kotlinc:    /home/runner/work/_temp/kotlinc/bin/kotlinc
+[mubidex] android.jar: /usr/local/lib/android/sdk/platforms/android-38.0-beta1/android.jar
+[mubidex] d8:          /usr/local/lib/android/sdk/build-tools/37.0.0/d8
+[mubidex] jitpack: trying https://jitpack.io/com/github/recloudstream/cloudstream/library/v4.8.0/library-v4.8.0-jvm.jar
+[mubidex] jitpack: trying https://jitpack.io/com/github/recloudstream/cloudstream/library/v4.8.0/library-v4.8.0.jar
+[mubidex] jitpack: trying https://jitpack.io/com/github/recloudstream/cloudstream/library/v4.8.0/library-v4.8.0.aar
+[mubidex] ERROR: could not download cloudstream library v4.8.0 from jitpack
