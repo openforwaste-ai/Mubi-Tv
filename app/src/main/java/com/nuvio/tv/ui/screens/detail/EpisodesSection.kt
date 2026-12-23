@@ -108,6 +108,13 @@ import coil3.request.allowRgb565
 import coil3.request.crossfade
 import coil3.request.transformations
 import com.nuvio.tv.R
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridCells
 import com.nuvio.tv.core.tracking.TrackingMediaReference
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.Video
@@ -578,7 +585,13 @@ fun EpisodesRow(
      */
     isInteractive: Boolean = true
 ) {
-    val dedupedEpisodes = remember(episodes) { episodes.distinctBy { it.id } }
+    // AniLife-style touch controls: newest/oldest sort + numbers grid.
+    var sortNewestFirst by remember { mutableStateOf(false) }
+    var gridMode by remember { mutableStateOf(false) }
+    val dedupedEpisodes = remember(episodes, sortNewestFirst) {
+        val distinct = episodes.distinctBy { it.id }
+        if (sortNewestFirst) distinct.reversed() else distinct
+    }
     var focusedEpisodeId by remember { mutableStateOf<String?>(null) }
     var optionsEpisode by remember { mutableStateOf<Video?>(null) }
     val isOverlayOpen = optionsEpisode != null
@@ -671,6 +684,106 @@ fun EpisodesRow(
     }
 
     val endKey = RtlKeyUtils.endDpadKey(isRtlLayout())
+    // Touch (non-cinema) layouts get AniLife-style episode controls:
+    // count, newest/oldest sort toggle, and a numbers grid so a whole
+    // season can be browsed on one screen. TV/cinema keeps the row.
+    val touchControls = !cinema
+    if (touchControls && dedupedEpisodes.isNotEmpty()) {
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = cardMetrics.rowHorizontalPadding, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = androidx.compose.ui.res.pluralStringResource(
+                    R.plurals.calendar_episode_count, dedupedEpisodes.size, dedupedEpisodes.size
+                ),
+                color = NuvioTheme.colors.TextSecondary,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f)
+            )
+            Box(
+                Modifier.clip(RoundedCornerShape(10.dp))
+                    .background(NuvioTheme.colors.SurfaceVariant)
+                    .clickable { sortNewestFirst = !sortNewestFirst }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = if (sortNewestFirst) "\u2193 Newest" else "\u2191 Oldest",
+                    color = NuvioTheme.colors.TextPrimary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Box(
+                Modifier.size(38.dp).clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (gridMode) NuvioTheme.colors.SurfaceVariant
+                        else NuvioTheme.colors.SurfaceVariant.copy(alpha = 0.55f)
+                    )
+                    .clickable { gridMode = !gridMode },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.Apps,
+                    contentDescription = "Episode numbers grid",
+                    tint = NuvioTheme.colors.TextPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+    if (touchControls && gridMode) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(76.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp)
+                .padding(horizontal = cardMetrics.rowHorizontalPadding),
+            contentPadding = PaddingValues(vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(dedupedEpisodes, key = { "grid-" + it.id }) { episode ->
+                val seasonEp = episode.season?.let { s -> episode.episode?.let { e -> s to e } }
+                val progress = seasonEp?.let { episodeProgressMap[it] }
+                val isWatched = seasonEp?.let { watchedEpisodes.contains(it) } ?: false
+                val fraction = progress?.let { pr ->
+                    if (pr.duration > 0) (pr.position.toFloat() / pr.duration).coerceIn(0f, 1f) else 0f
+                } ?: 0f
+                Box(
+                    Modifier.clip(RoundedCornerShape(10.dp))
+                        .background(NuvioTheme.colors.SurfaceVariant)
+                        .combinedClickable(
+                            onClick = { if (canPlayEpisode(episode)) onEpisodeClick(episode) },
+                            onLongClick = { optionsEpisode = episode }
+                        )
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = episode.episode?.toString() ?: "?",
+                            color = if (isWatched) NuvioTheme.colors.TextSecondary else NuvioTheme.colors.TextPrimary,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (fraction > 0f && !isWatched) {
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                Modifier.width(44.dp).height(3.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Color.Black.copy(alpha = 0.4f))
+                            ) {
+                                Box(
+                                    Modifier.fillMaxWidth(fraction).fillMaxHeight()
+                                        .background(Color(0xFFFFC107))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
     CompositionLocalProvider(
             LocalBringIntoViewSpec provides if (cinema) com.nuvio.tv.ui.screens.home.cinema.rememberCinemaRowSpec()
                 else LocalBringIntoViewSpec.current
@@ -776,6 +889,7 @@ fun EpisodesRow(
                 onFocusRestored = episodeOnFocusRestored
             )
         }
+    }
     }
     }
 
