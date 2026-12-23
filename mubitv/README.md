@@ -19,7 +19,7 @@ trailers, or promos.
 | 2 | Cyneva | cyneva.space | ✅ created (`providers/cyneva.js`) |
 | 3 | CineBros | cinebros.net | ✅ created (`providers/cinebros.js`) |
 | 4 | CineVids | cinevids.org | ✅ created (`providers/cinevids.js`) |
-| 5 | — | — | pending |
+| 5 | Reelix | reelix.ac | ✅ created (`providers/reelix.js`) |
 | 6 | — | — | pending |
 | 7 | — | — | pending |
 | 8 | — | — | pending |
