@@ -85,6 +85,19 @@ private fun parseLoadTarget(url: String): Pair<Int, Boolean>? {
     return Pair(id, m.groupValues[1].equals("tv", true))
 }
 
+// Pre-serialized payload for loadLinks (movie path): passed as a
+// String so the library stores it raw as dataUrl (no serializer
+// involved). Episodes keep the MubiLink object (serialized via the
+// library toJson; the String newEpisode overload applies fixUrl).
+private fun linkJson(tmdbId: Int, season: Int?, episode: Int?): String {
+    val sb = StringBuilder("{")
+    sb.append("\"tmdbID\":").append(tmdbId)
+    if (season != null) sb.append(",\"season\":").append(season)
+    if (episode != null) sb.append(",\"episode\":").append(episode)
+    sb.append('}')
+    return sb.toString()
+}
+
 class FlixbabaProvider : TmdbProvider() {
     override var name = "Flixbaba"
     override var mainUrl = SITE
@@ -106,7 +119,7 @@ class FlixbabaProvider : TmdbProvider() {
                 name,
                 "https://www.themoviedb.org/movie/$tmdbId",
                 TvType.Movie,
-                MubiLink(tmdbId, null, null)
+                linkJson(tmdbId, null, null)
             )
         } else {
             val episodes = mutableListOf<Episode>()
