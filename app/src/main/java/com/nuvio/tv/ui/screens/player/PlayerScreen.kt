@@ -1496,7 +1496,14 @@ fun PlayerScreen(
             // still shows its spinner/message while a source is searched,
             // picked, or the next episode prepares.
             visible = (uiState.showLoadingOverlay || uiState.showEpisodeAutoPlayLoadingOverlay) &&
-                uiState.error == null && (!uiState.showEpisodeStreams || touchWindowed) &&
+                uiState.error == null &&
+                // Fullscreen next-episode taps run a manual-selection
+                // search that sets showEpisodeStreams=true while the
+                // episodes panel itself stays closed — without this
+                // exemption the overlay hid and the released surface
+                // showed bare black for the whole search/prepare. When
+                // the panel really is open it keeps its own loading UI.
+                (!uiState.showEpisodeStreams || touchWindowed || !uiState.showEpisodesPanel) &&
                 !postPlayRecommendationState.isVisible,
             backdropUrl = uiState.backdrop,
             logoUrl = uiState.logo,
