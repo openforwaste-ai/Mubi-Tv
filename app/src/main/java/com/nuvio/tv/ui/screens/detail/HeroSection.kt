@@ -222,13 +222,13 @@ fun HeroContentSection(
             screenHeight - CinemaDetailSize.HeroShort
         }
     } else if (screenHeight > LocalConfiguration.current.screenWidthDp.dp) {
-        // Classic portrait: contained card at the top (see BackdropLayer)
-        // instead of a full-bleed 540dp hero with a black void under the
-        // backdrop. Height fits the 16:9 card image plus the
-        // logo/title/buttons block overlaying its lower edge; the
-        // trailer expansion to full screen below is unchanged.
-        val cardHeight = (LocalConfiguration.current.screenWidthDp.dp - 32.dp) * 9f / 16f
-        (cardHeight + 150.dp).coerceIn(300.dp, 540.dp)
+        // Classic portrait: 16:9 hero strip at the top (see BackdropLayer)
+        // fading into black, with the logo/buttons/info block below it
+        // on the black background instead of overlaying the artwork.
+        // Height = strip height + allowance for the bottom-aligned
+        // content block (logo may overlap the strip's fade zone).
+        val stripHeight = LocalConfiguration.current.screenWidthDp.dp * 9f / 16f
+        (stripHeight + 210.dp).coerceIn(320.dp, 560.dp)
     } else {
         540.dp
     }

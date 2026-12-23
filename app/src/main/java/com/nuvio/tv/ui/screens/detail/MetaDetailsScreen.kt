@@ -1064,6 +1064,7 @@ internal fun MetaDetailsScreen(
                     isMovieWatchedPending = uiState.isMovieWatchedPending,
                     moreLikeThis = uiState.moreLikeThis,
                     moreLikeThisSource = uiState.moreLikeThisSource,
+                    moreLikeThisDebug = uiState.moreLikeThisDebug,
                     posterCardCornerRadiusDp = posterCardCornerRadiusDp,
                     collection = uiState.collection,
                     collectionName = uiState.collectionName,
@@ -1421,6 +1422,7 @@ private fun MetaDetailsContent(
     isMovieWatchedPending: Boolean,
     moreLikeThis: List<MetaPreview>,
     moreLikeThisSource: MoreLikeThisSource?,
+    moreLikeThisDebug: String = "",
     posterCardCornerRadiusDp: Int = 12,
     collection: List<MetaPreview>,
     collectionName: String?,
@@ -3161,6 +3163,22 @@ private fun MetaDetailsContent(
                                     activePeopleTab = tab
                                 }
                             }
+                        )
+                    }
+                }
+
+                // TEMP DEBUG: shows why More Like This is empty. Remove with
+                // the moreLikeThisDebug state once MLT loads reliably.
+                if (moreLikeThis.isEmpty() && moreLikeThisDebug.isNotBlank()) {
+                    item(key = "mlt_debug", contentType = "text") {
+                        Text(
+                            text = moreLikeThisDebug,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NuvioTheme.colors.TextTertiary,
+                            modifier = Modifier.padding(
+                                horizontal = NuvioTheme.spacing.xxxl,
+                                vertical = NuvioTheme.spacing.sm
+                            )
                         )
                     }
                 }

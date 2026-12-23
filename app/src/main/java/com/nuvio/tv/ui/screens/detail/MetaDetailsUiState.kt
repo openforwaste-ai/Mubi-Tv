@@ -80,6 +80,9 @@ data class MetaDetailsUiState(
     val showFullReleaseDate: Boolean = true,
     val moreLikeThis: List<MetaPreview> = emptyList(),
     val moreLikeThisSource: MoreLikeThisSource? = null,
+    // Temporary diagnostic breadcrumb for More Like This loading,
+    // rendered on screen while the section is empty.
+    val moreLikeThisDebug: String = "",
     val collection: List<MetaPreview> = emptyList(),
     val collectionName: String? = null,
     val relatedWatchedStatus: Map<String, Boolean> = emptyMap(),

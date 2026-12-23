@@ -1404,10 +1404,25 @@ class MetaDetailsViewModel @Inject constructor(
                 MoreLikeThisSource.TMDB
             } else {
                 preferredSource ?: run {
-                    _uiState.update { it.copy(moreLikeThis = emptyList(), moreLikeThisSource = null) }
+                    _uiState.update {
+                        it.copy(
+                            moreLikeThis = emptyList(),
+                            moreLikeThisSource = null,
+                            moreLikeThisDebug = "MLTDBG no-source enabled=${tmdbSettings.enabled} useMLT=${tmdbSettings.useMoreLikeThis} pref=$preferredSource"
+                        )
+                    }
                     return@launch
                 }
             }
+
+            // Temporary diagnostic breadcrumb, rendered on screen while
+            // the section is empty so load failures can be identified
+            // from screenshots. Remove once MLT loads reliably.
+            var mltDebug = "MLTDBG src=$source"
+            fun setMltDebug() {
+                _uiState.update { it.copy(moreLikeThisDebug = mltDebug) }
+            }
+            setMltDebug()
 
             // Id resolution is deliberately thorough: the
             // raw add-on meta, the navigation id and the effective
@@ -1443,7 +1458,11 @@ class MetaDetailsViewModel @Inject constructor(
 
             suspend fun loadTmdbRecommendations(): List<com.nuvio.tv.domain.model.MetaPreview> {
                 val tmdbSettings = tmdbSettingsDataStore.settings.first()
-                if (!tmdbSettings.enabled || !tmdbSettings.useMoreLikeThis) return emptyList()
+                if (!tmdbSettings.enabled || !tmdbSettings.useMoreLikeThis) {
+                    mltDebug += " tmdbOff(${tmdbSettings.enabled}/${tmdbSettings.useMoreLikeThis})"
+                    setMltDebug()
+                    return emptyList()
+                }
                 val tmdbContentType = resolveTmdbContentType(meta)
                 val otherType = if (tmdbContentType == ContentType.SERIES || tmdbContentType == ContentType.TV) {
                     ContentType.MOVIE
@@ -1483,6 +1502,8 @@ class MetaDetailsViewModel @Inject constructor(
                     tmdbService.ensureTmdbId(imdbId, "series")?.let { candidates.add(it) }
                 }
 
+                mltDebug += " cand=$candidates ids=$imdbIds"
+                setMltDebug()
                 val fromCandidates = tryCandidates(candidates)
                 if (fromCandidates.isNotEmpty()) return fromCandidates
 
@@ -1491,6 +1512,8 @@ class MetaDetailsViewModel @Inject constructor(
                 val yearText = listOfNotNull(meta.released, meta.releaseInfo).joinToString(" ")
                 val year = Regex("\\b(19|20)\\d{2}\\b").find(yearText)?.value?.toIntOrNull()
                 val searched = tmdbService.searchTmdbId(meta.name, year, tmdbContentType.toApiString())
+                mltDebug += " search=$searched"
+                setMltDebug()
                 if (searched != null && searched.toString() !in candidates) {
                     val fromSearch = tryCandidates(listOf(searched.toString()))
                     if (fromSearch.isNotEmpty()) return fromSearch
@@ -1554,6 +1577,8 @@ class MetaDetailsViewModel @Inject constructor(
                 MoreLikeThisSource.SIMKL -> loadSimklRecommendations()
             }
 
+            mltDebug += " raw=${rawRecommendations.size} fb=$fallbackSource"
+            setMltDebug()
             if (rawRecommendations.isEmpty() && fallbackSource != null) {
                 val fallbackRecommendations = loadFromFallback()
                 if (fallbackRecommendations.isNotEmpty()) {
@@ -1586,21 +1611,24 @@ class MetaDetailsViewModel @Inject constructor(
             )
 
             _uiState.update { state ->
+                val debugNow = mltDebug +
+                    " pub=${recommendations.size} stateMeta=${state.meta?.id} want=${meta.id}"
                 if (state.meta == null || state.meta.id == meta.id) {
                     // Never let a late empty result wipe recommendations
                     // already on screen for this same title.
                     if (recommendations.isEmpty() && state.moreLikeThis.isNotEmpty() &&
                         state.meta?.id == meta.id
                     ) {
-                        state
+                        state.copy(moreLikeThisDebug = debugNow)
                     } else {
                         state.copy(
                             moreLikeThis = recommendations,
-                            moreLikeThisSource = effectiveSource.takeIf { recommendations.isNotEmpty() }
+                            moreLikeThisSource = effectiveSource.takeIf { recommendations.isNotEmpty() },
+                            moreLikeThisDebug = debugNow
                         )
                     }
                 } else {
-                    state
+                    state.copy(moreLikeThisDebug = debugNow)
                 }
             }
         }
