@@ -54,10 +54,6 @@ class LastPlayedStreamStore @Inject constructor(
             appContext.lastPlayedStreamsDataStore.edit { prefs ->
                 for (candidate in candidateContentKeys(contentId, videoId)) {
                     for (videoCandidate in candidateVideoKeys(videoId)) {
-                        // The (base, base) pair is not title-specific for
-                        // prefixed ids (tmdb:603 -> base "tmdb"); skipping it
-                        // keeps every written key unique to its title.
-                        if (candidate == videoBase(videoId) && videoCandidate == videoBase(videoId)) continue
                         prefs[keyFor(candidate, videoCandidate)] = encoded
                     }
                 }
@@ -70,7 +66,6 @@ class LastPlayedStreamStore @Inject constructor(
             val prefs = appContext.lastPlayedStreamsDataStore.data.first()
             for (candidate in candidateContentKeys(contentId, videoId)) {
                 for (videoCandidate in candidateVideoKeys(videoId)) {
-                    if (candidate == videoBase(videoId) && videoCandidate == videoBase(videoId)) continue
                     val raw = prefs[keyFor(candidate, videoCandidate)] ?: continue
                     decode(raw)?.let { return@runCatching it }
                 }
@@ -79,20 +74,31 @@ class LastPlayedStreamStore @Inject constructor(
         }.getOrNull()
     }
 
-    private fun videoBase(videoId: String): String = videoId.substringBefore(":")
-
     private fun candidateContentKeys(contentId: String, videoId: String): List<String> =
-        listOfNotNull(
-            contentId.takeIf { it.isNotBlank() },
-            videoBase(videoId).takeIf { it.isNotBlank() },
-            videoId.takeIf { it.isNotBlank() }
-        ).distinct()
+        idForms(contentId, videoId)
 
     private fun candidateVideoKeys(videoId: String): List<String> =
-        listOfNotNull(
-            videoId.takeIf { it.isNotBlank() },
-            videoBase(videoId).takeIf { it.isNotBlank() }
-        ).distinct()
+        idForms(videoId)
+
+    /**
+     * Every id form worth keying by: the raw ids plus their parsed
+     * imdb ("tt…") / tmdb ("tmdb:N", "N") / trakt ("trakt:N", "N") forms.
+     * Captures and Continue Watching lookups come from different
+     * providers with different id spaces (a memory saved from a TMDB
+     * row as tmdb:N must be found when looked up later as tt…), so both
+     * sides expand through the same forms.
+     */
+    private fun idForms(vararg ids: String?): List<String> {
+        val forms = LinkedHashSet<String>()
+        ids.filterNotNull().forEach { raw ->
+            if (raw.isNotBlank()) forms.add(raw)
+            val parsed = com.nuvio.tv.data.repository.parseContentIds(raw)
+            parsed.imdb?.let { forms.add(it) }
+            parsed.tmdb?.let { forms.add("tmdb:$it"); forms.add(it.toString()) }
+            parsed.trakt?.let { forms.add("trakt:$it"); forms.add(it.toString()) }
+        }
+        return forms.toList()
+    }
 
     private fun keyFor(contentId: String, videoId: String) =
         stringPreferencesKey(

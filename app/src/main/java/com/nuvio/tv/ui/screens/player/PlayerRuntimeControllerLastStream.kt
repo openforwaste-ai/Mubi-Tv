@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.player
 import android.util.Log
 import com.nuvio.tv.data.local.LastPlayedStream
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.data.repository.parseContentIds
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -74,6 +75,31 @@ internal fun PlayerRuntimeController.rememberLastPlayedStream(
             // never normalized.) Remember that combination too.
             if (videoKey == contentKey) {
                 runCatching { lastPlayedStreamStore.save(normalizedKey, normalizedKey, remembered) }
+            }
+        }
+        // Bridge id spaces: captures made from TMDB rows carry tmdb:N ids
+        // while Continue Watching progress (Trakt) carries tt ids (and
+        // vice versa). Resolve the alternate space via TMDB and remember
+        // under it too, so detail-page and CW lookups both hit.
+        runCatching {
+            val parsedContent = parseContentIds(contentKey)
+            val parsedVideo = parseContentIds(videoKey)
+            val imdbId = parsedContent.imdb ?: parsedVideo.imdb
+            val tmdbId = parsedContent.tmdb ?: parsedVideo.tmdb
+            val altContentIds = buildSet {
+                if (imdbId != null) {
+                    tmdbService.ensureTmdbId(imdbId, contentType)?.let { numeric ->
+                        add("tmdb:$numeric")
+                        add(numeric)
+                    }
+                }
+                if (tmdbId != null) {
+                    tmdbService.tmdbToImdb(tmdbId, contentType)?.let { add(it) }
+                }
+            }
+            altContentIds.forEach { alt ->
+                val altVideo = if (videoKey == contentKey) alt else videoKey
+                runCatching { lastPlayedStreamStore.save(alt, altVideo, remembered) }
             }
         }
         Log.d(

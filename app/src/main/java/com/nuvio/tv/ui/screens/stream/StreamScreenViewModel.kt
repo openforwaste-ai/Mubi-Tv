@@ -501,6 +501,17 @@ class StreamScreenViewModel @Inject constructor(
             Log.d("NuvioLastStream", "fast-path miss: no memory for content=$cid video=$videoId")
             return null
         }
+        // Identity match first when a fresh fetch can resolve this stream
+        // (infoHash or a fetchable remembered addon): stored http(s) URLs
+        // expire (CDN links die within days), and replaying a dead one
+        // dumps the user back on the server-selection page — the movie
+        // Continue Watching failure. The fetch is time-capped so streams
+        // with no fetch API (plugins) still fall through to the stored
+        // URL replay below, which remains instant where it works.
+        val identityMatch = runCatching {
+            withTimeoutOrNull(12_000L) { matchRememberedByIdentity(remembered) }
+        }.getOrNull()
+        if (identityMatch != null) return identityMatch
         // Instant replay: the stored URL + headers play as-is, no fetch,
         // no matching — works for plugin streams too, which have no
         // per-source fetch API.
@@ -511,6 +522,17 @@ class StreamScreenViewModel @Inject constructor(
             )
             return replay
         }
+        return matchRememberedInAllSources(remembered)
+    }
+
+    /**
+     * Fresh-fetch identity match against the remembered addon only.
+     * Null when the addon is gone or the fetch/match fails — callers
+     * then fall back to the stored-URL replay.
+     */
+    private suspend fun matchRememberedByIdentity(
+        remembered: com.nuvio.tv.data.local.LastPlayedStream
+    ): com.nuvio.tv.domain.model.Stream? {
         val installed = addonRepository.getInstalledAddons().first().enabledAddons()
         val addon = installed.firstOrNull { candidate ->
             (remembered.addonBaseUrl != null &&
@@ -529,7 +551,7 @@ class StreamScreenViewModel @Inject constructor(
                 "fast-path miss: addon not installed addon=${remembered.addonName} " +
                     "hasBaseUrl=${remembered.addonBaseUrl != null} installed=${installed.map { it.displayName }}"
             )
-            return matchRememberedInAllSources(remembered)
+            return null
         }
         val result = streamRepository.getStreamsFromAddon(addon, contentType, videoId)
         val streams = (result as? NetworkResult.Success)?.data?.takeIf { it.isNotEmpty() }
@@ -547,7 +569,7 @@ class StreamScreenViewModel @Inject constructor(
             "fast-path ${if (matched != null) "HIT" else "miss"}: addon=${addon.displayName} " +
                 "streams=${streams.size} matched=${matched?.name}"
         )
-        return matched ?: matchRememberedInAllSources(remembered)
+        return matched
     }
 
     /**
@@ -592,6 +614,10 @@ class StreamScreenViewModel @Inject constructor(
             return expectedIdx == null || clientResolve?.fileIdx == expectedIdx
         }
         streams.firstOrNull { it.matchesIdentity() }?.let { return it }
+        fun tokensOf(text: String?): Set<String> =
+            Regex("\[([^\]]+)]").findAll(text.orEmpty())
+                .map { it.groupValues[1].trim().lowercase() }
+                .toSet()
         val byName = if (remembered.streamName.isNullOrBlank()) {
             emptyList()
         } else {
@@ -599,13 +625,21 @@ class StreamScreenViewModel @Inject constructor(
         }
         if (byName.isNotEmpty()) {
             val expectedIdx = remembered.fileIdx
-            return byName.firstOrNull { it.clientResolve?.fileIdx == expectedIdx } ?: byName.first()
+            byName.firstOrNull { it.clientResolve?.fileIdx == expectedIdx }?.let { return it }
+            if (byName.size == 1) return byName.first()
+            // Same-name mirrors (e.g. two "MovieBlast - 720p" hosts): prefer
+            // the description twin of the stream the user actually played.
+            val wantedDesc = tokensOf(remembered.streamDescription)
+            if (wantedDesc.isNotEmpty()) {
+                fun overlap(candidate: com.nuvio.tv.domain.model.Stream): Int =
+                    (tokensOf(candidate.name) + tokensOf(candidate.description)).count { it in wantedDesc }
+                byName.maxByOrNull { overlap(it) }?.let { best ->
+                    if (overlap(best) > 0) return best
+                }
+            }
+            return byName.first()
         }
         if (streams.isEmpty()) return null
-        fun tokensOf(text: String?): Set<String> =
-            Regex("\\[([^\\]]+)]").findAll(text.orEmpty())
-                .map { it.groupValues[1].trim().lowercase() }
-                .toSet()
         val wanted = tokensOf(remembered.streamName) + tokensOf(remembered.streamDescription)
         if (wanted.isEmpty()) return null
         return streams
