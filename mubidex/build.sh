@@ -85,7 +85,9 @@ fetch_jitpack() { # $1 listing base url (trailing /), $2 out jar, rest: fallback
     case "$tried" in *"|$f|"*) continue ;; esac
     tried="$tried|$f|"
     tmp="$DEPS/.dl-$RANDOM"
+    log "jitpack: trying ${base}${f}"
     if fetch "${base}${f}" "$tmp" 2>/dev/null && is_zip "$tmp"; then
+      log "jitpack: got $f ($(stat -c%s "$tmp") bytes)"
       case "$f" in
         *.aar)
           rm -rf "$DEPS/.aarx"; mkdir -p "$DEPS/.aarx"

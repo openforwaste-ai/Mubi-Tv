@@ -59,6 +59,7 @@ jobs:
       - name: Commit built DEX repo (mubidex/dist/)
         run: |
           set -euo pipefail
+          git checkout "${{ github.ref_name }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898269+github-actions[bot]@users.noreply.github.com"
           rm -rf mubidex/debug
