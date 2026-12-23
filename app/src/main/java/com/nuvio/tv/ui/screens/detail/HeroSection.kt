@@ -212,7 +212,15 @@ fun HeroContentSection(
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val page = LocalCinemaPage.current
     val heroRest = if (cinema) {
-        screenHeight - CinemaDetailSize.HeroShort
+        if (screenHeight > LocalConfiguration.current.screenWidthDp.dp) {
+            // Phone/tablet portrait: details sit right below the poster
+            // instead of being pinned to the bottom of a near-full-screen
+            // hero (the poster is only a 16:9 strip at the top).
+            val posterHeight = LocalConfiguration.current.screenWidthDp.dp * 9f / 16f
+            (posterHeight + 150.dp).coerceIn(300.dp, screenHeight - CinemaDetailSize.HeroShort)
+        } else {
+            screenHeight - CinemaDetailSize.HeroShort
+        }
     } else if (screenHeight > LocalConfiguration.current.screenWidthDp.dp) {
         // Classic portrait: contained card at the top (see BackdropLayer)
         // instead of a full-bleed 540dp hero with a black void under the
