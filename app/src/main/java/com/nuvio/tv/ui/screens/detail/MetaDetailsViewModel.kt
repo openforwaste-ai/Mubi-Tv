@@ -1387,22 +1387,29 @@ class MetaDetailsViewModel @Inject constructor(
     private fun loadMoreLikeThisAsync(meta: Meta) {
         moreLikeThisJob?.cancel()
         moreLikeThisJob = viewModelScope.launch {
-            val source = when {
+            // TMDB first when enabled: its recommendations endpoint is
+            // reliable for every title, unlike the Trakt/Simkl related
+            // lookups which depend on account state and id resolution
+            // against the raw add-on meta. The signed-in preference
+            // (Trakt/Simkl) remains as the fallback when TMDB returns
+            // nothing, and becomes primary again when TMDB is off.
+            val tmdbSettings = tmdbSettingsDataStore.settings.first()
+            val tmdbAllowed = shouldLoadMoreLikeThis(tmdbSettings)
+            val preferredSource = when {
                 shouldLoadSimklMoreLikeThis() -> MoreLikeThisSource.SIMKL
                 shouldLoadTraktMoreLikeThis(meta) -> MoreLikeThisSource.TRAKT
-                else -> {
-                    val settings = tmdbSettingsDataStore.settings.first()
-                    if (!shouldLoadMoreLikeThis(settings)) {
-                        _uiState.update { it.copy(moreLikeThis = emptyList(), moreLikeThisSource = null) }
-                        return@launch
-                    }
-                    MoreLikeThisSource.TMDB
+                else -> null
+            }
+            val source = if (tmdbAllowed) {
+                MoreLikeThisSource.TMDB
+            } else {
+                preferredSource ?: run {
+                    _uiState.update { it.copy(moreLikeThis = emptyList(), moreLikeThisSource = null) }
+                    return@launch
                 }
             }
 
-            // TMDB recommendations double as the fallback when the
-            // preferred source (Trakt/Simkl) returns nothing usable for
-            // this title. Id resolution is deliberately thorough: the
+            // Id resolution is deliberately thorough: the
             // raw add-on meta, the navigation id and the effective
             // content id can each carry a different id shape ("tt…",
             // "tmdb:123", plain numeric), and a wrong content-type
@@ -1459,44 +1466,63 @@ class MetaDetailsViewModel @Inject constructor(
                 return fetchTmdbRecommendations(otherId, otherType, tmdbSettings.language)
             }
 
-            var effectiveSource = source
-            var rawRecommendations = when (source) {
-                MoreLikeThisSource.TRAKT -> {
-                    runCatching {
-                        traktRelatedService.getRelated(
-                            meta = meta,
-                            fallbackItemId = itemId,
-                            fallbackItemType = itemType
-                        )
-                    }.getOrElse {
-                        if (it is CancellationException) throw it
-                        Log.w(TAG, "Failed to load Trakt related titles for ${meta.id}: ${it.message}")
-                        emptyList()
-                    }
+            suspend fun loadTraktRecommendations(): List<com.nuvio.tv.domain.model.MetaPreview> {
+                return runCatching {
+                    traktRelatedService.getRelated(
+                        meta = meta,
+                        fallbackItemId = itemId,
+                        fallbackItemType = itemType
+                    )
+                }.getOrElse {
+                    if (it is CancellationException) throw it
+                    Log.w(TAG, "Failed to load Trakt related titles for ${meta.id}: ${it.message}")
+                    emptyList()
                 }
-
-                MoreLikeThisSource.SIMKL -> {
-                    runCatching {
-                        simklRelatedService.getRelated(
-                            meta = meta,
-                            fallbackItemId = itemId,
-                            fallbackItemType = itemType
-                        )
-                    }.getOrElse {
-                        if (it is CancellationException) throw it
-                        Log.w(TAG, "Failed to load Simkl related titles for ${meta.id}: ${it.message}")
-                        emptyList()
-                    }
-                }
-
-                MoreLikeThisSource.TMDB -> loadTmdbRecommendations()
             }
 
-            if (rawRecommendations.isEmpty() && source != MoreLikeThisSource.TMDB) {
-                val tmdbRecommendations = loadTmdbRecommendations()
-                if (tmdbRecommendations.isNotEmpty()) {
-                    rawRecommendations = tmdbRecommendations
-                    effectiveSource = MoreLikeThisSource.TMDB
+            suspend fun loadSimklRecommendations(): List<com.nuvio.tv.domain.model.MetaPreview> {
+                return runCatching {
+                    simklRelatedService.getRelated(
+                        meta = meta,
+                        fallbackItemId = itemId,
+                        fallbackItemType = itemType
+                    )
+                }.getOrElse {
+                    if (it is CancellationException) throw it
+                    Log.w(TAG, "Failed to load Simkl related titles for ${meta.id}: ${it.message}")
+                    emptyList()
+                }
+            }
+
+            // The other family of sources, used whenever the primary
+            // one returns nothing usable (empty, or fully filtered).
+            val fallbackSource = if (source == MoreLikeThisSource.TMDB) {
+                preferredSource
+            } else if (tmdbAllowed) {
+                MoreLikeThisSource.TMDB
+            } else {
+                null
+            }
+
+            suspend fun loadFromFallback(): List<com.nuvio.tv.domain.model.MetaPreview> = when (fallbackSource) {
+                MoreLikeThisSource.TMDB -> loadTmdbRecommendations()
+                MoreLikeThisSource.TRAKT -> loadTraktRecommendations()
+                MoreLikeThisSource.SIMKL -> loadSimklRecommendations()
+                null -> emptyList()
+            }
+
+            var effectiveSource = source
+            var rawRecommendations = when (source) {
+                MoreLikeThisSource.TMDB -> loadTmdbRecommendations()
+                MoreLikeThisSource.TRAKT -> loadTraktRecommendations()
+                MoreLikeThisSource.SIMKL -> loadSimklRecommendations()
+            }
+
+            if (rawRecommendations.isEmpty() && fallbackSource != null) {
+                val fallbackRecommendations = loadFromFallback()
+                if (fallbackRecommendations.isNotEmpty()) {
+                    rawRecommendations = fallbackRecommendations
+                    effectiveSource = fallbackSource
                 }
             }
 
@@ -1507,16 +1533,16 @@ class MetaDetailsViewModel @Inject constructor(
                 if (hideUnreleasedContent) source.filterNot { it.isUnreleased(today) } else source
 
             var filteredRecommendations = applyReleaseFilter(rawRecommendations)
-            // The preferred source returned titles, but every one was
-            // filtered out (e.g. unreleased): fall back to TMDB
-            // recommendations before showing an empty section.
+            // The primary source returned titles, but every one was
+            // filtered out (e.g. unreleased): fall back to the other
+            // source family before showing an empty section.
             if (filteredRecommendations.isEmpty() && rawRecommendations.isNotEmpty() &&
-                effectiveSource != MoreLikeThisSource.TMDB
+                fallbackSource != null && effectiveSource != fallbackSource
             ) {
-                val tmdbFallback = applyReleaseFilter(loadTmdbRecommendations())
-                if (tmdbFallback.isNotEmpty()) {
-                    filteredRecommendations = tmdbFallback
-                    effectiveSource = MoreLikeThisSource.TMDB
+                val fallbackFiltered = applyReleaseFilter(loadFromFallback())
+                if (fallbackFiltered.isNotEmpty()) {
+                    filteredRecommendations = fallbackFiltered
+                    effectiveSource = fallbackSource
                 }
             }
             val recommendations = filteredRecommendations.withCustomPosterUrls(
