@@ -17,7 +17,7 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like 
 
 # slug, display name, class prefix, site base, route kind, use VidLink
 CONFIGS = [
-    ("wolftv",    "WolfTV",    "WolfTV",    "https://wolftv.st",        "simple",        False),
+    ("wolftv",    "WolfTV",    "WolfTV",    "https://wolftv.st",        "simple",        True),
     ("cinebros",  "CineBros",  "CineBros",  "https://cinebros.net",     "title",         True),
     ("cinevids",  "CineVids",  "CineVids",  "https://cinevids.org",     "simple",        True),
     ("reelix",    "Reelix",    "Reelix",    "https://reelix.ac",        "reelix",        True),
@@ -263,8 +263,12 @@ class %%PREFIX%%Provider : TmdbProvider() {
 
         // 2) Cross-check the %%DISPLAY%% catalogue for this exact
         //    TMDB ID (page title, or Reelix /api/search entry).
-        val titleOk = %%VERIFY_CALL%%
-        if (!titleOk) return false
+        //    Reject only on a positive mismatch (0); an unverifiable
+        //    cross-check (-1: site unreachable / bot wall) proceeds on
+        //    the TMDB identity check alone -- backends are addressed by
+        //    the exact TMDB ID, never by search, so content stays exact.
+        val siteState = %%VERIFY_CALL%%
+        if (siteState == 0) return false
 
         // 3) Resolve streams for this exact TMDB ID from the play
         //    backends (no search involved).
@@ -689,27 +693,37 @@ VERIFY_STANDARD = r'''
         %%PAGEURL_EXPR%%
     }
 
-    private suspend fun verifySiteTitle(pageUrl: String, tmdbTitle: String): Boolean {
+    // Site cross-check result: 1 = title matches, 0 = title positively
+    // mismatches (reject), -1 = could not verify (site unreachable,
+    // bot-wall page, or no title found). Callers reject only on 0:
+    // identity is already verified against TMDB by exact ID and the
+    // play backends are addressed by that same ID, so an unverifiable
+    // site check cannot yield wrong content.
+    private suspend fun verifySiteTitle(pageUrl: String, tmdbTitle: String): Int {
         val (siteCode, html) = fetchText(
             pageUrl,
             mapOf("Accept" to "text/html", "Referer" to "$SITE/", "User-Agent" to UA)
-        ) ?: return false
-        if (siteCode !in 200..299) return false
-        if (html.isEmpty()) return false
+        ) ?: return -1
+        if (siteCode !in 200..299) return -1
+        if (html.isEmpty()) return -1
+        val lowerHtml = html.lowercase()
+        if (lowerHtml.contains("challenge-platform") || lowerHtml.contains("/cdn-cgi/challenge")) return -1
         val candidates = mutableListOf<String>()
         Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE).find(html)
             ?.let { candidates.add(it.groupValues[1]) }
         val ogTitle = Regex("property=\"og:title\"\\s+content=\"([^\"]*)\"", RegexOption.IGNORE_CASE).find(html)
             ?: Regex("content=\"([^\"]*)\"\\s+property=\"og:title\"", RegexOption.IGNORE_CASE).find(html)
         ogTitle?.let { candidates.add(it.groupValues[1]) }
+        if (candidates.isEmpty()) return -1
         val want = normalizeTitle(tmdbTitle)
-        if (want.isEmpty()) return false
+        if (want.isEmpty()) return -1
         for (candidate in candidates) {
             val got = normalizeTitle(candidate)
-            if (got.isNotEmpty() && (got.contains(want) || want.contains(got))) return true
+            if (got.isNotEmpty() && (got.contains(want) || want.contains(got))) return 1
         }
-        return false
+        return 0
     }
+
 '''
 
 VERIFY_REELIX = r'''
@@ -717,15 +731,20 @@ VERIFY_REELIX = r'''
     // carrying the TMDB id. Strict rule: only accept an entry whose id
     // EXACTLY equals the requested TMDB id (type must match; year and
     // normalized title cross-checked when present).
+    // Reelix URLs use slug+hash ids, but its /api/search returns entries
+    // carrying the TMDB id. Cross-check result: 1 = entry with this exact
+    // TMDB id present (type/title/year consistent), 0 = search succeeded
+    // but no such entry (reject), -1 = search unreachable/unparseable
+    // (proceed on TMDB identity alone; backends are ID-addressed).
     private suspend fun verifyReelixCatalog(
         tmdbId: Int,
         isTv: Boolean,
         tmdbTitle: String,
         tmdbYear: String
-    ): Boolean {
+    ): Int {
         val q = URLEncoder.encode(tmdbTitle, "UTF-8").replace("+", "%20")
-        val json = fetchJson("$SITE/api/search?q=$q", SITE) ?: return false
-        val titles = json.optJSONArray("titles") ?: return false
+        val json = fetchJson("$SITE/api/search?q=$q", SITE) ?: return -1
+        val titles = json.optJSONArray("titles") ?: return -1
         val want = normalizeTitle(tmdbTitle)
         val wantType = if (isTv) "tv" else "movie"
         for (i in 0 until titles.length()) {
@@ -737,10 +756,11 @@ VERIFY_REELIX = r'''
             if (tTitle.isNotEmpty() && normalizeTitle(tTitle) != want) continue
             val tYear = optStr(t, "year")
             if (tmdbYear.isNotEmpty() && tYear.isNotEmpty() && tYear != tmdbYear) continue
-            return true
+            return 1
         }
-        return false
+        return 0
     }
+
 '''
 
 SLUGIFY_FN = r'''
@@ -785,8 +805,12 @@ def header_comment(display, site, kind, use_vidlink):
         "//    the exact season/episode exists).",
         f"//  - The {display} catalogue entry for this ID is cross-checked",
         "//    against the TMDB title.",
-        "//  - If any check fails or cannot be performed, return no links",
-        "//    (fail closed). Only the play backends' stream payloads are read —",
+        "//  - Identity failure, or a site title that positively mismatches,",
+        "//    means no links (fail closed). If the site cross-check cannot",
+        "//    be performed (site unreachable / bot wall), playback proceeds",
+        "//    on the TMDB identity check alone -- streams are addressed by",
+        "//    the exact TMDB ID, never by search. Only the play backends'",
+        "//    stream payloads are read —",
         "//    trailers/promos are never touched.",
         "//",
         "// Kotlin port of mubitv/providers/%%SLUG%%.js — keep behaviour in sync.",
@@ -806,7 +830,7 @@ def main():
             verify_funcs = VERIFY_STANDARD.replace("%%PAGEURL_EXPR%%", pageurl_expr)
             verify_call = "verifySiteTitle(buildPageUrl(tmdbId, isTv, s, e, identity.first, identity.second), identity.first)"
             extra_imports = ""
-        bolt_label = display if slug == "wolftv" else f"{display} VidBolt"
+        bolt_label = f"{display} VidBolt"
         text = TEMPLATE
         text = text.replace("%%EXTRA_IMPORTS%%", extra_imports)
         text = text.replace("%%HEADER%%", header_comment(display, site, kind, use_vidlink).replace("%%SLUG%%", slug))

@@ -243,7 +243,7 @@ import json, sys, zipfile
 out, dex, plugin_class, name = sys.argv[1:5]
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     z.write(dex, "classes.dex")
-    z.writestr("manifest.json", json.dumps({"name": name, "pluginClassName": plugin_class, "version": 3}))
+    z.writestr("manifest.json", json.dumps({"name": name, "pluginClassName": plugin_class, "version": 4}))
 PY
   printf '%s\t%s\n' "$slug" "$display" >> "$META"
 done
@@ -265,7 +265,7 @@ with open(meta_path, encoding="utf-8") as fh:
             "name": display,
             "internalName": slug,
             "description": f"Mubi TV DEX provider for {display}",
-            "version": 3,
+            "version": 4,
             "apiVersion": 1,
             "status": 1,
             "authors": ["Mubi TV"],

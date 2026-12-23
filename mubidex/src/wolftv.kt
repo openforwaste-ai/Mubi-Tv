@@ -30,6 +30,9 @@ import java.util.concurrent.TimeUnit
 //   VidBolt  https://vidbolt.xyz/api/resolve?type=movie&id={id}
 //             https://vidbolt.xyz/api/resolve?type=tv&id={id}&season={s}&episode={e}
 //             (+ &only={server} fallbacks: orion/callisto/vega/quantum/quasar)
+//   VidLink  https://enc-dec.app/api/enc-vidlink?text={tmdbId}  -> encoded id
+//             https://vidlink.pro/api/b/movie/{encId}?multiLang=1
+//             https://vidlink.pro/api/b/tv/{encId}/{s}/{e}?multiLang=1
 //
 // STRICT MATCHING (house rule for all Mubi TV providers):
 //  - Content is addressed by TMDB ID directly. NO title search is ever
@@ -39,8 +42,12 @@ import java.util.concurrent.TimeUnit
 //    the exact season/episode exists).
 //  - The WolfTV catalogue entry for this ID is cross-checked
 //    against the TMDB title.
-//  - If any check fails or cannot be performed, return no links
-//    (fail closed). Only the play backends' stream payloads are read —
+//  - Identity failure, or a site title that positively mismatches,
+//    means no links (fail closed). If the site cross-check cannot
+//    be performed (site unreachable / bot wall), playback proceeds
+//    on the TMDB identity check alone -- streams are addressed by
+//    the exact TMDB ID, never by search. Only the play backends'
+//    stream payloads are read —
 //    trailers/promos are never touched.
 //
 // Kotlin port of mubitv/providers/wolftv.js — keep behaviour in sync.
@@ -50,9 +57,9 @@ private const val VIDBOLT_BASE = "https://vidbolt.xyz"
 private const val VIDLINK_BASE = "https://vidlink.pro"
 private const val ENC_BASE = "https://enc-dec.app"
 private const val TMDB_API_KEY = "e6333b32409e02a4a6eba6fb7ff866bb"
-private const val BOLT_LABEL = "WolfTV"
+private const val BOLT_LABEL = "WolfTV VidBolt"
 private const val VIDLINK_LABEL = "WolfTV VidLink"
-private const val USE_VIDLINK = false
+private const val USE_VIDLINK = true
 private val FALLBACK_SERVERS = listOf("orion", "callisto", "vega", "quantum", "quasar")
 
 private val JSON_HEADERS = mapOf("Accept" to "application/json")
@@ -168,8 +175,12 @@ class WolfTVProvider : TmdbProvider() {
 
         // 2) Cross-check the WolfTV catalogue for this exact
         //    TMDB ID (page title, or Reelix /api/search entry).
-        val titleOk = verifySiteTitle(buildPageUrl(tmdbId, isTv, s, e, identity.first, identity.second), identity.first)
-        if (!titleOk) return false
+        //    Reject only on a positive mismatch (0); an unverifiable
+        //    cross-check (-1: site unreachable / bot wall) proceeds on
+        //    the TMDB identity check alone -- backends are addressed by
+        //    the exact TMDB ID, never by search, so content stays exact.
+        val siteState = verifySiteTitle(buildPageUrl(tmdbId, isTv, s, e, identity.first, identity.second), identity.first)
+        if (siteState == 0) return false
 
         // 3) Resolve streams for this exact TMDB ID from the play
         //    backends (no search involved).
@@ -205,27 +216,37 @@ class WolfTVProvider : TmdbProvider() {
         return SITE + "/" + (if (isTv) "tv/" else "movie/") + tmdbId
     }
 
-    private suspend fun verifySiteTitle(pageUrl: String, tmdbTitle: String): Boolean {
+    // Site cross-check result: 1 = title matches, 0 = title positively
+    // mismatches (reject), -1 = could not verify (site unreachable,
+    // bot-wall page, or no title found). Callers reject only on 0:
+    // identity is already verified against TMDB by exact ID and the
+    // play backends are addressed by that same ID, so an unverifiable
+    // site check cannot yield wrong content.
+    private suspend fun verifySiteTitle(pageUrl: String, tmdbTitle: String): Int {
         val (siteCode, html) = fetchText(
             pageUrl,
             mapOf("Accept" to "text/html", "Referer" to "$SITE/", "User-Agent" to UA)
-        ) ?: return false
-        if (siteCode !in 200..299) return false
-        if (html.isEmpty()) return false
+        ) ?: return -1
+        if (siteCode !in 200..299) return -1
+        if (html.isEmpty()) return -1
+        val lowerHtml = html.lowercase()
+        if (lowerHtml.contains("challenge-platform") || lowerHtml.contains("/cdn-cgi/challenge")) return -1
         val candidates = mutableListOf<String>()
         Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE).find(html)
             ?.let { candidates.add(it.groupValues[1]) }
         val ogTitle = Regex("property=\"og:title\"\\s+content=\"([^\"]*)\"", RegexOption.IGNORE_CASE).find(html)
             ?: Regex("content=\"([^\"]*)\"\\s+property=\"og:title\"", RegexOption.IGNORE_CASE).find(html)
         ogTitle?.let { candidates.add(it.groupValues[1]) }
+        if (candidates.isEmpty()) return -1
         val want = normalizeTitle(tmdbTitle)
-        if (want.isEmpty()) return false
+        if (want.isEmpty()) return -1
         for (candidate in candidates) {
             val got = normalizeTitle(candidate)
-            if (got.isNotEmpty() && (got.contains(want) || want.contains(got))) return true
+            if (got.isNotEmpty() && (got.contains(want) || want.contains(got))) return 1
         }
-        return false
+        return 0
     }
+
 
     private suspend fun verifyIdentity(
         tmdbId: Int,

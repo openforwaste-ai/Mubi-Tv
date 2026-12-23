@@ -42,8 +42,12 @@ import java.net.URLEncoder
 //    the exact season/episode exists).
 //  - The Reelix catalogue entry for this ID is cross-checked
 //    against the TMDB title.
-//  - If any check fails or cannot be performed, return no links
-//    (fail closed). Only the play backends' stream payloads are read —
+//  - Identity failure, or a site title that positively mismatches,
+//    means no links (fail closed). If the site cross-check cannot
+//    be performed (site unreachable / bot wall), playback proceeds
+//    on the TMDB identity check alone -- streams are addressed by
+//    the exact TMDB ID, never by search. Only the play backends'
+//    stream payloads are read —
 //    trailers/promos are never touched.
 //
 // Kotlin port of mubitv/providers/reelix.js — keep behaviour in sync.
@@ -171,8 +175,12 @@ class ReelixProvider : TmdbProvider() {
 
         // 2) Cross-check the Reelix catalogue for this exact
         //    TMDB ID (page title, or Reelix /api/search entry).
-        val titleOk = verifyReelixCatalog(tmdbId, isTv, identity.first, identity.second)
-        if (!titleOk) return false
+        //    Reject only on a positive mismatch (0); an unverifiable
+        //    cross-check (-1: site unreachable / bot wall) proceeds on
+        //    the TMDB identity check alone -- backends are addressed by
+        //    the exact TMDB ID, never by search, so content stays exact.
+        val siteState = verifyReelixCatalog(tmdbId, isTv, identity.first, identity.second)
+        if (siteState == 0) return false
 
         // 3) Resolve streams for this exact TMDB ID from the play
         //    backends (no search involved).
@@ -201,15 +209,20 @@ class ReelixProvider : TmdbProvider() {
     // carrying the TMDB id. Strict rule: only accept an entry whose id
     // EXACTLY equals the requested TMDB id (type must match; year and
     // normalized title cross-checked when present).
+    // Reelix URLs use slug+hash ids, but its /api/search returns entries
+    // carrying the TMDB id. Cross-check result: 1 = entry with this exact
+    // TMDB id present (type/title/year consistent), 0 = search succeeded
+    // but no such entry (reject), -1 = search unreachable/unparseable
+    // (proceed on TMDB identity alone; backends are ID-addressed).
     private suspend fun verifyReelixCatalog(
         tmdbId: Int,
         isTv: Boolean,
         tmdbTitle: String,
         tmdbYear: String
-    ): Boolean {
+    ): Int {
         val q = URLEncoder.encode(tmdbTitle, "UTF-8").replace("+", "%20")
-        val json = fetchJson("$SITE/api/search?q=$q", SITE) ?: return false
-        val titles = json.optJSONArray("titles") ?: return false
+        val json = fetchJson("$SITE/api/search?q=$q", SITE) ?: return -1
+        val titles = json.optJSONArray("titles") ?: return -1
         val want = normalizeTitle(tmdbTitle)
         val wantType = if (isTv) "tv" else "movie"
         for (i in 0 until titles.length()) {
@@ -221,10 +234,11 @@ class ReelixProvider : TmdbProvider() {
             if (tTitle.isNotEmpty() && normalizeTitle(tTitle) != want) continue
             val tYear = optStr(t, "year")
             if (tmdbYear.isNotEmpty() && tYear.isNotEmpty() && tYear != tmdbYear) continue
-            return true
+            return 1
         }
-        return false
+        return 0
     }
+
 
     private suspend fun verifyIdentity(
         tmdbId: Int,
