@@ -226,7 +226,7 @@ async function verifyIdentity(tmdbId, isTv, season, episode) {
 }
 
 async function verifySiteTitle(tmdbId, isTv, tmdbTitle) {
-    var pageUrl = SITE + '/title/' + (isTv ? 'tv/' : 'movie/') + tmdbId;
+    var pageUrl = SITE + (isTv ? '/s/' : '/m/') + tmdbId;
     var res = await fetch(pageUrl, {
         headers: { 'Accept': 'text/html', 'Referer': SITE + '/', 'User-Agent': UA }
     }).catch(function () { return null; });

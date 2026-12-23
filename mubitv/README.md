@@ -23,6 +23,8 @@ trailers, or promos.
 | 6 | Zenox | zenox.pw | ✅ created (`providers/zenox.js`) |
 | 7 | CineJoy | cinejoy.pk | ✅ created (`providers/cinejoy.js`) |
 | 8 | AllFlix | allflix.org | ✅ created (`providers/allflix.js`) — tested first: TMDB-ID routes + SSR titles verified; site backend = BingeAPI embeds |
+| 9 | Atlantic | atlantic.bz | ✅ created (`providers/atlantic.js`) — from BestFreeStreaming list; tested: SSR titles verified |
+| 10 | Nexa | nexa.mov | ✅ created (`providers/nexa.js`) — from BestFreeStreaming list; tested: watch-page titles verified |
 
 Removed after review (unlikely to work as intended): Cyneva
 (dead VidLink leg + unverified Vidy), BingeBang (no site

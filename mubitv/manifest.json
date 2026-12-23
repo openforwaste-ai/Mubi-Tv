@@ -107,6 +107,32 @@
       "formats": ["m3u8", "mpd", "mp4"],
       "logo": "https://allflix.org/favicon.ico",
       "contentLanguage": ["en"]
+    },
+    {
+      "id": "atlantic",
+      "name": "Atlantic",
+      "description": "Atlantic (atlantic.bz) streams via play backends, matched by TMDB ID",
+      "version": "1.0.0",
+      "author": "Mubi TV",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/atlantic.js",
+      "enabled": true,
+      "formats": ["m3u8", "mpd", "mp4"],
+      "logo": "https://atlantic.bz/favicon.ico",
+      "contentLanguage": ["en"]
+    },
+    {
+      "id": "nexa",
+      "name": "Nexa",
+      "description": "Nexa (nexa.mov) streams via play backends, matched by TMDB ID",
+      "version": "1.0.0",
+      "author": "Mubi TV",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/nexa.js",
+      "enabled": true,
+      "formats": ["m3u8", "mpd", "mp4"],
+      "logo": "https://nexa.mov/favicon.ico",
+      "contentLanguage": ["en"]
     }
   ]
 }

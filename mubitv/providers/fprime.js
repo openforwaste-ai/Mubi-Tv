@@ -224,8 +224,9 @@ async function verifyIdentity(tmdbId, isTv, season, episode) {
     return { title: title };
 }
 
-async function verifySiteTitle(tmdbId, isTv, tmdbTitle) {
-    var pageUrl = SITE + '/title/' + (isTv ? 'tv/' : 'movie/') + tmdbId;
+async function verifySiteTitle(tmdbId, isTv, tmdbTitle, season, episode) {
+    var pageUrl = SITE + '/watch/' + (isTv ? 'tv/' + tmdbId + '/' + season + '/' + episode
+        : 'movie/' + tmdbId);
     var res = await fetch(pageUrl, {
         headers: { 'Accept': 'text/html', 'Referer': SITE + '/', 'User-Agent': UA }
     }).catch(function () { return null; });
