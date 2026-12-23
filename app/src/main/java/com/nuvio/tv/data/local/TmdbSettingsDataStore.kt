@@ -66,7 +66,10 @@ class TmdbSettingsDataStore @Inject constructor(
     // 1's (empty) prefs — TMDB reading as disabled — until the
     // persisted profile resolves and the flow switches stores.
     private fun Preferences.toTmdbSettings(): TmdbSettings = TmdbSettings(
-        enabled = this[enabledKey] ?: false,
+        // Enabled by default when never toggled: the toggle is easy
+        // to miss in Settings, and MLT/enrichment read as silently
+        // off. An explicit toggle-off is still respected.
+        enabled = this[enabledKey] ?: true,
         modernHomeEnabled = this[modernHomeEnabledKey] ?: false,
         enrichContinueWatching = this[enrichContinueWatchingKey] ?: true,
         language = this[languageKey] ?: "en",
