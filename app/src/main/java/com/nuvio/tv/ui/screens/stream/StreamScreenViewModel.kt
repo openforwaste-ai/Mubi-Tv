@@ -221,13 +221,14 @@ class StreamScreenViewModel @Inject constructor(
     val streamBadgeSettings = streamBadgeSettingsDataStore.settings
 
     val playerPreference = playerSettingsDataStore.playerSettings
+        .map { it.playerPreference }
+        .distinctUntilChanged()
+
     // Quality/size display+autoplay caps, refreshed each time
     // player settings are loaded for a stream search (defaults mirror
     // PlayerSettings: 1080p / 4 GB).
     private var streamMaxQuality: String = "1080p"
     private var streamMaxSizeMb: Long = 4096L
-        .map { it.playerPreference }
-        .distinctUntilChanged()
 
     val p2pEnabled = torrentSettings.settings
         .map { it.p2pEnabled }

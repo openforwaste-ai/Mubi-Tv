@@ -574,6 +574,14 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setStreamAutoPlayRegex(regex)
     }
 
+    suspend fun setStreamAutoPlayMaxQuality(quality: String) {
+        playerSettingsDataStore.setStreamAutoPlayMaxQuality(quality)
+    }
+
+    suspend fun setStreamAutoPlayMaxSizeMb(sizeMb: Long) {
+        playerSettingsDataStore.setStreamAutoPlayMaxSizeMb(sizeMb)
+    }
+
     suspend fun setPostPlayRecommendationsEnabled(enabled: Boolean) {
         playerSettingsDataStore.setPostPlayRecommendationsEnabled(enabled)
     }
