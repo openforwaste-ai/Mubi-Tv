@@ -72,12 +72,17 @@ internal fun HomeViewModel.observeCollectionsPipeline() {
                 // Deduplicate by collection ID (keep last occurrence) to prevent
                 // duplicate LazyColumn keys when users import overlapping collections.
                 val deduplicated = collections.associateBy { it.id }.values.toList()
+                // Seed/heal the TMDB Discover default even when this
+                // emission is a duplicate: on a fresh install the cache
+                // starts empty and the first emission is empty too, so
+                // the dedup return below made seeding unreachable on the
+                // very first run (rows only appeared after a manual add).
+                maybeSeedTmdbDiscoverHome()
                 if (deduplicated == collectionsCache) return@collectLatest
                 collectionsCache = deduplicated
                 rebuildCatalogOrder(addonsCache)
                 scheduleUpdateCatalogRows()
                 refreshTmdbHomeRowsPipeline()
-                maybeSeedTmdbDiscoverHome()
             }
     }
 }
