@@ -1,0 +1,21 @@
+{
+  "name": "Mubi TV",
+  "version": "1.0.0",
+  "description": "Mubi TV plugin providers — strict title-matched streams only",
+  "author": "Mubi TV",
+  "scrapers": [
+    {
+      "id": "wolftv",
+      "name": "WolfTV",
+      "description": "WolfTV (wolftv.st) streams via VidBolt, matched by TMDB ID",
+      "version": "1.0.0",
+      "author": "Mubi TV",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/wolftv.js",
+      "enabled": true,
+      "formats": ["m3u8", "mpd"],
+      "logo": "https://wolftv.st/favicon.ico",
+      "contentLanguage": ["en"]
+    }
+  ]
+}

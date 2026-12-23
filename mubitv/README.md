@@ -1,0 +1,27 @@
+# Mubi TV — plugin repository
+
+Our own NuvioJS plugin providers, grouped like other plugin repos
+(phisher, All-in-One-Nuvio). Install in Nuvio via Plugins → Add
+repository, using this folder's `manifest.json` URL once published.
+
+**Matching rule (every provider):** streams are only returned after a
+strict identity check — the provider addresses content by TMDB ID
+directly and verifies the returned stream metadata (title + year +
+type, and season/episode for series) against TMDB before yielding
+anything. No confident match = no streams. Never random titles,
+trailers, or promos.
+
+## Providers
+
+| # | Provider | Site | Status |
+|---|----------|------|--------|
+| 1 | WolfTV | wolftv.st | ✅ created (`providers/wolftv.js`) |
+| 2 | — | — | pending |
+| 3 | — | — | pending |
+| 4 | — | — | pending |
+| 5 | — | — | pending |
+| 6 | — | — | pending |
+| 7 | — | — | pending |
+| 8 | — | — | pending |
+| 9 | — | — | pending |
+| 10 | — | — | pending |
