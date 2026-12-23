@@ -560,8 +560,16 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
         // user has no catalogs. Keep loading (the repository schedules
         // a background manifest refresh) and only conclude after a
         // grace window.
+        // Not just placeholder-ONLY sets: a fetched addon with no
+        // catalogs of its own (e.g. a subtitles addon) next to one
+        // whose manifest failed makes the order empty too, and the
+        // failed one may still contribute catalogs once reachable.
+        // Any unfetched manifest (blank version) therefore defers the
+        // conclusive error; the grace job concludes it if the
+        // repository refresh never lands.
         val placeholderOnly = addons.isNotEmpty() &&
-            addons.all { it.version.isBlank() && it.catalogs.isEmpty() && it.types.isEmpty() }
+            addons.all { it.catalogs.isEmpty() } &&
+            addons.any { it.version.isBlank() }
 
         if (isCatalogOrderEmpty() && !hasHeroSelections) {
             catalogsLoadInProgress = false
