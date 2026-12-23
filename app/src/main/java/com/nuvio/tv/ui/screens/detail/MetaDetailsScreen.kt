@@ -2565,6 +2565,32 @@ private fun MetaDetailsContent(
         }
     }
 
+    // Classic portrait hero artwork: the portrait poster instead of
+    // the landscape backdrop (which read as a stretched slice in the
+    // top strip). Sized to the shared classic hero height so the
+    // content block below starts where the artwork fades out.
+    val posterDataUrl = meta.poster?.takeIf { it.isNotBlank() }
+    val posterHeroHeightPx = remember(screenWidthDp, screenHeightDp, localDensity, posterDataUrl) {
+        if (posterDataUrl == null) {
+            0
+        } else {
+            with(localDensity) {
+                classicPortraitHeroImageHeightDp(screenWidthDp, screenHeightDp, hasPoster = true)
+                    .roundToPx()
+                    .coerceAtLeast(1)
+            }
+        }
+    }
+    val posterRequest = remember(localContext, posterDataUrl, posterHeroHeightPx, backdropWidthPx) {
+        posterDataUrl?.let { url ->
+            ImageRequest.Builder(localContext)
+                .data(url)
+                .crossfade(400)
+                .size(width = backdropWidthPx, height = posterHeroHeightPx.coerceAtLeast(1))
+                .build()
+        }
+    }
+
     val leftGradientBitmap = remember(backgroundColor, backdropWidthPx, backdropHeightPx, isRtl) {
         val w = backdropWidthPx.coerceAtLeast(1)
         val h = backdropHeightPx.coerceAtLeast(1)
@@ -2666,6 +2692,7 @@ private fun MetaDetailsContent(
             backdropModifier = if (buttonBackdrop == null) Modifier else Modifier.hazeSource(buttonBackdrop),
             backdropRequest = backdropRequest,
             heroBackdropRequest = if (shouldShowSeedBackdropUnderlay) heroBackdropRequest else null,
+            posterRequest = posterRequest,
             trailerUrl = trailerUrl,
             trailerAudioUrl = trailerAudioUrl,
             isTrailerPlaying = isTrailerPlaying,
@@ -3811,6 +3838,7 @@ private fun BackdropLayer(
     backdropModifier: Modifier = Modifier,
     backdropRequest: ImageRequest,
     heroBackdropRequest: ImageRequest? = null,
+    posterRequest: ImageRequest? = null,
     trailerUrl: String?,
     trailerAudioUrl: String?,
     isTrailerPlaying: Boolean,
@@ -3903,16 +3931,29 @@ private fun BackdropLayer(
     // screen.
     val confinedPortrait = motion == null && isPortrait && com.nuvio.tv.ui.mobile.isTouchDevice()
     var posterCardRect by remember { mutableStateOf<Rect?>(null) }
-    // Classic portrait hero: full-width 16:9 strip at the top (no card
-    // inset/clip) that scrolls away with the page — translated by the
-    // hero item's scroll offset — and fades into the black background.
-    val portraitHeroHeight = (configuration.screenWidthDp * 9f / 16f).dp
+    // Classic portrait hero: full-width portrait poster area at the
+    // top (no card inset/clip) that scrolls away with the page —
+    // translated by the hero item's scroll offset — and fades into
+    // the black background. Falls back to the 16:9 backdrop strip
+    // when there is no poster artwork.
+    val portraitHeroHeight = classicPortraitHeroImageHeightDp(
+        screenWidthDp = configuration.screenWidthDp.dp,
+        screenHeightDp = configuration.screenHeightDp.dp,
+        hasPoster = posterRequest != null
+    )
     val heroHeightPx = with(LocalDensity.current) { portraitHeroHeight.toPx() }
+    // The confined trailer keeps its landscape 16:9 strip at the very
+    // top of the hero, independent of the taller poster area.
+    val trailerStripHeightPx = with(LocalDensity.current) {
+        (configuration.screenWidthDp * 9f / 16f).dp.toPx()
+    }
     val clampedHeroScrollPx = heroScrollOffsetPx.coerceIn(0f, heroHeightPx)
     val backdropImageModifier = if (classicPortraitCard) {
+        // Only the fallback trailer player uses this in classic
+        // portrait, so it keeps the landscape trailer strip height.
         pictureModifier
             .fillMaxWidth()
-            .height(portraitHeroHeight)
+            .height((configuration.screenWidthDp * 9f / 16f).dp)
             .offset { IntOffset(0, -clampedHeroScrollPx.roundToInt()) }
             .onGloballyPositioned { coordinates ->
                 val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
@@ -3950,7 +3991,7 @@ private fun BackdropLayer(
             val origin = backdropBoxOrigin ?: androidx.compose.ui.geometry.Offset.Zero
             val stripWidthPx = configuration.screenWidthDp.dp.toPx()
             val top = origin.y - clampedHeroScrollPx
-            Rect(origin.x, top, origin.x + stripWidthPx, top + heroHeightPx)
+            Rect(origin.x, top, origin.x + stripWidthPx, top + trailerStripHeightPx)
         }
     } else {
         null
@@ -4004,7 +4045,12 @@ private fun BackdropLayer(
                 Modifier.fillMaxSize()
             }
         ) {
-            if (showHeroBackdropUnderlay && heroBackdropRequest != null) {
+            // Classic portrait with poster artwork skips the landscape
+            // seed underlay: it would flash the stretched backdrop
+            // slice before the poster loads (black page shows instead).
+            if (showHeroBackdropUnderlay && heroBackdropRequest != null &&
+                !(classicPortraitCard && posterRequest != null)
+            ) {
                 AsyncImage(
                     model = heroBackdropRequest,
                     contentDescription = null,
@@ -4015,7 +4061,9 @@ private fun BackdropLayer(
                 )
             }
             AsyncImage(
-                model = backdropRequest,
+                // Classic portrait hero shows the portrait poster; every
+                // other layout keeps the landscape backdrop.
+                model = if (classicPortraitCard && posterRequest != null) posterRequest else backdropRequest,
                 contentDescription = null,
                 modifier = if (classicPortraitCard) Modifier.fillMaxSize() else backdropImageModifier,
                 alpha = if (leaving) 1f else backdropAlphaState.value,
