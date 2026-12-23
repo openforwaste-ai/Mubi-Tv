@@ -219,6 +219,7 @@ class MetaDetailsViewModel @Inject constructor(
         }
         observeShowFullReleaseDate()
         observeHideUnreleasedContent()
+        observeTmdbSettingsForMoreLikeThis()
         observeRewatchRuns()
         loadMeta()
     }
@@ -268,6 +269,25 @@ class MetaDetailsViewModel @Inject constructor(
                 .collectLatest { enabled ->
                     hideUnreleasedContent = enabled
                 }
+        }
+    }
+
+    /**
+     * The settings StateFlow emits its initial defaults first and the
+     * real prefs only once the persisted profile resolves; if More
+     * Like This already bailed on the initial value, load it again
+     * when settled settings report TMDB enabled.
+     */
+    private fun observeTmdbSettingsForMoreLikeThis() {
+        viewModelScope.launch {
+            tmdbSettingsDataStore.settings.collectLatest { settings ->
+                if (settings.enabled && settings.useMoreLikeThis && !isServerItem) {
+                    val meta = _uiState.value.meta
+                    if (meta != null && _uiState.value.moreLikeThis.isEmpty()) {
+                        loadMoreLikeThisAsync(meta)
+                    }
+                }
+            }
         }
     }
 
@@ -951,7 +971,7 @@ class MetaDetailsViewModel @Inject constructor(
             ?.toIntOrNull()
             ?: return false
         val type = ContentType.fromString(itemType)
-        val settings = tmdbSettingsDataStore.settings.first()
+        val settings = settledTmdbSettings()
         val enrichment = tmdbMetadataService.fetchEnrichment(
             tmdbId = tmdbId.toString(),
             contentType = type,
@@ -1393,7 +1413,7 @@ class MetaDetailsViewModel @Inject constructor(
             // against the raw add-on meta. The signed-in preference
             // (Trakt/Simkl) remains as the fallback when TMDB returns
             // nothing, and becomes primary again when TMDB is off.
-            val tmdbSettings = tmdbSettingsDataStore.settings.first()
+            val tmdbSettings = settledTmdbSettings()
             val tmdbAllowed = shouldLoadMoreLikeThis(tmdbSettings)
             val preferredSource = when {
                 shouldLoadSimklMoreLikeThis() -> MoreLikeThisSource.SIMKL
@@ -1457,7 +1477,7 @@ class MetaDetailsViewModel @Inject constructor(
             }
 
             suspend fun loadTmdbRecommendations(): List<com.nuvio.tv.domain.model.MetaPreview> {
-                val tmdbSettings = tmdbSettingsDataStore.settings.first()
+                val tmdbSettings = settledTmdbSettings()
                 if (!tmdbSettings.enabled || !tmdbSettings.useMoreLikeThis) {
                     mltDebug += " tmdbOff(${tmdbSettings.enabled}/${tmdbSettings.useMoreLikeThis})"
                     setMltDebug()
@@ -1632,6 +1652,23 @@ class MetaDetailsViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /**
+     * The settings StateFlow starts at TmdbSettings() (enabled=false)
+     * behind the default profile 1 until the persisted profile
+     * resolves, so a plain .first() read on a cold start silently
+     * sees TMDB as off (enrichment degrades to cast-only and More
+     * Like This never loads). Wait briefly for a settled
+     * (non-initial) emission; on timeout keep the current value
+     * (installs that genuinely disabled TMDB emit the defaults).
+     */
+    private suspend fun settledTmdbSettings(): TmdbSettings {
+        val current = tmdbSettingsDataStore.settings.value
+        if (current.enabled || current != TmdbSettings()) return current
+        return withTimeoutOrNull(5_000L) {
+            tmdbSettingsDataStore.settings.first { it.enabled || it != TmdbSettings() }
+        } ?: current
     }
 
     private fun shouldLoadMoreLikeThis(settings: TmdbSettings): Boolean {
@@ -1871,7 +1908,7 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     private suspend fun enrichMeta(meta: Meta): Meta {
-        val settings = tmdbSettingsDataStore.settings.first()
+        val settings = settledTmdbSettings()
         if (!settings.enabled) {
             // Cast names/photos for the people row must not depend on
             // the TMDB master toggle: addon meta carries names only.

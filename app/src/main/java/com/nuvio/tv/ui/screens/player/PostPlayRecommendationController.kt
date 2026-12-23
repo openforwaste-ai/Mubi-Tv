@@ -719,7 +719,14 @@ internal class PostPlayRecommendationController(
                     )
                 }.getOrDefault(emptyList())
             } else {
-                val settings = tmdbSettingsDataStore.settings.first()
+                // Settled read: the StateFlow starts at defaults behind
+                // profile 1 until the persisted profile resolves, so a
+                // plain .first() can falsely see TMDB as disabled.
+                val settings = withTimeoutOrNull(3_000L) {
+                    tmdbSettingsDataStore.settings.first {
+                        it.enabled || it != com.nuvio.tv.domain.model.TmdbSettings()
+                    }
+                } ?: tmdbSettingsDataStore.settings.first()
                 if (!settings.enabled || !settings.useMoreLikeThis) return@withTimeoutOrNull emptyList()
                 val lookupType = tmdbContentType.toApiString(playbackController.contentType)
                 val tmdbId = tmdbService.ensureTmdbId(meta.id, lookupType, fallbackImdbId = meta.imdbId)

@@ -3941,6 +3941,20 @@ private fun BackdropLayer(
     } else {
         null
     }
+    // Classic portrait trailer bounds, derived analytically (like the
+    // cinema strip above) from the strip size and scroll translation
+    // so they stay correct while the hero scrolls, without depending
+    // on layout-capture timing.
+    val classicPosterRect = if (classicPortraitCard) {
+        with(LocalDensity.current) {
+            val origin = backdropBoxOrigin ?: androidx.compose.ui.geometry.Offset.Zero
+            val stripWidthPx = configuration.screenWidthDp.dp.toPx()
+            val top = origin.y - clampedHeroScrollPx
+            Rect(origin.x, top, origin.x + stripWidthPx, top + heroHeightPx)
+        }
+    } else {
+        null
+    }
     val rtl = isRtlLayout()
     val scrim = remember(motion != null, rtl) { if (motion != null) cinemaScrim(rtl) else null }
     Box(
@@ -3952,9 +3966,12 @@ private fun BackdropLayer(
             .drawBehind {
             if (motion != null && motion.wide.value < 1f) {
                 if (isTrailerShown) drawAroundCinemaCard(motion.wide.value) else drawRect(CinemaTokens.Page)
-            } else if (classicPortraitCard && !leaving) {
+            } else if (classicPortraitCard && !leaving && !isTrailerShown) {
                 // Black page background behind the classic portrait
-                // hero and the content below it.
+                // hero and the content below it. Skipped while a
+                // trailer is shown: the trailer layer sits UNDER this
+                // screen in the NavHost, so an opaque rect here would
+                // paint over the video (black screen, audible audio).
                 drawRect(Color.Black)
             }
         }
@@ -4054,7 +4071,7 @@ private fun BackdropLayer(
                     cropToFill = if (confinedPortrait || cinemaConfined) true else isBackgroundTrailerPlaying,
                     autoCropLetterbox = if (confinedPortrait || cinemaConfined) true else isBackgroundTrailerPlaying,
                     bounds = when {
-                        confinedPortrait -> posterCardRect
+                        confinedPortrait -> classicPosterRect ?: posterCardRect
                         cinemaConfined -> cinemaPosterRect
                         else -> null
                     },
