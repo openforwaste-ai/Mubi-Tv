@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
@@ -35,8 +36,12 @@ class AddonPreferences @Inject constructor(
     private fun store(profileId: Int = effectiveProfileId()) =
         factory.get(profileId, FEATURE)
 
+    // Keyed on the RESOLVED profile: activeProfileId starts at
+    // default profile 1, so cold-start readers would first see
+    // profile 1's addon urls (empty/defaults) and only later switch
+    // to the persisted profile's store.
     private val effectiveProfileIdFlow: Flow<Int> = combine(
-        profileManager.activeProfileId,
+        profileManager.resolvedActiveProfileId.filterNotNull(),
         profileManager.profiles
     ) { activeProfileId, profiles ->
         val activeProfile = profiles.firstOrNull { it.id == activeProfileId }

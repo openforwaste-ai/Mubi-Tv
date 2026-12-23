@@ -322,6 +322,17 @@ class AddonRepositoryImpl(
                             )
                         )
                     }
+                    // Enabled addons whose manifests failed to fetch arrive
+                    // as placeholders (no catalogs). Schedule a background
+                    // refresh so they are replaced once reachable instead
+                    // of leaving Home with an empty catalog set; a
+                    // successful sweep caches the manifest and the flow
+                    // above re-emits with it.
+                    if (fresh.any { it.version.isBlank() && it.catalogs.isEmpty() && it.types.isEmpty() }) {
+                        scheduleManifestRefresh(
+                            urls.filter { url -> enabledByUrl[canonicalizeUrl(url)] ?: true }
+                        )
+                    }
                 } else {
                     if (isCacheStale() && urls.isNotEmpty()) {
                         scheduleManifestRefresh(

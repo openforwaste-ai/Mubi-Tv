@@ -430,6 +430,29 @@ internal fun HomeViewModel.observeInstalledAddonsPipeline() {
     }
 }
 
+/**
+ * Placeholder-only catalog sets (manifests never fetched) must not
+ * conclude Home with a terminal "no catalogs" error right away: the
+ * repository's background manifest refresh replaces placeholders and
+ * re-emits, which reruns the pipeline. Conclude only if nothing
+ * loaded within the grace window.
+ */
+internal fun HomeViewModel.schedulePlaceholderCatalogError() {
+    placeholderCatalogErrorJob?.cancel()
+    placeholderCatalogErrorJob = viewModelScope.launch {
+        delay(12_000L)
+        if (_uiState.value.catalogRows.isEmpty() && _uiState.value.isLoading) {
+            catalogsLoadInProgress = false
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    error = appContext.getString(R.string.home_error_no_catalog_addons)
+                )
+            }
+        }
+    }
+}
+
 internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
     addons: List<Addon>,
     forceReload: Boolean = false,
@@ -458,6 +481,8 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
     }
     startupFlushDeadlineJob?.cancel()
     startupFlushDeadlineJob = null
+    placeholderCatalogErrorJob?.cancel()
+    placeholderCatalogErrorJob = null
     startupFirstSuccessFlushJob?.cancel()
     startupFirstSuccessFlushJob = null
     startupFlushHold = false
@@ -529,8 +554,21 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
         val heroCatalogSet = currentHeroCatalogKeys.toSet()
         val hasHeroSelections = heroCatalogSet.isNotEmpty()
 
+        // Placeholders are addons whose manifests never fetched
+        // successfully (fresh start / unreachable): they carry no
+        // catalogs, so an empty catalog order does not yet prove the
+        // user has no catalogs. Keep loading (the repository schedules
+        // a background manifest refresh) and only conclude after a
+        // grace window.
+        val placeholderOnly = addons.isNotEmpty() &&
+            addons.all { it.version.isBlank() && it.catalogs.isEmpty() && it.types.isEmpty() }
+
         if (isCatalogOrderEmpty() && !hasHeroSelections) {
             catalogsLoadInProgress = false
+            if (placeholderOnly) {
+                schedulePlaceholderCatalogError()
+                return
+            }
             if (installedAddonsLoaded) {
                 _uiState.update { it.copy(isLoading = false, error = appContext.getString(R.string.home_error_no_catalog_addons)) }
             }
@@ -548,6 +586,10 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
             // No home catalogs and no hero catalogs to load —
             // but collections may still exist to render.
             catalogsLoadInProgress = false
+            if (placeholderOnly) {
+                schedulePlaceholderCatalogError()
+                return
+            }
             if (hasCatalogOrderEntries()) {
                 scheduleUpdateCatalogRows()
             } else if (installedAddonsLoaded) {

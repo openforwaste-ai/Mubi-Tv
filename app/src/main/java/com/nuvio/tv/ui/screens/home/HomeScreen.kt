@@ -306,7 +306,10 @@ fun HomeScreen(
     ) {
         when {
             !uiState.layoutPreferencesReady -> {
-                Unit
+                // Show the loader from the very first frame: on a cold
+                // start the layout preferences (profile-scoped) take a
+                // moment to settle, and a blank screen reads as broken.
+                HomeLoadingWheel()
             }
 
             uiState.isLoading && !hasAnyContent -> {

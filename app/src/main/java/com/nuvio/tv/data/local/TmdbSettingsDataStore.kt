@@ -11,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -48,7 +49,13 @@ class TmdbSettingsDataStore @Inject constructor(
     private val useMoreLikeThisKey = booleanPreferencesKey("tmdb_use_more_like_this")
     private val useCollectionsKey = booleanPreferencesKey("tmdb_use_collections")
 
-    val settings: StateFlow<TmdbSettings> = profileManager.activeProfileId.flatMapLatest { pid ->
+    // Keyed on the RESOLVED profile, not activeProfileId: the latter
+    // starts at default profile 1, so early readers would see profile
+    // 1's (empty) prefs — TMDB reading as disabled — until the
+    // persisted profile resolves and the flow switches stores.
+    val settings: StateFlow<TmdbSettings> = profileManager.resolvedActiveProfileId
+        .filterNotNull()
+        .flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
             TmdbSettings(
                 enabled = prefs[enabledKey] ?: false,
