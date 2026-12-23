@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.local
 
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -30,8 +32,19 @@ class TmdbSettingsDataStore @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private fun store(profileId: Int = profileManager.activeProfileId.value) =
-        factory.get(profileId, FEATURE)
+    /** Resolved profile id, for debug breadcrumbs. */
+    val resolvedProfileId: Int?
+        get() = profileManager.resolvedActiveProfileId.value
+
+    /**
+     * The resolved profile's store. Writes used to key on
+     * activeProfileId.value, which is default profile 1 until the
+     * persisted profile resolves — a toggle flipped during that
+     * window landed in profile 1's file while reads followed the
+     * real profile. Setters are suspend, so await the resolved id.
+     */
+    private suspend fun resolvedStore() =
+        factory.get(profileManager.resolvedActiveProfileId.first { it != null }!!, FEATURE)
 
     private val enabledKey = booleanPreferencesKey("tmdb_enabled")
     private val modernHomeEnabledKey = booleanPreferencesKey("tmdb_modern_home_enabled")
@@ -53,87 +66,97 @@ class TmdbSettingsDataStore @Inject constructor(
     // starts at default profile 1, so early readers would see profile
     // 1's (empty) prefs — TMDB reading as disabled — until the
     // persisted profile resolves and the flow switches stores.
+    private fun Preferences.toTmdbSettings(): TmdbSettings = TmdbSettings(
+        enabled = this[enabledKey] ?: false,
+        modernHomeEnabled = this[modernHomeEnabledKey] ?: false,
+        enrichContinueWatching = this[enrichContinueWatchingKey] ?: true,
+        language = this[languageKey] ?: "en",
+        useArtwork = this[useArtworkKey] ?: true,
+        useBasicInfo = this[useBasicInfoKey] ?: true,
+        useDetails = this[useDetailsKey] ?: true,
+        useCredits = this[useCreditsKey] ?: true,
+        useProductions = this[useProductionsKey] ?: true,
+        useNetworks = this[useNetworksKey] ?: true,
+        useEpisodes = this[useEpisodesKey] ?: true,
+        useSeasonPosters = this[useSeasonPostersKey] ?: false,
+        useTrailers = this[useTrailersKey] ?: true,
+        useMoreLikeThis = this[useMoreLikeThisKey] ?: true,
+        useCollections = this[useCollectionsKey] ?: true
+    )
+
     val settings: StateFlow<TmdbSettings> = profileManager.resolvedActiveProfileId
         .filterNotNull()
         .flatMapLatest { pid ->
-        factory.get(pid, FEATURE).data.map { prefs ->
-            TmdbSettings(
-                enabled = prefs[enabledKey] ?: false,
-                modernHomeEnabled = prefs[modernHomeEnabledKey] ?: false,
-                enrichContinueWatching = prefs[enrichContinueWatchingKey] ?: true,
-                language = prefs[languageKey] ?: "en",
-                useArtwork = prefs[useArtworkKey] ?: true,
-                useBasicInfo = prefs[useBasicInfoKey] ?: true,
-                useDetails = prefs[useDetailsKey] ?: true,
-                useCredits = prefs[useCreditsKey] ?: true,
-                useProductions = prefs[useProductionsKey] ?: true,
-                useNetworks = prefs[useNetworksKey] ?: true,
-                useEpisodes = prefs[useEpisodesKey] ?: true,
-                useSeasonPosters = prefs[useSeasonPostersKey] ?: false,
-                useTrailers = prefs[useTrailersKey] ?: true,
-                useMoreLikeThis = prefs[useMoreLikeThisKey] ?: true,
-                useCollections = prefs[useCollectionsKey] ?: true
-            )
+            factory.get(pid, FEATURE).data.map { prefs -> prefs.toTmdbSettings() }
         }
-    }.stateIn(scope, SharingStarted.Eagerly, TmdbSettings())
+        .stateIn(scope, SharingStarted.Eagerly, TmdbSettings())
+
+    /**
+     * Direct read of the resolved profile's store, bypassing the
+     * StateFlow's initial-value window entirely. Suspends until the
+     * persisted profile resolves, then reads its file once — the
+     * authoritative value for one-shot gating decisions.
+     */
+    suspend fun currentSettings(): TmdbSettings =
+        resolvedStore().data.first().toTmdbSettings()
 
     suspend fun setEnabled(enabled: Boolean) {
-        store().edit { it[enabledKey] = enabled }
+        resolvedStore().edit { it[enabledKey] = enabled }
     }
 
     suspend fun setModernHomeEnabled(enabled: Boolean) {
-        store().edit { it[modernHomeEnabledKey] = enabled }
+        resolvedStore().edit { it[modernHomeEnabledKey] = enabled }
     }
 
     suspend fun setEnrichContinueWatching(enabled: Boolean) {
-        store().edit { it[enrichContinueWatchingKey] = enabled }
+        resolvedStore().edit { it[enrichContinueWatchingKey] = enabled }
     }
 
     suspend fun setLanguage(language: String) {
-        store().edit { it[languageKey] = language.ifBlank { "en" } }
+        resolvedStore().edit { it[languageKey] = language.ifBlank { "en" } }
     }
 
     suspend fun setUseArtwork(enabled: Boolean) {
-        store().edit { it[useArtworkKey] = enabled }
+        resolvedStore().edit { it[useArtworkKey] = enabled }
     }
 
     suspend fun setUseBasicInfo(enabled: Boolean) {
-        store().edit { it[useBasicInfoKey] = enabled }
+        resolvedStore().edit { it[useBasicInfoKey] = enabled }
     }
 
     suspend fun setUseDetails(enabled: Boolean) {
-        store().edit { it[useDetailsKey] = enabled }
+        resolvedStore().edit { it[useDetailsKey] = enabled }
     }
 
     suspend fun setUseCredits(enabled: Boolean) {
-        store().edit { it[useCreditsKey] = enabled }
+        resolvedStore().edit { it[useCreditsKey] = enabled }
     }
 
     suspend fun setUseProductions(enabled: Boolean) {
-        store().edit { it[useProductionsKey] = enabled }
+        resolvedStore().edit { it[useProductionsKey] = enabled }
     }
 
     suspend fun setUseNetworks(enabled: Boolean) {
-        store().edit { it[useNetworksKey] = enabled }
+        resolvedStore().edit { it[useNetworksKey] = enabled }
     }
 
     suspend fun setUseEpisodes(enabled: Boolean) {
-        store().edit { it[useEpisodesKey] = enabled }
+        resolvedStore().edit { it[useEpisodesKey] = enabled }
     }
 
     suspend fun setUseSeasonPosters(enabled: Boolean) {
-        store().edit { it[useSeasonPostersKey] = enabled }
+        resolvedStore().edit { it[useSeasonPostersKey] = enabled }
     }
 
     suspend fun setUseTrailers(enabled: Boolean) {
-        store().edit { it[useTrailersKey] = enabled }
+        resolvedStore().edit { it[useTrailersKey] = enabled }
     }
 
     suspend fun setUseMoreLikeThis(enabled: Boolean) {
-        store().edit { it[useMoreLikeThisKey] = enabled }
+        resolvedStore().edit { it[useMoreLikeThisKey] = enabled }
     }
 
     suspend fun setUseCollections(enabled: Boolean) {
-        store().edit { it[useCollectionsKey] = enabled }
+        resolvedStore().edit { it[useCollectionsKey] = enabled }
     }
 }

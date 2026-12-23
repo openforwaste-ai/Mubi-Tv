@@ -1428,7 +1428,7 @@ class MetaDetailsViewModel @Inject constructor(
                         it.copy(
                             moreLikeThis = emptyList(),
                             moreLikeThisSource = null,
-                            moreLikeThisDebug = "MLTDBG no-source enabled=${tmdbSettings.enabled} useMLT=${tmdbSettings.useMoreLikeThis} pref=$preferredSource"
+                            moreLikeThisDebug = "MLTDBG no-source enabled=${tmdbSettings.enabled} useMLT=${tmdbSettings.useMoreLikeThis} pref=$preferredSource pid=${tmdbSettingsDataStore.resolvedProfileId}"
                         )
                     }
                     return@launch
@@ -1664,11 +1664,18 @@ class MetaDetailsViewModel @Inject constructor(
      * (installs that genuinely disabled TMDB emit the defaults).
      */
     private suspend fun settledTmdbSettings(): TmdbSettings {
-        val current = tmdbSettingsDataStore.settings.value
-        if (current.enabled || current != TmdbSettings()) return current
-        return withTimeoutOrNull(5_000L) {
-            tmdbSettingsDataStore.settings.first { it.enabled || it != TmdbSettings() }
-        } ?: current
+        // Direct resolved-profile read first: it suspends until the
+        // persisted profile resolves and then reads that profile's
+        // file, so it can never report the StateFlow's initial
+        // (disabled) value. The flow value is only a timeout fallback.
+        val direct = withTimeoutOrNull(5_000L) { tmdbSettingsDataStore.currentSettings() }
+        val flowValue = tmdbSettingsDataStore.settings.value
+        return when {
+            direct?.enabled == true -> direct
+            flowValue.enabled -> flowValue
+            direct != null -> direct
+            else -> flowValue
+        }
     }
 
     private fun shouldLoadMoreLikeThis(settings: TmdbSettings): Boolean {

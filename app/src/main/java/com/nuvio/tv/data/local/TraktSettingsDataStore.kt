@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -248,7 +249,9 @@ class TraktSettingsDataStore @Inject constructor(
         }
     }
 
-    val moreLikeThisSource: Flow<MoreLikeThisSourcePreference> = profileManager.activeProfileId.flatMapLatest { pid ->
+    // Resolved profile, not activeProfileId (which starts at default
+    // profile 1): collectors should never see another profile's source.
+    val moreLikeThisSource: Flow<MoreLikeThisSourcePreference> = profileManager.resolvedActiveProfileId.filterNotNull().flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
             val stored = prefs[moreLikeThisSourceKey]
             MoreLikeThisSourcePreference.entries.firstOrNull { it.name == stored }

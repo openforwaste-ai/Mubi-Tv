@@ -58,6 +58,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -113,6 +114,33 @@ private const val MAX_VISIBLE_HERO_GENRES = 6
 
 /** Where Up goes from the hero buttons: nowhere, unless a synopsis above them can be opened. */
 internal val LocalHeroActionUp = staticCompositionLocalOf { FocusRequester.Cancel }
+
+/**
+ * Classic portrait hero geometry, shared by the hero content
+ * (heroRest in HeroContentSection) and the artwork layer
+ * (BackdropLayer) so the two never disagree about where the artwork
+ * ends and the content below it begins.
+ *
+ * With poster artwork the hero is a natural 2:3 poster card at the
+ * top-start of the black page (below the status bar), content below
+ * it. The landscape backdrop stretched into a full-width strip read
+ * as distorted, and a full-bleed portrait crop distorted the poster
+ * and left a black gap under the confined trailer — a card at the
+ * poster's own aspect ratio avoids both. Without a poster it falls
+ * back to the 16:9 backdrop strip.
+ */
+internal val ClassicPosterTopPadding: Dp = 32.dp
+
+internal fun classicPosterCardWidthDp(screenWidthDp: Dp): Dp = screenWidthDp * 0.52f
+
+internal fun classicPosterCardHeightDp(screenWidthDp: Dp): Dp = classicPosterCardWidthDp(screenWidthDp) * 1.5f
+
+internal fun classicHeroImageHeightDp(screenWidthDp: Dp, hasPoster: Boolean): Dp =
+    if (hasPoster) {
+        ClassicPosterTopPadding + classicPosterCardHeightDp(screenWidthDp)
+    } else {
+        screenWidthDp * 9f / 16f
+    }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -222,13 +250,30 @@ fun HeroContentSection(
             screenHeight - CinemaDetailSize.HeroShort
         }
     } else if (screenHeight > LocalConfiguration.current.screenWidthDp.dp) {
-        // Classic portrait: 16:9 hero strip at the top (see BackdropLayer)
-        // fading into black, with the logo/buttons/info block below it
-        // on the black background instead of overlaying the artwork.
-        // Height = strip height + allowance for the bottom-aligned
-        // content block (logo may overlap the strip's fade zone).
-        val stripHeight = LocalConfiguration.current.screenWidthDp.dp * 9f / 16f
-        (stripHeight + 210.dp).coerceIn(320.dp, 560.dp)
+        // Classic portrait: poster card at the top (see BackdropLayer)
+        // on the black page, with the logo/buttons/info block below it
+        // instead of overlaying the artwork. Height = artwork height
+        // + allowance for the bottom-aligned content block. While a
+        // confined trailer plays in the 16:9 strip at the very top,
+        // the hero shrinks to just under that strip so the logo sits
+        // directly below the video instead of across a black gap.
+        val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+        val stripHeight = screenWidth * 9f / 16f
+        val hasPoster = !meta.poster.isNullOrBlank()
+        val imageHeight = classicHeroImageHeightDp(
+            screenWidthDp = screenWidth,
+            hasPoster = hasPoster
+        )
+        val confinedTrailer = isTrailerPlaying && com.nuvio.tv.ui.mobile.isTouchDevice()
+        if (confinedTrailer) {
+            (stripHeight + 170.dp).coerceIn(320.dp, 560.dp)
+        } else {
+            // Poster card has crisp edges (no fade zone for the logo
+            // to overlap), so its content allowance is larger.
+            val allowance = if (hasPoster) 260.dp else 210.dp
+            val maxHeroHeight = (screenHeight - 48.dp).coerceAtLeast(imageHeight + 160.dp)
+            (imageHeight + allowance).coerceIn(320.dp, maxHeroHeight)
+        }
     } else {
         540.dp
     }
