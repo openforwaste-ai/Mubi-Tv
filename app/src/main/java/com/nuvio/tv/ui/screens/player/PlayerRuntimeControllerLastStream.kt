@@ -67,6 +67,14 @@ internal fun PlayerRuntimeController.rememberLastPlayedStream(
             watchProgressRepository.normalizeParentContentId(contentKey, videoKey, profileId)
         }.getOrDefault(contentKey).takeIf { it != contentKey }?.let { normalizedKey ->
             runCatching { lastPlayedStreamStore.save(normalizedKey, videoKey, remembered) }
+            // For movies the video id IS the content id, so provider
+            // normalization rewrites the video key as well — Continue
+            // Watching then looks up (normalized, normalized) and missed
+            // every movie memory. (Series worked because episode ids are
+            // never normalized.) Remember that combination too.
+            if (videoKey == contentKey) {
+                runCatching { lastPlayedStreamStore.save(normalizedKey, normalizedKey, remembered) }
+            }
         }
         Log.d(
             "NuvioLastStream",

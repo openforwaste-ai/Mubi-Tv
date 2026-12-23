@@ -38,6 +38,7 @@ internal fun PlayerRuntimeController.fetchMetaDetails(id: String?, type: String?
     scope.launch {
         enrichDescriptionFromTmdb(id, type)
     }
+    enrichCastFromTmdbIfNeeded(id, type)
 }
 
 internal fun PlayerRuntimeController.initializeCloudPlaybackSequence() {
@@ -82,6 +83,7 @@ internal fun PlayerRuntimeController.applyMetaDetails(meta: Meta) {
     // parallel enrichment attempt may have failed transiently).
     if (meta.castMembers.isEmpty() && _uiState.value.castMembers.isEmpty()) {
         scope.launch { enrichDescriptionFromTmdb(meta.id, contentType) }
+        enrichCastFromTmdbIfNeeded(meta.id, contentType)
     }
 }
 
@@ -112,6 +114,41 @@ internal fun PlayerRuntimeController.updateEpisodeDescription() {
     if (!contentType.equals("cloud", ignoreCase = true)) {
         scope.launch {
             enrichDescriptionFromTmdb(contentId, contentType)
+        }
+    }
+}
+
+/**
+ * Cast-only TMDB enrichment for the player panel. Runs even when the
+ * TMDB master toggle is off (the full enrichment in
+ * [enrichDescriptionFromTmdb] stays gated by it): addon meta usually
+ * carries names without photos/characters, and the movie panel cast
+ * strip must not depend on the settings master switch. Gated only by
+ * the Credits preference (default on).
+ */
+internal fun PlayerRuntimeController.enrichCastFromTmdbIfNeeded(id: String?, type: String?) {
+    if (id.isNullOrBlank() || type.isNullOrBlank()) return
+    if (_uiState.value.castMembers.isNotEmpty()) return
+    scope.launch {
+        val settings = tmdbSettingsDataStore.settings.first()
+        if (!settings.useCredits) return@launch
+        val tmdbId = runCatching { tmdbService.ensureTmdbId(id, type) }.getOrNull() ?: return@launch
+        val tmdbContentType = when (type.lowercase()) {
+            "series", "tv" -> ContentType.SERIES
+            else -> ContentType.MOVIE
+        }
+        val enrichment = runCatching {
+            tmdbMetadataService.fetchEnrichment(
+                tmdbId = tmdbId,
+                contentType = tmdbContentType,
+                language = settings.language
+            )
+        }.getOrNull() ?: return@launch
+        if (enrichment.castMembers.isNotEmpty()) {
+            _uiState.update { state ->
+                if (state.castMembers.isEmpty()) state.copy(castMembers = enrichment.castMembers)
+                else state
+            }
         }
     }
 }

@@ -6,6 +6,7 @@ import com.nuvio.tv.data.remote.dto.MetaLinkDto
 import com.nuvio.tv.data.remote.dto.VideoDto
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.Meta
+import com.nuvio.tv.domain.model.MetaCastMember
 import com.nuvio.tv.domain.model.MetaLink
 import com.nuvio.tv.domain.model.PosterShape
 import com.nuvio.tv.domain.model.Video
@@ -13,7 +14,13 @@ import com.nuvio.tv.domain.model.Video
 fun MetaDto.toDomain(episodeLabel: String = "Episode"): Meta {
     val directorMembers = mapPeople(appExtras?.directors, roleFallback = "Director", forceRole = true)
     val writerMembers = mapPeople(appExtras?.writers, roleFallback = "Writer", forceRole = true)
-    val castMembers = mapPeople(appExtras?.cast)
+    val castMembers = mapPeople(appExtras?.cast).ifEmpty {
+        // Standard Stremio meta (e.g. Cinemeta) carries cast as top-level
+        // names, not app_extras people — synthesize name-only members so
+        // consumers that need photos/characters (player panel) still get
+        // a cast list for addon movies.
+        coerceStringList(cast).map { name -> MetaCastMember(name = name) }
+    }
     val directors = coerceStringList(director).ifEmpty { directorMembers.map { it.name } }
     val writersList = coerceStringList(writer).ifEmpty { coerceStringList(writers) }
         .ifEmpty { writerMembers.map { it.name } }
