@@ -22,6 +22,6 @@ trailers, or promos.
 | 5 | Reelix | reelix.ac | ✅ created (`providers/reelix.js`) |
 | 6 | FPrime | fprime.at | ✅ created (`providers/fprime.js`) |
 | 7 | Zenox | zenox.pw | ✅ created (`providers/zenox.js`) |
-| 8 | — | — | pending |
+| 8 | BingeBang | bingebang.sx | ✅ created (`providers/bingebang.js`) — VPN-free: never contacts the site (geo-blocked in IN), TMDB-ID backends only |
 | 9 | — | — | pending |
 | 10 | — | — | pending |
