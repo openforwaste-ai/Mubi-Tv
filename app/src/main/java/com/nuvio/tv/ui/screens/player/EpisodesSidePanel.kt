@@ -111,6 +111,7 @@ internal fun EpisodesSidePanel(
     onEpisodeSelected: (Video) -> Unit,
     onEpisodeManualPlay: (Video) -> Unit,
     onStreamSelected: (Stream) -> Unit,
+    bottomAnchored: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     LaunchedEffect(
@@ -125,9 +126,25 @@ internal fun EpisodesSidePanel(
         }
     }
 
-    // Right panel only (scrim is handled in PlayerScreen)
+    // Right panel (scrim is handled in PlayerScreen). In the windowed
+    // touch layout the portrait panel below the video box must not be
+    // half-covered by a right sheet, so the sheet anchors bottom,
+    // full-width, and reads as an intentional modal over the panel.
     Box(
-        modifier = modifier.playerSideSheet()
+        modifier = if (bottomAnchored) {
+            modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.62f)
+                .clip(
+                    RoundedCornerShape(
+                        topStart = NuvioTheme.spacing.lg,
+                        topEnd = NuvioTheme.spacing.lg
+                    )
+                )
+                .background(NuvioTheme.colors.BackgroundElevated)
+        } else {
+            modifier.playerSideSheet()
+        }
     ) {
         Column(modifier = Modifier.padding(NuvioTheme.spacing.xl)) {
                 Row(

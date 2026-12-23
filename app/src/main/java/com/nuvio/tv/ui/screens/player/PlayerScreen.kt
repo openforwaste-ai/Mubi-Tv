@@ -2154,7 +2154,9 @@ fun PlayerScreen(
                         viewModel.onEvent(PlayerEvent.OnEpisodeSelected(it, manualSelection = true))
                     },
                     onStreamSelected = { viewModel.onEvent(PlayerEvent.OnEpisodeStreamSelected(it)) },
-                    modifier = Modifier.align(Alignment.CenterEnd)
+                    bottomAnchored = touchWindowed,
+                    modifier = if (touchWindowed) Modifier.align(Alignment.BottomCenter)
+                        else Modifier.align(Alignment.CenterEnd)
                 )
                 }
             }
