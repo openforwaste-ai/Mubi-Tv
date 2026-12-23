@@ -133,12 +133,15 @@ internal fun HomeViewModel.refreshTmdbHomeRowsPipeline() {
         // Transient failures (offline first launch, slow TMDB) must not
         // stick until some unrelated change retriggers a refresh: retry a
         // few times before giving up for this cycle.
-        var resolved = linkedMapOf<String, CatalogRow>()
+        // Keep retrying with backoff and publish partial results as they
+        // land: cold-start network failures must not leave Home without
+        // TMDB rows until some unrelated change retriggers a refresh
+        // (previously: 3 attempts, then stuck empty).
+        val merged = linkedMapOf<String, CatalogRow>()
         var attempt = 0
-        while (attempt < 3) {
+        while (attempt < 10 && merged.size < wantedKeys.size) {
             attempt++
-            resolved = linkedMapOf()
-            sources.forEach { source ->
+            sources.filter { resolver.sourceKey(it) !in merged }.forEach { source ->
                 val row = runCatching {
                     // resolve() emits Loading first — take the terminal result.
                     val result = resolver.resolve(source, 1)
@@ -147,14 +150,15 @@ internal fun HomeViewModel.refreshTmdbHomeRowsPipeline() {
                 }.getOrNull() ?: return@forEach
                 // Home paging goes through addon catalogs; TMDB rows page via the
                 // filter page instead, so never offer skip-based load-more here.
-                resolved[row.catalogId] = row.copy(supportsSkip = false)
+                merged[row.catalogId] = row.copy(supportsSkip = false)
             }
-            if (resolved.isNotEmpty()) break
-            if (attempt < 3) kotlinx.coroutines.delay(4000)
-        }
-        if (resolved.isNotEmpty()) {
-            tmdbHomeRowsCache = resolved
-            scheduleUpdateCatalogRows()
+            if (merged.isNotEmpty()) {
+                tmdbHomeRowsCache = merged.toMap()
+                scheduleUpdateCatalogRows()
+            }
+            if (merged.size < wantedKeys.size && attempt < 10) {
+                kotlinx.coroutines.delay(minOf(2000L * attempt, 15000L))
+            }
         }
     }
 }
@@ -213,7 +217,27 @@ internal fun HomeViewModel.maybeSeedTmdbDiscoverHome() {
             // Heal a stuck setup: marker applied but no addon catalog is
             // disabled at all — the disable write never landed where Home
             // reads it. Re-running only unions keys, so it is safe.
-            val disabledKeys = layoutPreferenceDataStore.disabledHomeCatalogKeys.first()
+            var disabledKeys = layoutPreferenceDataStore.disabledHomeCatalogKeys.first().toSet()
+            // Heal a seeded Discover pack that ended up disabled on Home
+            // (legacy bulk write): the default home feed must come back
+            // without a manual trip through Reorder/Settings. The pack
+            // key is always restored; its row keys are restored only
+            // when every row is disabled (deliberate per-row toggles in
+            // Reorder stay respected).
+            val packKey = "collection_${pack.id}"
+            val packRowKeys = packSources.map { tmdbDiscoverRowKey(it) }.toSet()
+            val healKeys = buildSet {
+                if (packKey in disabledKeys) add(packKey)
+                if (packRowKeys.isNotEmpty() && packRowKeys.all { it in disabledKeys }) {
+                    addAll(packRowKeys)
+                }
+            }
+            if (healKeys.isNotEmpty()) {
+                disabledKeys = disabledKeys - healKeys
+                runCatching {
+                    layoutPreferenceDataStore.setDisabledHomeCatalogKeys(disabledKeys.toList())
+                }
+            }
             val hasDisabledAddonCatalog = disabledKeys.any { key ->
                 !key.startsWith("collection_") && !key.startsWith("tmdbdiscover_")
             }
@@ -366,6 +390,9 @@ internal fun HomeViewModel.observeTmdbSettingsPipeline() {
                 }
                 if (settingsChanged) {
                     scheduleUpdateCatalogRows()
+                    // A settings visit (e.g. toggling TMDB) must also heal
+                    // a stuck-empty TMDB row cache immediately.
+                    refreshTmdbHomeRowsPipeline()
                 }
             }
     }
