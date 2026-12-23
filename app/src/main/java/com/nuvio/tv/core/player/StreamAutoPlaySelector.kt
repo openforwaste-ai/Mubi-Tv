@@ -10,6 +10,63 @@ import com.nuvio.tv.domain.model.StreamDebridCacheState
 import com.nuvio.tv.domain.model.indexOfPluginBingeMatch
 import com.nuvio.tv.domain.model.scraperIdFromPluginBingeGroup
 
+
+/** Vertical-resolution estimate for a stream (2160/1080/720/480/360), or null when unknown. */
+internal fun Stream.streamQualityValueOrNull(): Int? {
+    if (qualityValue > 0) return qualityValue
+    val text = listOfNotNull(quality, name, title, description).joinToString(" ").lowercase()
+    return when {
+        "2160" in text || "4k" in text -> 2160
+        "1080" in text -> 1080
+        "720" in text -> 720
+        "480" in text -> 480
+        "360" in text -> 360
+        else -> null
+    }
+}
+
+private val StreamConstraintSizeRegex = Regex("(?i)(\\d+(?:[.,]\\d+)?)\\s?(GB|GiB|MB|MiB)\\b")
+
+/** Declared/parsed file size in bytes, or null when the stream carries none. */
+internal fun Stream.streamSizeBytesOrNull(): Long? {
+    behaviorHints?.videoSize?.takeIf { it > 0 }?.let { return it }
+    val text = listOfNotNull(name, title, description).joinToString(" ")
+    val match = StreamConstraintSizeRegex.find(text) ?: return null
+    val amount = match.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+    val unit = if (match.groupValues[2].startsWith("G", ignoreCase = true)) 1_073_741_824.0 else 1_048_576.0
+    return (amount * unit).toLong().takeIf { it > 0 }
+}
+
+/**
+ * Quality/size caps from settings ("ANY"/0 = uncapped). Streams whose
+ * quality or size cannot be determined pass — only known oversized or
+ * over-quality releases are excluded.
+ */
+internal fun Stream.matchesStreamConstraints(maxQuality: String, maxSizeMb: Long): Boolean {
+    val capQuality = when (maxQuality.trim().uppercase()) {
+        "", "ANY" -> Int.MAX_VALUE
+        "4K", "2160P" -> 2160
+        "1080P" -> 1080
+        "720P" -> 720
+        "480P" -> 480
+        else -> maxQuality.filter { it.isDigit() }.toIntOrNull() ?: Int.MAX_VALUE
+    }
+    val quality = streamQualityValueOrNull()
+    if (quality != null && quality > capQuality) return false
+    if (maxSizeMb > 0) {
+        val size = streamSizeBytesOrNull()
+        if (size != null && size > maxSizeMb * 1024L * 1024L) return false
+    }
+    return true
+}
+
+/** Display-list variant: falls back to the full list when nothing matches. */
+internal fun List<Stream>.filterByStreamConstraints(maxQuality: String, maxSizeMb: Long): List<Stream> {
+    if (maxQuality.equals("ANY", ignoreCase = true) && maxSizeMb <= 0L) return this
+    val filtered = filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
+    return filtered.ifEmpty { this }
+}
+
 object StreamAutoPlaySelector {
     fun orderAddonStreams(
         streams: List<AddonStreams>,
@@ -110,7 +167,9 @@ object StreamAutoPlaySelector {
         selectedPlugins: Set<String>,
         preferredBingeGroup: String? = null,
         preferBingeGroupInSelection: Boolean = false,
-        bingeGroupOnly: Boolean = false
+        bingeGroupOnly: Boolean = false,
+        maxQuality: String = "ANY",
+        maxSizeMb: Long = 0L
     ): Stream? {
         if (streams.isEmpty()) return null
 
@@ -160,9 +219,19 @@ object StreamAutoPlaySelector {
 
         if (mode == StreamAutoPlayMode.MANUAL) return null
 
+        // Quality/size caps (defaults 1080p / 4 GB): prefer streams that
+        // fit; fall back to the full candidate list when none do, so a
+        // playable stream is still chosen over opening the picker.
+        val selectionPool = if (maxQuality != "ANY" || maxSizeMb > 0L) {
+            candidateStreams.filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
+                .ifEmpty { candidateStreams }
+        } else {
+            candidateStreams
+        }
+
         return when (mode) {
             StreamAutoPlayMode.MANUAL -> null
-            StreamAutoPlayMode.FIRST_STREAM -> candidateStreams.firstOrNull { isPlayable(it) }
+            StreamAutoPlayMode.FIRST_STREAM -> selectionPool.firstOrNull { isPlayable(it) }
             StreamAutoPlayMode.REGEX_MATCH -> {
                 val pattern = regexPattern.trim()
 
@@ -186,7 +255,7 @@ object StreamAutoPlaySelector {
                 } else null
 
                 // 1. Build list of ALL regex‑matching streams
-                val matchingStreams = candidateStreams.filter { stream ->
+                val matchingStreams = selectionPool.filter { stream ->
                     if (!isPlayable(stream)) return@filter false
 
                     val searchableText = buildString {

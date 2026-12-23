@@ -17,6 +17,7 @@ import com.nuvio.tv.core.torrent.TorrentService
 import com.nuvio.tv.core.torrent.TorrentState
 import com.nuvio.tv.core.player.StreamAutoPlayPolicy
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
+import com.nuvio.tv.core.player.filterByStreamConstraints
 import com.nuvio.tv.core.tracking.TrackingMediaKind
 import com.nuvio.tv.core.tracking.TrackingMediaReference
 import com.nuvio.tv.core.tracking.TrackingScrobbleCoordinator
@@ -220,6 +221,11 @@ class StreamScreenViewModel @Inject constructor(
     val streamBadgeSettings = streamBadgeSettingsDataStore.settings
 
     val playerPreference = playerSettingsDataStore.playerSettings
+    // Quality/size display+autoplay caps, refreshed each time
+    // player settings are loaded for a stream search (defaults mirror
+    // PlayerSettings: 1080p / 4 GB).
+    private var streamMaxQuality: String = "1080p"
+    private var streamMaxSizeMb: Long = 4096L
         .map { it.playerPreference }
         .distinctUntilChanged()
 
@@ -275,7 +281,7 @@ class StreamScreenViewModel @Inject constructor(
                         }
                         val updatedAllStreams = updatedAddonStreams.flattenInSearchOrder()
                         val currentFilter = state.selectedAddonFilter
-                        val fullFiltered = groupStreamsByProvider(if (currentFilter == null) {
+                        val fullFiltered = groupStreamsByProvider((if (currentFilter == null.filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)) {
                             updatedAllStreams
                         } else {
                             updatedAllStreams.filter { it.addonGroupName == currentFilter }
@@ -668,6 +674,8 @@ class StreamScreenViewModel @Inject constructor(
         streamLoadJob = newScope.launch {
             streamLoadCompleted = false
             val playerSettings = playerSettingsDataStore.playerSettings.first()
+            streamMaxQuality = playerSettings.streamAutoPlayMaxQuality
+            streamMaxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
             if (manualSelection) {
                 directAutoPlayModeInitializedForSession = true
                 directAutoPlayFlowEnabledForSession = false
@@ -973,7 +981,9 @@ class StreamScreenViewModel @Inject constructor(
                         selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
                         preferredBingeGroup = persistedBingeGroup,
                         preferBingeGroupInSelection = true,
-                        bingeGroupOnly = true
+                        bingeGroupOnly = true,
+                        maxQuality = playerSettings.streamAutoPlayMaxQuality,
+                        maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
                     )
                 } else null
 
@@ -996,7 +1006,9 @@ class StreamScreenViewModel @Inject constructor(
                         selectedAddons = playerSettings.streamAutoPlaySelectedAddons,
                         selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
                         preferredBingeGroup = persistedBingeGroup,
-                        preferBingeGroupInSelection = persistedBingeGroup != null
+                        preferBingeGroupInSelection = persistedBingeGroup != null,
+                        maxQuality = playerSettings.streamAutoPlayMaxQuality,
+                        maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
                     )
                 }
                 if (selectedAutoPlayStream != null) {
@@ -1004,7 +1016,7 @@ class StreamScreenViewModel @Inject constructor(
                 }
 
                 val currentFilter = _uiState.value.selectedAddonFilter?.takeIf { it in availableAddons }
-                val fullFiltered = groupStreamsByProvider(if (currentFilter == null) {
+                val fullFiltered = groupStreamsByProvider((if (currentFilter == null.filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)) {
                     allStreams
                 } else {
                     allStreams.filter { it.addonGroupName == currentFilter }
@@ -1119,7 +1131,7 @@ class StreamScreenViewModel @Inject constructor(
                                     addonStreams.streams
                                 }
                                 val currentFilter = state.selectedAddonFilter
-                                val fullFiltered = groupStreamsByProvider(if (currentFilter == null) {
+                                val fullFiltered = groupStreamsByProvider((if (currentFilter == null.filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)) {
                                     updatedAllStreams
                                 } else {
                                     updatedAllStreams.filter { it.addonGroupName == currentFilter }
@@ -1645,7 +1657,7 @@ class StreamScreenViewModel @Inject constructor(
             if (state.selectedAddonFilter == addonName) {
                 return@updateUiStateIfChanged state
             }
-            val fullFiltered = groupStreamsByProvider(if (addonName == null) {
+            val fullFiltered = groupStreamsByProvider((if (addonName == null.filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)) {
                 state.allStreams
             } else {
                 state.allStreams.filter { it.addonGroupName == addonName }

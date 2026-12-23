@@ -111,6 +111,19 @@ internal fun PlaybackStreamSelectionSection(
     }
 
     if (settings.streamAutoPlayMode != StreamAutoPlayMode.MANUAL) {
+        SettingsActionRow(
+            title = stringResource(R.string.autoplay_max_quality),
+            subtitle = streamMaxQualityLabel(settings.streamAutoPlayMaxQuality),
+            onClick = { onOpenDialog(PlaybackDialog.STREAM_MAX_QUALITY) }
+        )
+        SettingsActionRow(
+            title = stringResource(R.string.autoplay_max_size),
+            subtitle = streamMaxSizeLabel(settings.streamAutoPlayMaxSizeMb),
+            onClick = { onOpenDialog(PlaybackDialog.STREAM_MAX_SIZE) }
+        )
+    }
+
+    if (settings.streamAutoPlayMode != StreamAutoPlayMode.MANUAL) {
         // Excludes the engine switch on error: both react to the same failure. Only the switch
         // that is off is locked, so both stay reachable if both ended up on.
         val blockedByEngineSwitch = settings.autoSwitchInternalPlayerOnError && !settings.streamAutoPlayFallbackOnFailure
@@ -423,6 +436,22 @@ internal fun AutoPlaySettingsDialogs(
             },
             onDismiss = onDismiss
         )
+        PlaybackDialog.STREAM_MAX_QUALITY -> StreamMaxQualityDialog(
+            selectedQuality = settings.streamAutoPlayMaxQuality,
+            onQualitySelected = { quality ->
+                onUpdate { setStreamAutoPlayMaxQuality(quality) }
+                onDismiss()
+            },
+            onDismiss = onDismiss
+        )
+        PlaybackDialog.STREAM_MAX_SIZE -> StreamMaxSizeDialog(
+            selectedSizeMb = settings.streamAutoPlayMaxSizeMb,
+            onSizeSelected = { sizeMb ->
+                onUpdate { setStreamAutoPlayMaxSizeMb(sizeMb) }
+                onDismiss()
+            },
+            onDismiss = onDismiss
+        )
         PlaybackDialog.NEXT_EPISODE_THRESHOLD_MODE -> NextEpisodeThresholdModeDialog(
             selectedMode = settings.nextEpisodeThresholdMode,
             onModeSelected = { mode ->
@@ -528,6 +557,58 @@ private fun StreamAutoPlayModeDialog(
         options = options,
         selectedValue = selectedMode,
         onOptionSelected = onModeSelected,
+        onDismiss = onDismiss,
+        width = 460.dp,
+        maxHeight = 320.dp
+    )
+}
+
+@Composable
+private fun streamMaxQualityLabel(quality: String): String =
+    if (quality.equals("ANY", ignoreCase = true)) stringResource(R.string.autoplay_quality_any)
+    else stringResource(R.string.autoplay_quality_up_to, quality.uppercase())
+
+@Composable
+private fun streamMaxSizeLabel(sizeMb: Long): String =
+    if (sizeMb <= 0L) stringResource(R.string.autoplay_size_any)
+    else stringResource(R.string.autoplay_size_up_to_gb, (sizeMb / 1024L).toString())
+
+@Composable
+private fun StreamMaxQualityDialog(
+    selectedQuality: String,
+    onQualitySelected: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf("ANY", "2160P", "1080P", "720P", "480P").map { quality ->
+        SettingsPickerOption(quality, streamMaxQualityLabel(quality))
+    }
+
+    SettingsSingleChoiceDialog(
+        title = stringResource(R.string.autoplay_max_quality),
+        options = options,
+        selectedValue = selectedQuality.uppercase(),
+        onOptionSelected = onQualitySelected,
+        onDismiss = onDismiss,
+        width = 460.dp,
+        maxHeight = 320.dp
+    )
+}
+
+@Composable
+private fun StreamMaxSizeDialog(
+    selectedSizeMb: Long,
+    onSizeSelected: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf(0L, 1024L, 2048L, 4096L, 8192L, 16384L, 32768L).map { sizeMb ->
+        SettingsPickerOption(sizeMb, streamMaxSizeLabel(sizeMb))
+    }
+
+    SettingsSingleChoiceDialog(
+        title = stringResource(R.string.autoplay_max_size),
+        options = options,
+        selectedValue = selectedSizeMb,
+        onOptionSelected = onSizeSelected,
         onDismiss = onDismiss,
         width = 460.dp,
         maxHeight = 320.dp

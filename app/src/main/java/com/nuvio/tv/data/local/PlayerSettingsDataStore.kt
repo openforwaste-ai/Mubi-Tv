@@ -394,6 +394,11 @@ data class PlayerSettings(
     val streamAutoPlaySelectedAddons: Set<String> = emptySet(),
     val streamAutoPlaySelectedPlugins: Set<String> = emptySet(),
     val streamAutoPlayRegex: String = "",
+    // Autoplay/display constraints with dropdown defaults: cap quality
+    // at 1080p and size at 4 GB so oversized 4K releases (which often
+    // fail to open on device) are skipped. "ANY"/0 disables a cap.
+    val streamAutoPlayMaxQuality: String = "1080p",
+    val streamAutoPlayMaxSizeMb: Long = 4096L,
     val postPlayRecommendationsEnabled: Boolean = true,
     val postPlayMovieThresholdPercent: Int = DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT,
     val streamAutoPlayNextEpisodeEnabled: Boolean = false,
@@ -749,6 +754,8 @@ class PlayerSettingsDataStore @Inject constructor(
     private val streamAutoPlaySelectedAddonsKey = stringSetPreferencesKey("stream_auto_play_selected_addons")
     private val streamAutoPlaySelectedPluginsKey = stringSetPreferencesKey("stream_auto_play_selected_plugins")
     private val streamAutoPlayRegexKey = stringPreferencesKey("stream_auto_play_regex")
+    private val streamAutoPlayMaxQualityKey = stringPreferencesKey("stream_auto_play_max_quality")
+    private val streamAutoPlayMaxSizeMbKey = longPreferencesKey("stream_auto_play_max_size_mb")
     private val postPlayRecommendationsEnabledKey = booleanPreferencesKey("post_play_recommendations_enabled")
     private val postPlayMovieThresholdPercentKey = intPreferencesKey("post_play_movie_threshold_percent")
     private val streamAutoPlayNextEpisodeEnabledKey = booleanPreferencesKey("stream_auto_play_next_episode_enabled")
@@ -1178,6 +1185,8 @@ class PlayerSettingsDataStore @Inject constructor(
                 streamAutoPlaySelectedAddons = prefs[streamAutoPlaySelectedAddonsKey] ?: emptySet(),
                 streamAutoPlaySelectedPlugins = prefs[streamAutoPlaySelectedPluginsKey] ?: emptySet(),
                 streamAutoPlayRegex = prefs[streamAutoPlayRegexKey] ?: "",
+                streamAutoPlayMaxQuality = prefs[streamAutoPlayMaxQualityKey] ?: "1080p",
+                streamAutoPlayMaxSizeMb = prefs[streamAutoPlayMaxSizeMbKey] ?: 4096L,
                 postPlayRecommendationsEnabled = prefs[postPlayRecommendationsEnabledKey] ?: true,
                 postPlayMovieThresholdPercent = (prefs[postPlayMovieThresholdPercentKey]
                     ?: PlayerSettings.DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT).coerceIn(
@@ -1615,6 +1624,18 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setStreamAutoPlayRegex(regex: String) {
         store().edit { prefs ->
             prefs[streamAutoPlayRegexKey] = regex.trim()
+        }
+    }
+
+    suspend fun setStreamAutoPlayMaxQuality(quality: String) {
+        store().edit { prefs ->
+            prefs[streamAutoPlayMaxQualityKey] = quality.trim().uppercase()
+        }
+    }
+
+    suspend fun setStreamAutoPlayMaxSizeMb(sizeMb: Long) {
+        store().edit { prefs ->
+            prefs[streamAutoPlayMaxSizeMbKey] = sizeMb.coerceAtLeast(0L)
         }
     }
 

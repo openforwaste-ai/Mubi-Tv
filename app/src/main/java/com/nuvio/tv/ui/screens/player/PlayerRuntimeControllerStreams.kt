@@ -1737,7 +1737,9 @@ private suspend fun PlayerRuntimeController.selectEpisodeAutoPlayStream(
         source = settings.streamAutoPlaySource,
         installedAddonNames = installedAddonNames,
         selectedAddons = settings.streamAutoPlaySelectedAddons,
-        selectedPlugins = settings.streamAutoPlaySelectedPlugins
+        selectedPlugins = settings.streamAutoPlaySelectedPlugins,
+        maxQuality = settings.streamAutoPlayMaxQuality,
+        maxSizeMb = settings.streamAutoPlayMaxSizeMb
     )
 }
 
@@ -2441,7 +2443,9 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                         null
                     },
                     preferBingeGroupInSelection = playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode,
-                    bingeGroupOnly = bingeGroupOnlyManualMode
+                    bingeGroupOnly = bingeGroupOnlyManualMode,
+                    maxQuality = playerSettings.streamAutoPlayMaxQuality,
+                    maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
                 )
             }
 
