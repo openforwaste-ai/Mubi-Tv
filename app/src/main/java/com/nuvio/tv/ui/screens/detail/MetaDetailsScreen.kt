@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewResponder
 import androidx.compose.foundation.relocation.bringIntoViewResponder
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.Composable
@@ -3839,6 +3840,13 @@ private fun BackdropLayer(
     }
     val pictureModifier = if (motion == null) artworkModifier else artworkModifier.cinemaParallax(motion)
     val configuration = LocalConfiguration.current
+    // Classic portrait: contained 16:9 card at the top instead of a
+    // full-bleed backdrop stretched across the top of the screen.
+    val backdropImageModifier = if (motion == null && configuration.screenHeightDp > configuration.screenWidthDp) {
+        pictureModifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(20.dp)).aspectRatio(16f / 9f)
+    } else {
+        pictureModifier.fillMaxSize()
+    }
     val rtl = isRtlLayout()
     val scrim = remember(motion != null, rtl) { if (motion != null) cinemaScrim(rtl) else null }
     Box(
@@ -3862,7 +3870,7 @@ private fun BackdropLayer(
             AsyncImage(
                 model = heroBackdropRequest,
                 contentDescription = null,
-                modifier = pictureModifier.fillMaxSize(),
+                modifier = backdropImageModifier,
                 alpha = if (leaving) 1f else backdropAlphaState.value,
                 contentScale = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) ContentScale.FillWidth else ContentScale.Crop,
                 alignment = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) Alignment.TopCenter else Alignment.TopEnd
@@ -3871,7 +3879,7 @@ private fun BackdropLayer(
         AsyncImage(
             model = backdropRequest,
             contentDescription = null,
-            modifier = pictureModifier.fillMaxSize(),
+            modifier = backdropImageModifier,
             alpha = if (leaving) 1f else backdropAlphaState.value,
             onSuccess = {
                 showHeroBackdropUnderlay = false

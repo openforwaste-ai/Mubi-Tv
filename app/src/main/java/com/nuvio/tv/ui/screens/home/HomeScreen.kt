@@ -836,6 +836,7 @@ private fun ModernHomeRoute(
         showContinueWatchingManualPlayOption = showContinueWatchingManualPlayOption,
         onRequestTrailerPreview = requestTrailerPreview,
         onLoadMoreCatalog = loadMoreCatalog,
+        onNavigateToCatalogSeeAll = onNavigateToCatalogSeeAllStable,
         onMarkContinueWatchingWatched = remember(viewModel) {
             { item -> viewModel.onEvent(HomeEvent.OnMarkContinueWatchingWatched(item)) }
         },

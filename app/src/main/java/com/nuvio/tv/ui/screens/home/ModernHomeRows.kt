@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -525,6 +527,7 @@ internal fun ModernRowSection(
     onNavigateToDetail: (String, String, String) -> Unit,
     onNavigateToFolderDetail: (String, String) -> Unit,
     onLoadMoreCatalog: (String, String, String) -> Unit,
+    onNavigateToCatalogSeeAll: (String, String, String) -> Unit = { _, _, _ -> },
     onBackdropInteraction: () -> Unit,
     onExpandedCatalogFocusKeyChange: (String?) -> Unit,
     sharedPlaceholderShimmerOffsetState: State<Float>?,
@@ -593,18 +596,42 @@ internal fun ModernRowSection(
         }
         val rowTitle = row.title
         val textColor = NuvioTheme.colors.TextPrimary
-        val textModifier = remember(rowTitleBottom) {
-            Modifier.padding(start = com.nuvio.tv.ui.mobile.TouchUiBridge.edge(52.dp), bottom = rowTitleBottom)
-        }
         val rowTitleStyleWithDir = remember(rowTitle, rowTitleStyle) {
             rowTitleStyle.copy(textDirection = rowTitle.contentTextDirection())
         }
-        NuvioFastText(
-            text = rowTitle,
-            style = rowTitleStyleWithDir,
-            color = textColor,
-            modifier = textModifier
-        )
+        val seeAllCatalogId = row.catalogId
+        val seeAllAddonId = row.addonId
+        val seeAllApiType = row.apiType
+        val canSeeAll = (row.hasMore || row.items.list.size >= 15) &&
+            !seeAllCatalogId.isNullOrBlank() &&
+            !seeAllAddonId.isNullOrBlank() &&
+            !seeAllApiType.isNullOrBlank()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(
+                start = com.nuvio.tv.ui.mobile.TouchUiBridge.edge(52.dp),
+                end = com.nuvio.tv.ui.mobile.TouchUiBridge.edge(52.dp),
+                bottom = rowTitleBottom
+            ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NuvioFastText(
+                text = rowTitle,
+                style = rowTitleStyleWithDir,
+                color = textColor,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (canSeeAll) {
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = stringResource(R.string.action_see_all),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = NuvioTheme.colors.TextSecondary,
+                    modifier = Modifier.clickable {
+                        onNavigateToCatalogSeeAll(seeAllCatalogId!!, seeAllAddonId!!, seeAllApiType!!)
+                    }.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
 
         val rowListState = rowListStates.getOrPut(row.key) {
             // Resolved when the row is built, so a refresh that already moved the card is seen.

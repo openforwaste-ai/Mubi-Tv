@@ -1138,6 +1138,10 @@ class MetaDetailsViewModel @Inject constructor(
         // Ratings don't depend on watch progress, so start them before the remote
         // progress wait below, which can take long or never finish if the sync keeps failing.
         if (!isServerItem) {
+            // Re-run with the enriched meta (ids filled in): the first
+            // load used the raw add-on meta, which related-source
+            // lookups may not resolve (see loadMoreLikeThisAsync).
+            loadMoreLikeThisAsync(enriched)
             loadEpisodeRatingsAsync(enriched)
             if (cachedMdbListRatings == null) viewModelScope.launch { loadMDBListRatings(enriched) }
         }
@@ -1396,7 +1400,32 @@ class MetaDetailsViewModel @Inject constructor(
                 }
             }
 
-            val rawRecommendations = when (source) {
+            // TMDB recommendations double as the fallback when the
+            // preferred source (Trakt/Simkl) returns nothing for this
+            // title — e.g. the meta was not enriched with an IMDb id
+            // yet when the related lookup ran.
+            suspend fun loadTmdbRecommendations(): List<com.nuvio.tv.domain.model.MetaPreview> {
+                val tmdbSettings = tmdbSettingsDataStore.settings.first()
+                if (!tmdbSettings.enabled || !tmdbSettings.useMoreLikeThis) return emptyList()
+                val tmdbContentType = resolveTmdbContentType(meta)
+                val tmdbLookupType = tmdbContentType.toApiString()
+                val tmdbId = tmdbService.ensureTmdbId(meta.id, tmdbLookupType, fallbackImdbId = meta.imdbId)
+                    ?: tmdbService.ensureTmdbId(itemId, itemType, fallbackImdbId = meta.imdbId)
+                    ?: return emptyList()
+                return runCatching {
+                    tmdbMetadataService.fetchMoreLikeThis(
+                        tmdbId = tmdbId,
+                        contentType = tmdbContentType,
+                        language = tmdbSettings.language
+                    )
+                }.getOrElse {
+                    Log.w(TAG, "Failed to load More like this for ${meta.id}: ${it.message}")
+                    emptyList()
+                }
+            }
+
+            var effectiveSource = source
+            var rawRecommendations = when (source) {
                 MoreLikeThisSource.TRAKT -> {
                     runCatching {
                         traktRelatedService.getRelated(
@@ -1423,27 +1452,14 @@ class MetaDetailsViewModel @Inject constructor(
                     }
                 }
 
-                MoreLikeThisSource.TMDB -> {
-                    val settings = tmdbSettingsDataStore.settings.first()
-                    val tmdbContentType = resolveTmdbContentType(meta)
-                    val tmdbLookupType = tmdbContentType.toApiString()
-                    val tmdbId = tmdbService.ensureTmdbId(meta.id, tmdbLookupType, fallbackImdbId = meta.imdbId)
-                        ?: tmdbService.ensureTmdbId(itemId, itemType, fallbackImdbId = meta.imdbId)
-                    if (tmdbId.isNullOrBlank()) {
-                        _uiState.update { it.copy(moreLikeThis = emptyList(), moreLikeThisSource = null) }
-                        return@launch
-                    }
+                MoreLikeThisSource.TMDB -> loadTmdbRecommendations()
+            }
 
-                    runCatching {
-                        tmdbMetadataService.fetchMoreLikeThis(
-                            tmdbId = tmdbId,
-                            contentType = tmdbContentType,
-                            language = settings.language
-                        )
-                    }.getOrElse {
-                        Log.w(TAG, "Failed to load More like this for ${meta.id}: ${it.message}")
-                        emptyList()
-                    }
+            if (rawRecommendations.isEmpty() && source != MoreLikeThisSource.TMDB) {
+                val tmdbRecommendations = loadTmdbRecommendations()
+                if (tmdbRecommendations.isNotEmpty()) {
+                    rawRecommendations = tmdbRecommendations
+                    effectiveSource = MoreLikeThisSource.TMDB
                 }
             }
 
@@ -1462,7 +1478,7 @@ class MetaDetailsViewModel @Inject constructor(
                 if (state.meta == null || state.meta.id == meta.id) {
                     state.copy(
                         moreLikeThis = recommendations,
-                        moreLikeThisSource = source.takeIf { recommendations.isNotEmpty() }
+                        moreLikeThisSource = effectiveSource.takeIf { recommendations.isNotEmpty() }
                     )
                 } else {
                     state

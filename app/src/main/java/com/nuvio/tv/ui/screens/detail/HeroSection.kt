@@ -211,7 +211,19 @@ fun HeroContentSection(
     // on screens taller than the hero (lower-density TV boxes).
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val page = LocalCinemaPage.current
-    val heroRest = if (cinema) screenHeight - CinemaDetailSize.HeroShort else 540.dp
+    val heroRest = if (cinema) {
+        screenHeight - CinemaDetailSize.HeroShort
+    } else if (screenHeight > LocalConfiguration.current.screenWidthDp.dp) {
+        // Classic portrait: contained card at the top (see BackdropLayer)
+        // instead of a full-bleed 540dp hero with a black void under the
+        // backdrop. Height fits the 16:9 card image plus the
+        // logo/title/buttons block overlaying its lower edge; the
+        // trailer expansion to full screen below is unchanged.
+        val cardHeight = (LocalConfiguration.current.screenWidthDp.dp - 32.dp) * 9f / 16f
+        (cardHeight + 150.dp).coerceIn(300.dp, 540.dp)
+    } else {
+        540.dp
+    }
     val heroHeight by animateDpAsState(
         targetValue = if (isTrailerPlaying) maxOf(540.dp, screenHeight) else heroRest,
         animationSpec = tween(600),

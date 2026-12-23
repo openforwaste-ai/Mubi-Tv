@@ -1713,7 +1713,7 @@ fun PlayerScreen(
             subtitleOverlayVisible = uiState.showSubtitleOverlay,
         )
         SkipIntroButton(
-            interval = if (uiState.showPauseOverlay || uiState.showLoadingOverlay || postPlayRecommendationState.isVisible ||
+            interval = if (com.nuvio.tv.ui.mobile.isTouchDevice() || uiState.showPauseOverlay || uiState.showLoadingOverlay || postPlayRecommendationState.isVisible ||
                 // Cinema menus open where the pill is.
                 cinemaStyle && (uiState.showMoreDialog || uiState.showAudioOverlay || uiState.showSubtitleOverlay)
             ) {

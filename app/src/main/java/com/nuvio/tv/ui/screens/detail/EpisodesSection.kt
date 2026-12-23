@@ -594,6 +594,12 @@ fun EpisodesRow(
         val distinct = episodes.distinctBy { it.id }
         if (sortNewestFirst) distinct.reversed() else distinct
     }
+    // The row/grid always lay out this ascending list; newest-first is
+    // applied via reverseLayout instead of reversing the items.
+    // Reversing the data made the lazy layout's key-based scroll
+    // correction pin the previously first-visible episode, sliding
+    // the row to the far end on every sort toggle.
+    val ascendingEpisodes = remember(episodes) { episodes.distinctBy { it.id } }
     var focusedEpisodeId by remember { mutableStateOf<String?>(null) }
     var optionsEpisode by remember { mutableStateOf<Video?>(null) }
     val isOverlayOpen = optionsEpisode != null
@@ -601,9 +607,9 @@ fun EpisodesRow(
     val cardMetrics = rememberEpisodeCardMetrics(posterCardCornerRadiusDp)
     val density = LocalDensity.current
     val rowPrefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 2) }
-    val initialEpisodeIndex = remember(dedupedEpisodes, restoreEpisodeId, scrollToEpisodeId, anchorEpisodeId) {
+    val initialEpisodeIndex = remember(ascendingEpisodes, restoreEpisodeId, scrollToEpisodeId, anchorEpisodeId) {
         val initialEpisodeId = restoreEpisodeId ?: scrollToEpisodeId ?: anchorEpisodeId
-        val targetIndex = dedupedEpisodes.indexOfFirst { it.id == initialEpisodeId }
+        val targetIndex = ascendingEpisodes.indexOfFirst { it.id == initialEpisodeId }
         if (restoreEpisodeId != null && !cinema) {
             (targetIndex - 1).coerceAtLeast(0)
         } else {
@@ -621,7 +627,7 @@ fun EpisodesRow(
     val episodeWindowIds = remember(episodes) { episodes.distinctBy { it.id }.map { it.id } }
     lazyListState.keepDetailRowWindow(
         itemIds = episodeWindowIds,
-        lazyKeyAt = { index -> dedupedEpisodes.getOrNull(index)?.id },
+        lazyKeyAt = { index -> ascendingEpisodes.getOrNull(index)?.id },
         // A sort toggle only reverses the displayed order: discard the
         // anchored episode instead of scrolling to keep it first-visible
         // (which slides the row to the far end in reversed order).
@@ -641,15 +647,15 @@ fun EpisodesRow(
     // list's tail.
     LaunchedEffect(restoreFocusToken, restoreEpisodeId, episodeWindowIds) {
         if (restoreFocusToken <= 0 || restoreEpisodeId.isNullOrBlank()) return@LaunchedEffect
-        if (dedupedEpisodes.none { it.id == restoreEpisodeId }) {
-            if (dedupedEpisodes.isEmpty()) return@LaunchedEffect
+        if (ascendingEpisodes.none { it.id == restoreEpisodeId }) {
+            if (ascendingEpisodes.isEmpty()) return@LaunchedEffect
             delay(EPISODE_RESTORE_FALLBACK_MS)
-            if (dedupedEpisodes.none { it.id == restoreEpisodeId }) {
+            if (ascendingEpisodes.none { it.id == restoreEpisodeId }) {
                 onRestoreFocusHandled()
             }
             return@LaunchedEffect
         }
-        val index = dedupedEpisodes.indexOfFirst { it.id == restoreEpisodeId }
+        val index = ascendingEpisodes.indexOfFirst { it.id == restoreEpisodeId }
         if (index >= 0) {
             val offsetPx = if (cinema) 0 else with(density) { (cardMetrics.cardWidth * 2f / 3f - cardMetrics.itemSpacing).roundToPx() }
             lazyListState.scrollToItem(index, scrollOffset = -offsetPx)
@@ -668,7 +674,7 @@ fun EpisodesRow(
 
     LaunchedEffect(scrollToEpisodeId, episodeWindowIds) {
         if (scrollToEpisodeId.isNullOrBlank()) return@LaunchedEffect
-        val index = dedupedEpisodes.indexOfFirst { it.id == scrollToEpisodeId }
+        val index = ascendingEpisodes.indexOfFirst { it.id == scrollToEpisodeId }
         if (index < 0) return@LaunchedEffect
         val offsetPx = if (cinema) 0 else with(density) { (cardMetrics.cardWidth * 2f / 3f - cardMetrics.itemSpacing).roundToPx() }
         lazyListState.scrollToItem(index, scrollOffset = -offsetPx)
@@ -686,7 +692,7 @@ fun EpisodesRow(
             anchorPlaced = true
             return@LaunchedEffect
         }
-        val index = dedupedEpisodes.indexOfFirst { it.id == anchor }
+        val index = ascendingEpisodes.indexOfFirst { it.id == anchor }
         if (index < 0) return@LaunchedEffect
         snapshotFlow { lazyListState.layoutInfo.visibleItemsInfo.map { it.index } }
             .first { it.isNotEmpty() }
@@ -757,13 +763,14 @@ fun EpisodesRow(
     if (touchControls && gridMode) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(76.dp),
+            reverseLayout = sortNewestFirst,
             modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp)
                 .padding(horizontal = cardMetrics.rowHorizontalPadding),
             contentPadding = PaddingValues(vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(dedupedEpisodes, key = { "grid-" + it.id }) { episode ->
+            items(ascendingEpisodes, key = { "grid-" + it.id }) { episode ->
                 val seasonEp = episode.season?.let { s -> episode.episode?.let { e -> s to e } }
                 val progress = seasonEp?.let { episodeProgressMap[it] }
                 val isWatched = seasonEp?.let { watchedEpisodes.contains(it) } ?: false
@@ -845,6 +852,7 @@ fun EpisodesRow(
                 false
             },
         state = lazyListState,
+        reverseLayout = sortNewestFirst,
         contentPadding = if (cinema) PaddingValues(start = 40.dp, end = 40.dp, bottom = 60.dp) else PaddingValues(
             horizontal = cardMetrics.rowHorizontalPadding,
             vertical = cardMetrics.rowVerticalPadding
@@ -852,7 +860,7 @@ fun EpisodesRow(
         horizontalArrangement = Arrangement.spacedBy(if (cinema) CinemaTokens.CardGap else cardMetrics.itemSpacing)
     ) {
         items(
-            items = dedupedEpisodes,
+            items = ascendingEpisodes,
             key = { it.id },
             contentType = { EPISODE_CARD_CONTENT_TYPE }
         ) { episode ->
