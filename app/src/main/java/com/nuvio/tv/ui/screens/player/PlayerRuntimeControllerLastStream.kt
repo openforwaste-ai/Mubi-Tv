@@ -86,15 +86,16 @@ internal fun PlayerRuntimeController.rememberLastPlayedStream(
             val parsedVideo = parseContentIds(videoKey)
             val imdbId = parsedContent.imdb ?: parsedVideo.imdb
             val tmdbId = parsedContent.tmdb ?: parsedVideo.tmdb
+            val mediaKind = contentType?.takeIf { it.isNotBlank() } ?: "movie"
             val altContentIds = buildSet {
                 if (imdbId != null) {
-                    tmdbService.ensureTmdbId(imdbId, contentType)?.let { numeric ->
+                    tmdbService.ensureTmdbId(imdbId, mediaKind)?.let { numeric ->
                         add("tmdb:$numeric")
                         add(numeric)
                     }
                 }
                 if (tmdbId != null) {
-                    tmdbService.tmdbToImdb(tmdbId, contentType)?.let { add(it) }
+                    tmdbService.tmdbToImdb(tmdbId, mediaKind)?.let { add(it) }
                 }
             }
             altContentIds.forEach { alt ->
