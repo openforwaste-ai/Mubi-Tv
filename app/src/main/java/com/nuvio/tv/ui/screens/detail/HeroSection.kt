@@ -121,31 +121,26 @@ internal val LocalHeroActionUp = staticCompositionLocalOf { FocusRequester.Cance
  * (BackdropLayer) so the two never disagree about where the artwork
  * ends and the content below it begins.
  *
- * The hero is an inset landscape banner card: backdrop artwork at
- * true 16:9 between the page's side margins, rounded corners, on
- * the black page below the status bar, content below it. The
- * earlier attempts all read as stretched on device — the backdrop
- * cropped into a full-width strip, a full-bleed portrait crop of
- * the poster, and a vertical 2:3 poster card. An inset 16:9 banner
- * at its natural aspect is none of those. Without artwork it falls
- * back to the full-width 16:9 strip.
+ * Classic portrait hero: a full-width landscape strip at the very
+ * top of the screen, its height derived from the screen width (true
+ * 16:9, width-fit — never height-fit). Artwork and the confined
+ * trailer share this exact rect; content sits below it on the black
+ * page. The framed/inset card variants were dropped: the
+ * border/artwork layer and the trailer layer moved out of sync on
+ * scroll, and crop-to-fill inside the frame read as stretched.
  */
-internal val ClassicHeroTopPadding: Dp = 40.dp
+internal val ClassicHeroTopPadding: Dp = 0.dp
 
 internal fun classicHeroBannerHeightDp(screenWidthDp: Dp, sidePaddingDp: Dp): Dp =
     (screenWidthDp - sidePaddingDp * 2) * 9f / 16f
 
 /**
- * Banner inset, wider than the page margin: the artwork must read as a
- * card floating on the black page (visible black bars on both sides),
- * not as a full-width hero strip. Capped so tablets don't lose too
- * much width.
+ * No inset: the classic strip spans the entire screen width, flush
+ * with both edges. Kept as a function so every call site (hero
+ * height, artwork layer, analytic trailer rect) derives the same
+ * full-width geometry and cannot drift apart.
  */
-internal fun classicHeroSidePaddingDp(screenWidthDp: Dp, pageSidePaddingDp: Dp): Dp {
-    val wanted = screenWidthDp * 0.15f
-    val base = if (wanted > pageSidePaddingDp) wanted else pageSidePaddingDp
-    return if (base > 64.dp) 64.dp else base
-}
+internal fun classicHeroSidePaddingDp(screenWidthDp: Dp, pageSidePaddingDp: Dp): Dp = 0.dp
 
 internal fun classicHeroImageHeightDp(
     screenWidthDp: Dp,

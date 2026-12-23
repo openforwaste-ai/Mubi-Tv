@@ -2567,10 +2567,10 @@ private fun MetaDetailsContent(
     }
 
     // Classic portrait hero artwork: the landscape backdrop at its
-    // natural aspect for the inset banner card. Deliberately no
+    // natural aspect for the full-width strip. Deliberately no
     // .size() here: forcing an exact decode size distorted artwork
     // in earlier attempts; Coil loads the natural aspect and the
-    // banner's Crop only ever scales uniformly.
+    // strip's Crop only ever scales uniformly.
     val classicArtworkUrl = backdropDataUrl?.takeIf { it.isNotBlank() }
     val classicArtworkRequest = remember(localContext, classicArtworkUrl) {
         classicArtworkUrl?.let { url ->
@@ -3929,10 +3929,9 @@ private fun BackdropLayer(
     // screen.
     val confinedPortrait = motion == null && isPortrait && com.nuvio.tv.ui.mobile.isTouchDevice()
     var posterCardRect by remember { mutableStateOf<Rect?>(null) }
-    // Classic portrait hero: inset 16:9 banner card at the top of
-    // the black page (or the full-width strip when there is no
-    // artwork), scrolling away with the page via the hero item's
-    // scroll offset.
+    // Classic portrait hero: full-width 16:9 strip flush with the
+    // top and both screen edges (no frame/inset), scrolling away
+    // with the page via the hero item's scroll offset.
     val classicSidePadding = classicHeroSidePaddingDp(
         configuration.screenWidthDp.dp,
         NuvioTheme.spacing.xxxl
@@ -3951,8 +3950,6 @@ private fun BackdropLayer(
             .fillMaxWidth()
             .padding(top = ClassicHeroTopPadding, start = classicSidePadding, end = classicSidePadding)
             .height(classicHeroBannerHeightDp(configuration.screenWidthDp.dp, classicSidePadding))
-            .clip(RoundedCornerShape(18.dp))
-            .border(1.dp, NuvioTheme.colors.Border, RoundedCornerShape(18.dp))
             .offset { IntOffset(0, -clampedHeroScrollPx.roundToInt()) }
             .onGloballyPositioned { coordinates ->
                 val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
@@ -3990,7 +3987,7 @@ private fun BackdropLayer(
             val origin = backdropBoxOrigin ?: androidx.compose.ui.geometry.Offset.Zero
             val screenWidthPx = configuration.screenWidthDp.dp.toPx()
             if (classicArtworkRequest != null) {
-                // Trailer confined to the inset banner rect.
+                // Trailer confined to the full-width strip rect.
                 val sidePadPx = classicSidePadding.toPx()
                 val bannerWidthPx = screenWidthPx - sidePadPx * 2
                 val top = origin.y + ClassicHeroTopPadding.toPx() - clampedHeroScrollPx
@@ -4089,8 +4086,6 @@ private fun BackdropLayer(
                             .fillMaxWidth()
                             .padding(top = ClassicHeroTopPadding, start = classicSidePadding, end = classicSidePadding)
                             .height(classicHeroBannerHeightDp(configuration.screenWidthDp.dp, classicSidePadding))
-                            .clip(RoundedCornerShape(18.dp))
-                            .border(1.dp, NuvioTheme.colors.Border, RoundedCornerShape(18.dp))
                     } else {
                         Modifier.fillMaxSize()
                     }
@@ -4149,8 +4144,12 @@ private fun BackdropLayer(
                     // poster area (the contained card in classic, the
                     // framed card's top strip in cinema) instead of
                     // covering the whole screen.
-                    cropToFill = if (confinedPortrait || cinemaConfined) true else isBackgroundTrailerPlaying,
-                    autoCropLetterbox = if (confinedPortrait || cinemaConfined) true else isBackgroundTrailerPlaying,
+                    // Classic portrait: fit the whole video into the
+                    // full-width strip — no crop/zoom that magnifies or
+                    // stretches it. Cinema's framed strip keeps its
+                    // existing crop-to-fill behavior.
+                    cropToFill = if (cinemaConfined) true else if (confinedPortrait) false else isBackgroundTrailerPlaying,
+                    autoCropLetterbox = if (cinemaConfined) true else if (confinedPortrait) false else isBackgroundTrailerPlaying,
                     bounds = when {
                         confinedPortrait -> classicPosterRect ?: posterCardRect
                         cinemaConfined -> cinemaPosterRect
@@ -4186,8 +4185,8 @@ private fun BackdropLayer(
                 onEnded = onTrailerEnded,
                 onError = onTrailerEnded,
                 onFirstFrameRendered = { isTrailerRendered = true },
-                cropToFill = if (confinedPortrait) true else isBackgroundTrailerPlaying,
-                autoCropLetterbox = if (confinedPortrait) true else isBackgroundTrailerPlaying,
+                cropToFill = if (confinedPortrait) false else isBackgroundTrailerPlaying,
+                autoCropLetterbox = if (confinedPortrait) false else isBackgroundTrailerPlaying,
                 modifier = (if (confinedPortrait) backdropImageModifier else Modifier.fillMaxSize())
                     .graphicsLayer {
                         alpha = if (isAnyTrailerPlaying) trailerAlphaState.value else 1f
