@@ -41,7 +41,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -158,12 +157,8 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val customPosterUrlPatternKey = stringPreferencesKey("custom_poster_url_pattern")
     private val customPosterEnabledScreensKey = stringPreferencesKey("custom_poster_enabled_screens")
 
-    // Keyed on the RESOLVED profile: activeProfileId starts at
-    // default profile 1, so cold-start readers (layout readiness,
-    // hero catalog selections, disabled catalog keys) first saw
-    // profile 1's prefs and the Home pipeline gated on them.
     private fun <T> profileFlow(extract: (prefs: androidx.datastore.preferences.core.Preferences) -> T): Flow<T> =
-        profileManager.resolvedActiveProfileId.filterNotNull().flatMapLatest { pid ->
+        profileManager.activeProfileId.flatMapLatest { pid ->
             factory.get(pid, FEATURE).data.map { prefs -> extract(prefs) }
         }
 

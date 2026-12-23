@@ -12,7 +12,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -84,8 +83,7 @@ class TmdbSettingsDataStore @Inject constructor(
         useCollections = this[useCollectionsKey] ?: true
     )
 
-    val settings: StateFlow<TmdbSettings> = profileManager.resolvedActiveProfileId
-        .filterNotNull()
+    val settings: StateFlow<TmdbSettings> = profileManager.activeProfileId
         .flatMapLatest { pid ->
             factory.get(pid, FEATURE).data.map { prefs -> prefs.toTmdbSettings() }
         }

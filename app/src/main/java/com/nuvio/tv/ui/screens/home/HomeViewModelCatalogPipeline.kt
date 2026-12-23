@@ -430,43 +430,6 @@ internal fun HomeViewModel.observeInstalledAddonsPipeline() {
     }
 }
 
-/**
- * Placeholder-only catalog sets (manifests never fetched) must not
- * conclude Home with a terminal "no catalogs" error right away: the
- * repository's background manifest refresh replaces placeholders and
- * re-emits, which reruns the pipeline. Conclude only if nothing
- * loaded within the grace window.
- */
-internal fun HomeViewModel.schedulePlaceholderCatalogError() {
-    placeholderCatalogErrorJob?.cancel()
-    placeholderCatalogErrorJob = viewModelScope.launch {
-        // First run has no manifest cache: the initial fetch can fail
-        // or crawl. Retry the missing manifests from here (a success
-        // caches and re-emits in the repository, rerunning the
-        // pipeline, which cancels this job) before concluding.
-        var attempt = 0
-        while (true) {
-            delay(if (attempt == 0) 12_000L else 15_000L)
-            if (_uiState.value.catalogRows.isNotEmpty() || !_uiState.value.isLoading) return@launch
-            val missing = addonsCache.filter { it.version.isBlank() }
-            if (missing.isEmpty() || attempt >= 2) break
-            attempt++
-            missing.forEach { addon ->
-                runCatching { addonRepository.fetchAddon(addon.baseUrl) }
-            }
-        }
-        if (_uiState.value.catalogRows.isEmpty() && _uiState.value.isLoading) {
-            catalogsLoadInProgress = false
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    error = appContext.getString(R.string.home_error_no_catalog_addons)
-                )
-            }
-        }
-    }
-}
-
 internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
     addons: List<Addon>,
     forceReload: Boolean = false,
@@ -495,8 +458,6 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
     }
     startupFlushDeadlineJob?.cancel()
     startupFlushDeadlineJob = null
-    placeholderCatalogErrorJob?.cancel()
-    placeholderCatalogErrorJob = null
     startupFirstSuccessFlushJob?.cancel()
     startupFirstSuccessFlushJob = null
     startupFlushHold = false
@@ -568,29 +529,8 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
         val heroCatalogSet = currentHeroCatalogKeys.toSet()
         val hasHeroSelections = heroCatalogSet.isNotEmpty()
 
-        // Placeholders are addons whose manifests never fetched
-        // successfully (fresh start / unreachable): they carry no
-        // catalogs, so an empty catalog order does not yet prove the
-        // user has no catalogs. Keep loading (the repository schedules
-        // a background manifest refresh) and only conclude after a
-        // grace window.
-        // Not just placeholder-ONLY sets: a fetched addon with no
-        // catalogs of its own (e.g. a subtitles addon) next to one
-        // whose manifest failed makes the order empty too, and the
-        // failed one may still contribute catalogs once reachable.
-        // Any unfetched manifest (blank version) therefore defers the
-        // conclusive error; the grace job concludes it if the
-        // repository refresh never lands.
-        val placeholderOnly = addons.isNotEmpty() &&
-            addons.all { it.catalogs.isEmpty() } &&
-            addons.any { it.version.isBlank() }
-
         if (isCatalogOrderEmpty() && !hasHeroSelections) {
             catalogsLoadInProgress = false
-            if (placeholderOnly) {
-                schedulePlaceholderCatalogError()
-                return
-            }
             if (installedAddonsLoaded) {
                 _uiState.update { it.copy(isLoading = false, error = appContext.getString(R.string.home_error_no_catalog_addons)) }
             }
@@ -608,10 +548,6 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
             // No home catalogs and no hero catalogs to load —
             // but collections may still exist to render.
             catalogsLoadInProgress = false
-            if (placeholderOnly) {
-                schedulePlaceholderCatalogError()
-                return
-            }
             if (hasCatalogOrderEntries()) {
                 scheduleUpdateCatalogRows()
             } else if (installedAddonsLoaded) {

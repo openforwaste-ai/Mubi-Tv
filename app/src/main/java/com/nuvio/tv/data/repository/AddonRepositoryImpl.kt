@@ -138,9 +138,6 @@ class AddonRepositoryImpl(
     override val installedAddonsLoaded: StateFlow<Boolean> = _installedAddonsLoaded.asStateFlow()
     @Volatile
     private var lastManifestRefreshAttemptTime = 0L
-
-    @Volatile
-    private var lastForcedManifestRefreshTime = 0L
     private var manifestRefreshJob: Job? = null
     private val manifestRefreshLock = Any()
 
@@ -180,7 +177,7 @@ class AddonRepositoryImpl(
      * eligible to run again as soon as it finished. Do not "fix" that by moving the assignment to
      * completion: on an all-failed sweep that reinstates the bug this exists to prevent.
      */
-    private fun scheduleManifestRefresh(urls: List<String>, force: Boolean = false) {
+    private fun scheduleManifestRefresh(urls: List<String>) {
         if (urls.isEmpty()) {
             // Nothing to attempt, so nothing is recorded - otherwise enabling an addon straight
             // afterwards inherits a full TTL window it never had.
@@ -189,17 +186,8 @@ class AddonRepositoryImpl(
         }
         synchronized(manifestRefreshLock) {
             if (manifestRefreshJob?.isActive == true) return
-            if (force) {
-                // Placeholder recovery bypasses the TTL throttle (a
-                // failed sweep would otherwise lock the placeholder in
-                // for 6h), with a short floor against retry storms
-                // when an addon stays unreachable.
-                if (clock() - lastForcedManifestRefreshTime < 30_000L) return
-                lastForcedManifestRefreshTime = clock()
-            } else {
-                // Re-checked under the lock: the caller tested this before we got here.
-                if (!isCacheStale()) return
-            }
+            // Re-checked under the lock: the caller tested this before we got here.
+            if (!isCacheStale()) return
             lastManifestRefreshAttemptTime = clock()
             manifestRefreshJob = syncScope.launch {
                 val refreshed = urls.map { url ->
@@ -332,18 +320,6 @@ class AddonRepositoryImpl(
                                 addons = applyDisplayNames(fresh, userNames, enabledByUrl),
                                 markLoaded = true
                             )
-                        )
-                    }
-                    // Enabled addons whose manifests failed to fetch arrive
-                    // as placeholders (no catalogs). Schedule a background
-                    // refresh so they are replaced once reachable instead
-                    // of leaving Home with an empty catalog set; a
-                    // successful sweep caches the manifest and the flow
-                    // above re-emits with it.
-                    if (fresh.any { it.version.isBlank() && it.catalogs.isEmpty() && it.types.isEmpty() }) {
-                        scheduleManifestRefresh(
-                            urls.filter { url -> enabledByUrl[canonicalizeUrl(url)] ?: true },
-                            force = true
                         )
                     }
                 } else {

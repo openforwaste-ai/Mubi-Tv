@@ -281,7 +281,6 @@ class HomeViewModel @Inject constructor(
     @Volatile
     internal var startupFlushHold: Boolean = false
     internal var startupFlushDeadlineJob: Job? = null
-    internal var placeholderCatalogErrorJob: Job? = null
     internal var startupFirstSuccessFlushJob: Job? = null
     internal val catalogLoadSemaphore = Semaphore(MAX_CATALOG_LOAD_CONCURRENCY)
     internal var pendingCatalogLoads = 0
