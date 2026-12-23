@@ -232,8 +232,13 @@ fun HeroContentSection(
     } else {
         540.dp
     }
+    // Phone/tablet portrait: the trailer plays inside the poster
+    // card at the top — the hero keeps its poster height instead of
+    // expanding over the whole screen.
+    val confinedTrailerHero = com.nuvio.tv.ui.mobile.isTouchDevice() &&
+        screenHeight > LocalConfiguration.current.screenWidthDp.dp
     val heroHeight by animateDpAsState(
-        targetValue = if (isTrailerPlaying) maxOf(540.dp, screenHeight) else heroRest,
+        targetValue = if (isTrailerPlaying && !confinedTrailerHero) maxOf(540.dp, screenHeight) else heroRest,
         animationSpec = tween(600),
         label = "heroHeight"
     )

@@ -15,6 +15,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -617,19 +618,28 @@ internal fun ModernRowSection(
             NuvioFastText(
                 text = rowTitle,
                 style = rowTitleStyleWithDir,
-                color = textColor,
-                modifier = Modifier.weight(1f, fill = false)
+                color = textColor
             )
             if (canSeeAll) {
                 Spacer(Modifier.weight(1f))
-                Text(
-                    text = stringResource(R.string.action_see_all),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = NuvioTheme.colors.TextSecondary,
-                    modifier = Modifier.clickable {
-                        onNavigateToCatalogSeeAll(seeAllCatalogId!!, seeAllAddonId!!, seeAllApiType!!)
-                    }.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+                // Clipbox-style "All" pill pinned to the row's end:
+                // the title carries no weight, so the spacer absorbs
+                // all free space and the pill sits flush right.
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(NuvioTheme.colors.SurfaceVariant)
+                        .clickable {
+                            onNavigateToCatalogSeeAll(seeAllCatalogId!!, seeAllAddonId!!, seeAllApiType!!)
+                        }
+                        .padding(horizontal = 16.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.subtitle_all),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = NuvioTheme.colors.TextPrimary
+                    )
+                }
             }
         }
 

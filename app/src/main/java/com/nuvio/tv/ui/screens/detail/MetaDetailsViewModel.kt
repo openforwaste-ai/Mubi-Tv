@@ -1138,10 +1138,10 @@ class MetaDetailsViewModel @Inject constructor(
         // Ratings don't depend on watch progress, so start them before the remote
         // progress wait below, which can take long or never finish if the sync keeps failing.
         if (!isServerItem) {
-            // Re-run with the enriched meta (ids filled in): the first
-            // load used the raw add-on meta, which related-source
-            // lookups may not resolve (see loadMoreLikeThisAsync).
-            loadMoreLikeThisAsync(enriched)
+            // NOTE: no More-Like-This re-run here. The first load (on
+            // the raw meta, above) is authoritative — re-running used
+            // to cancel it mid-fetch, and the cancelled job published
+            // an empty list via runCatching, wiping the section.
             loadEpisodeRatingsAsync(enriched)
             if (cachedMdbListRatings == null) viewModelScope.launch { loadMDBListRatings(enriched) }
         }
@@ -1419,6 +1419,10 @@ class MetaDetailsViewModel @Inject constructor(
                         language = tmdbSettings.language
                     )
                 }.getOrElse {
+                    // A cancelled job must stay cancelled: swallowing
+                    // CancellationException here made superseded fetches
+                    // publish an empty list over real recommendations.
+                    if (it is CancellationException) throw it
                     Log.w(TAG, "Failed to load More like this for ${meta.id}: ${it.message}")
                     emptyList()
                 }
@@ -1476,10 +1480,18 @@ class MetaDetailsViewModel @Inject constructor(
 
             _uiState.update { state ->
                 if (state.meta == null || state.meta.id == meta.id) {
-                    state.copy(
-                        moreLikeThis = recommendations,
-                        moreLikeThisSource = effectiveSource.takeIf { recommendations.isNotEmpty() }
-                    )
+                    // Never let a late empty result wipe recommendations
+                    // already on screen for this same title.
+                    if (recommendations.isEmpty() && state.moreLikeThis.isNotEmpty() &&
+                        state.meta?.id == meta.id
+                    ) {
+                        state
+                    } else {
+                        state.copy(
+                            moreLikeThis = recommendations,
+                            moreLikeThisSource = effectiveSource.takeIf { recommendations.isNotEmpty() }
+                        )
+                    }
                 } else {
                     state
                 }

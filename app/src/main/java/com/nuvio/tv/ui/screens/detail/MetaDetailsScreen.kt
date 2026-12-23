@@ -48,7 +48,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewResponder
 import androidx.compose.foundation.relocation.bringIntoViewResponder
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.Composable
@@ -124,6 +123,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.toSize
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
@@ -2122,8 +2124,13 @@ private fun MetaDetailsContent(
     }
     val sliding by remember(cinemaMotion) { derivedStateOf { (cinemaMotion?.paging?.value ?: 0f) != 0f } }
     val peekHidden = cinemaMotion?.framed == true && (sliding || !rowsReady)
+    // Phone/tablet portrait plays the trailer inside the poster card,
+    // so the rows below stay visible instead of fading out.
+    val confinedPortraitTrailer = cinemaMotion == null &&
+        com.nuvio.tv.ui.mobile.isTouchDevice() &&
+        LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp
     val belowHeroAlpha = animateFloatAsState(
-        targetValue = if (isTrailerPlaying || peekHidden) 0f else 1f,
+        targetValue = if ((isTrailerPlaying && !confinedPortraitTrailer) || peekHidden) 0f else 1f,
         // From nothing on the first frame, gone at once for a slide, and back softly.
         animationSpec = if (peekHidden) androidx.compose.animation.core.snap()
         else tween(NuvioMotion.tokens.durations.overlay),
@@ -3840,10 +3847,27 @@ private fun BackdropLayer(
     }
     val pictureModifier = if (motion == null) artworkModifier else artworkModifier.cinemaParallax(motion)
     val configuration = LocalConfiguration.current
+    val isPortrait = configuration.screenHeightDp > configuration.screenWidthDp
+    // Phone/tablet portrait (classic detail): the poster is a
+    // contained 16:9 card at the top, and trailers play inside that
+    // card instead of expanding over the whole screen.
+    val confinedPortrait = motion == null && isPortrait && com.nuvio.tv.ui.mobile.isTouchDevice()
+    var posterCardRect by remember { mutableStateOf<Rect?>(null) }
     // Classic portrait: contained 16:9 card at the top instead of a
     // full-bleed backdrop stretched across the top of the screen.
-    val backdropImageModifier = if (motion == null && configuration.screenHeightDp > configuration.screenWidthDp) {
-        pictureModifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(20.dp)).aspectRatio(16f / 9f)
+    // Explicit height (not aspectRatio) so the card size is exact
+    // regardless of how fillMaxWidth/padding measure.
+    val portraitCardHeight = (configuration.screenWidthDp.dp - 32.dp) * 9f / 16f
+    val backdropImageModifier = if (motion == null && isPortrait) {
+        pictureModifier
+            .padding(horizontal = 16.dp)
+            .onGloballyPositioned { coordinates ->
+                val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
+                if (posterCardRect != rect) posterCardRect = rect
+            }
+            .fillMaxWidth()
+            .height(portraitCardHeight)
+            .clip(RoundedCornerShape(20.dp))
     } else {
         pictureModifier.fillMaxSize()
     }
@@ -3872,7 +3896,7 @@ private fun BackdropLayer(
                 contentDescription = null,
                 modifier = backdropImageModifier,
                 alpha = if (leaving) 1f else backdropAlphaState.value,
-                contentScale = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) ContentScale.FillWidth else ContentScale.Crop,
+                contentScale = ContentScale.Crop,
                 alignment = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) Alignment.TopCenter else Alignment.TopEnd
             )
         }
@@ -3886,7 +3910,7 @@ private fun BackdropLayer(
                 artworkReady?.invoke()
             },
             onError = { artworkReady?.invoke() },
-            contentScale = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) ContentScale.FillWidth else ContentScale.Crop,
+            contentScale = ContentScale.Crop,
             alignment = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) Alignment.TopCenter else Alignment.TopEnd
         )
         if (backgroundTrailerController != null) {
@@ -3899,8 +3923,13 @@ private fun BackdropLayer(
                     videoUrl = trailerUrl,
                     audioUrl = trailerAudioUrl,
                     isPaused = isTrailerPlaybackPaused,
-                    cropToFill = isBackgroundTrailerPlaying,
-                    autoCropLetterbox = isBackgroundTrailerPlaying,
+                    // Phone/tablet portrait: confine the trailer to the
+                    // poster card (same rect the backdrop card occupies)
+                    // instead of covering the whole screen.
+                    cropToFill = if (confinedPortrait) true else isBackgroundTrailerPlaying,
+                    autoCropLetterbox = if (confinedPortrait) true else isBackgroundTrailerPlaying,
+                    bounds = if (confinedPortrait) posterCardRect else null,
+                    overscanZoom = 1f,
                     seekRequestToken = if (showTrailerControls) trailerSeekToken else 0,
                     seekDeltaMs = if (showTrailerControls) trailerSeekDeltaMs else 0L,
                     alpha = { trailerAlphaState.value },
@@ -3930,10 +3959,9 @@ private fun BackdropLayer(
                 onEnded = onTrailerEnded,
                 onError = onTrailerEnded,
                 onFirstFrameRendered = { isTrailerRendered = true },
-                cropToFill = isBackgroundTrailerPlaying,
-                autoCropLetterbox = isBackgroundTrailerPlaying,
-                modifier = Modifier
-                    .fillMaxSize()
+                cropToFill = if (confinedPortrait) true else isBackgroundTrailerPlaying,
+                autoCropLetterbox = if (confinedPortrait) true else isBackgroundTrailerPlaying,
+                modifier = (if (confinedPortrait) backdropImageModifier else Modifier.fillMaxSize())
                     .graphicsLayer {
                         alpha = if (isAnyTrailerPlaying) trailerAlphaState.value else 1f
                     }
