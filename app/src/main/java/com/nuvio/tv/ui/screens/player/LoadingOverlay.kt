@@ -143,7 +143,10 @@ fun LoadingOverlay(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (spinner && (showLogo || !title.isNullOrBlank())) {
+                    // Callers opt in via spinner=true: always show it, even
+                    // when no logo/title resolved (episode-switch backdrop
+                    // can be missing) — otherwise the overlay is bare black.
+                    if (spinner) {
                         LoadingIndicator(Modifier.size(52.dp))
                         Spacer(Modifier.height(14.dp))
                     }

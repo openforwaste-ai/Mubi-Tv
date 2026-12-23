@@ -1502,13 +1502,17 @@ fun PlayerScreen(
             logoUrl = uiState.logo,
             title = uiState.title,
             message = if (uiState.isEpisodeAutoPlaySearching) {
-                stringResource(R.string.stream_finding_source).takeIf { touchWindowed || uiState.showPlayerLoadingStatus }
+                stringResource(R.string.stream_finding_source).takeIf { touchWindowed || touchFullscreen || uiState.showPlayerLoadingStatus }
             } else {
                 // Windowed (half-screen) player: the "Preparing stream..."
                 // message and spinner live inside the video box, not below it.
-                uiState.loadingMessage.takeIf { touchWindowed || uiState.showPlayerLoadingStatus || uiState.isTorrentStream }
+                uiState.loadingMessage.takeIf { touchWindowed || touchFullscreen || uiState.showPlayerLoadingStatus || uiState.isTorrentStream }
             },
-            spinner = touchWindowed,
+            // Touch fullscreen follows the windowed (AniLife-style) progress
+            // UI — spinner + status message — instead of a bare black
+            // surface while the next episode's source is searched/prepared.
+            // TV keeps the minimal overlay (setting-gated message only).
+            spinner = touchWindowed || touchFullscreen,
             progress = uiState.loadingProgress.takeUnless { uiState.isEpisodeAutoPlaySearching },
             // While windowed the loading page stays inside the video box;
             // the panel below (incl. the Now playing row) remains visible.
