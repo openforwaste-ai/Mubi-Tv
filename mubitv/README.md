@@ -16,7 +16,7 @@ trailers, or promos.
 | # | Provider | Site | Status |
 |---|----------|------|--------|
 | 1 | WolfTV | wolftv.st | ✅ created (`providers/wolftv.js`) |
-| 2 | — | — | pending |
+| 2 | Cyneva | cyneva.space | ✅ created (`providers/cyneva.js`) |
 | 3 | — | — | pending |
 | 4 | — | — | pending |
 | 5 | — | — | pending |
