@@ -29,6 +29,19 @@
       "formats": ["m3u8", "mpd"],
       "logo": "https://cyneva.space/favicon.ico",
       "contentLanguage": ["en"]
+    },
+    {
+      "id": "cinebros",
+      "name": "CineBros",
+      "description": "CineBros (cinebros.net) streams via play backends, matched by TMDB ID",
+      "version": "1.0.0",
+      "author": "Mubi TV",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/cinebros.js",
+      "enabled": true,
+      "formats": ["m3u8", "mpd", "mp4"],
+      "logo": "https://cinebros.net/favicon.ico",
+      "contentLanguage": ["en"]
     }
   ]
 }
