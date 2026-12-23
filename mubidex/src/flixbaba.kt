@@ -1,12 +1,16 @@
 package com.nuvio.mubi
 
 import android.content.Context
+import com.lagradost.cloudstream3.Episode
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.metaproviders.TmdbProvider
+import com.lagradost.cloudstream3.newEpisode
+import com.lagradost.cloudstream3.newMovieLoadResponse
 import com.lagradost.cloudstream3.newSubtitleFile
+import com.lagradost.cloudstream3.newTvSeriesLoadResponse
 import com.lagradost.cloudstream3.plugins.CloudstreamPlugin
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.utils.ExtractorLink
@@ -14,6 +18,9 @@ import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 
 // Flixbaba (https://flixbaba.cx) — Mubi TV DEX provider (CloudStream .cs3)
 //
@@ -51,27 +58,73 @@ private const val VIDLINK_LABEL = "Flixbaba VidLink"
 private const val USE_VIDLINK = true
 private val FALLBACK_SERVERS = listOf("orion", "callisto", "vega", "quantum", "quasar")
 
+private val JSON_HEADERS = mapOf("Accept" to "application/json")
+
+private val HTTP_CLIENT: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+}
+
+// Payload carried from load() to loadLinks() (serialized via the
+// library's toJson; field names mirror CloudStream's TmdbLink).
+private data class MubiLink(val tmdbID: Int, val season: Int?, val episode: Int?)
+
+private fun parseLoadTarget(url: String): Pair<Int, Boolean>? {
+    val t = url.trim()
+    if (t.startsWith("{")) {
+        val id = Regex("\"id\"\\s*:\\s*(\\d+)").find(t)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+        val type = Regex("\"type\"\\s*:\\s*\"([^\"]+)\"").find(t)?.groupValues?.get(1)?.lowercase() ?: return null
+        return Pair(id, type == "tv" || type == "series")
+    }
+    val m = Regex("themoviedb\\.org/(movie|tv)/(\\d+)", RegexOption.IGNORE_CASE).find(t) ?: return null
+    val id = m.groupValues[2].toIntOrNull() ?: return null
+    return Pair(id, m.groupValues[1].equals("tv", true))
+}
+
 class FlixbabaProvider : TmdbProvider() {
     override var name = "Flixbaba"
     override var mainUrl = SITE
     override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries)
     override var lang = "en"
-    override val useMetaLoadResponse = true
-    override val disableSeasonZero = false
 
-    // The runner first calls load() with a JSON payload
-    // {"id":<tmdbId>,"type":"movie|tv"}; TmdbProvider.load() only
-    // understands themoviedb.org URLs, so translate JSON -> URL and
-    // delegate. Real episode lists / TmdbLink data payloads come from
-    // the superclass meta-provider implementation.
+    // Self-contained load(): the runner calls load() with a JSON payload
+    // {"id":<tmdbId>,"type":"movie|tv"} (and, in test/search flows, with
+    // a themoviedb.org URL). We deliberately do NOT delegate to
+    // TmdbProvider's meta-provider load() (a chain of retrofit TMDB
+    // calls that can all fail): movies get a data payload directly,
+    // series get a synthetic episode grid (seasons 0..30, episodes
+    // 1..80) so the runner can pick the requested episode's payload.
+    // Identity/title verification happens in loadLinks (fail closed).
     override suspend fun load(url: String): LoadResponse? {
-        val trimmed = url.trim()
-        val target = if (trimmed.startsWith("{")) {
-            val id = Regex("\"id\"\\s*:\\s*(\\d+)").find(trimmed)?.groupValues?.get(1)
-            val type = Regex("\"type\"\\s*:\\s*\"([^\"]+)\"").find(trimmed)?.groupValues?.get(1)
-            if (id != null && type != null) "https://www.themoviedb.org/$type/$id" else trimmed
-        } else trimmed
-        return super.load(target)
+        val (tmdbId, isTv) = parseLoadTarget(url) ?: return null
+        return if (!isTv) {
+            newMovieLoadResponse(
+                name,
+                "https://www.themoviedb.org/movie/$tmdbId",
+                TvType.Movie,
+                MubiLink(tmdbId, null, null)
+            )
+        } else {
+            val episodes = mutableListOf<Episode>()
+            for (seasonNum in 0..30) {
+                for (episodeNum in 1..80) {
+                    episodes += newEpisode(MubiLink(tmdbId, seasonNum, episodeNum)) {
+                        season = seasonNum
+                        episode = episodeNum
+                    }
+                }
+            }
+            newTvSeriesLoadResponse(
+                name,
+                "https://www.themoviedb.org/tv/$tmdbId",
+                TvType.TvSeries,
+                episodes
+            )
+        }
     }
 
     override suspend fun loadLinks(
@@ -143,22 +196,11 @@ class FlixbabaProvider : TmdbProvider() {
     }
 
     private suspend fun verifySiteTitle(pageUrl: String, tmdbTitle: String): Boolean {
-        val html = try {
-            val res = app.get(
-                pageUrl,
-                headers = mapOf(
-                    "Accept" to "text/html",
-                    "Referer" to "$SITE/",
-                    "User-Agent" to UA
-                )
-            )
-            if (res.code !in 200..299) return false
-            res.text
-        } catch (ex: CancellationException) {
-            throw ex
-        } catch (ex: Exception) {
-            return false
-        }
+        val (siteCode, html) = fetchText(
+            pageUrl,
+            mapOf("Accept" to "text/html", "Referer" to "$SITE/", "User-Agent" to UA)
+        ) ?: return false
+        if (siteCode !in 200..299) return false
         if (html.isEmpty()) return false
         val candidates = mutableListOf<String>()
         Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE).find(html)
@@ -183,43 +225,91 @@ class FlixbabaProvider : TmdbProvider() {
     ): Pair<String, String>? {
         try {
             val typePath = if (isTv) "tv" else "movie"
-            val res = app.get(
-                "https://api.themoviedb.org/3/$typePath/$tmdbId?api_key=$TMDB_API_KEY",
-                headers = mapOf("Accept" to "application/json")
+            val key = tmdbApiKey()
+            val main = fetchText(
+                "https://api.themoviedb.org/3/$typePath/$tmdbId?api_key=$key",
+                JSON_HEADERS
             )
-            if (res.code !in 200..299) return null
-            val j = JSONObject(res.text)
-            if (j.optInt("id", 0) != tmdbId) return null
-            val title = optStr(j, if (isTv) "name" else "title")
-            if (title.isEmpty()) return null
-            val dateStr = optStr(j, if (isTv) "first_air_date" else "release_date")
-            val year = if (dateStr.length >= 4) dateStr.substring(0, 4) else ""
-            if (isTv) {
-                val seasonNum = season ?: return null
-                val episodeNum = episode ?: return null
-                val sres = app.get(
-                    "https://api.themoviedb.org/3/tv/$tmdbId/season/$seasonNum?api_key=$TMDB_API_KEY",
-                    headers = mapOf("Accept" to "application/json")
-                )
-                if (sres.code !in 200..299) return null
-                val sj = JSONObject(sres.text)
-                val eps = sj.optJSONArray("episodes") ?: return null
-                var found = false
-                for (i in 0 until eps.length()) {
-                    val epObj = eps.optJSONObject(i) ?: continue
-                    if (epObj.optInt("episode_number", 0) == episodeNum) {
-                        found = true
-                        break
+            if (main != null && main.first in 200..299) {
+                val j = JSONObject(main.second)
+                if (j.optInt("id", 0) != tmdbId) return null
+                val title = optStr(j, if (isTv) "name" else "title")
+                if (title.isEmpty()) return null
+                val dateStr = optStr(j, if (isTv) "first_air_date" else "release_date")
+                val year = if (dateStr.length >= 4) dateStr.substring(0, 4) else ""
+                if (isTv) {
+                    val seasonNum = season ?: return null
+                    val episodeNum = episode ?: return null
+                    val sres = fetchText(
+                        "https://api.themoviedb.org/3/tv/$tmdbId/season/$seasonNum?api_key=$key",
+                        JSON_HEADERS
+                    )
+                    if (sres != null && sres.first in 200..299) {
+                        val sj = JSONObject(sres.second)
+                        val eps = sj.optJSONArray("episodes")
+                        if (eps != null) {
+                            var found = false
+                            for (i in 0 until eps.length()) {
+                                val epObj = eps.optJSONObject(i) ?: continue
+                                if (epObj.optInt("episode_number", 0) == episodeNum) {
+                                    found = true
+                                    break
+                                }
+                            }
+                            if (!found) return null
+                        }
                     }
+                    // Season lookup unavailable: proceed with title/year;
+                    // the play backends simply return nothing for
+                    // episodes that do not exist.
                 }
-                if (!found) return null
+                return Pair(title, year)
             }
-            return Pair(title, year)
+        } catch (ex: CancellationException) {
+            throw ex
+        } catch (ex: Exception) {
+            // Fall through to the TMDB website title fallback below.
+        }
+        return fetchTmdbWebsiteTitle(tmdbId, isTv)
+    }
+
+    // Fallback title source when the TMDB REST API is unreachable:
+    // scrape the title tag of the public TMDB website page, e.g.
+    // "Avengers: Infinity War (2018) - The Movie Database (TMDB)".
+    private suspend fun fetchTmdbWebsiteTitle(tmdbId: Int, isTv: Boolean): Pair<String, String>? {
+        try {
+            val path = if (isTv) "tv" else "movie"
+            val res = fetchText(
+                "https://www.themoviedb.org/$path/$tmdbId",
+                mapOf("Accept" to "text/html", "User-Agent" to UA)
+            ) ?: return null
+            if (res.first !in 200..299) return null
+            val rawTitle = Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE)
+                .find(res.second)?.groupValues?.get(1)?.trim() ?: return null
+            val m = Regex("^(.+?)(?:\\s*\\((\\d{4})\\))?(?:\\s*[-\\u2014\\u2013]\\s*The Movie Database.*)?$")
+                .find(rawTitle) ?: return null
+            val title = m.groupValues[1].trim()
+            if (title.isEmpty()) return null
+            return Pair(title, m.groupValues.getOrNull(2) ?: "")
         } catch (ex: CancellationException) {
             throw ex
         } catch (ex: Exception) {
             return null
         }
+    }
+
+    private fun tmdbApiKey(): String {
+        // Prefer the host app's TMDB key (the same one the JS runtime
+        // exposes as __get_tmdb_api_key), resolved reflectively so no
+        // compile-time dependency on the app's BuildConfig is needed.
+        try {
+            val cls = Class.forName("com.nuvio.tv.BuildConfig")
+            val v = cls.getField("TMDB_API_KEY").get(null) as? String
+            if (!v.isNullOrBlank()) return v
+        } catch (ex: Exception) {
+            // Fall through to CloudStream's public key below.
+        }
+        return TMDB_API_KEY
     }
 
     private suspend fun resolveVidBoltLeg(
@@ -289,19 +379,13 @@ class FlixbabaProvider : TmdbProvider() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Int {
-        val encRes = try {
-            app.get(
-                "$ENC_BASE/api/enc-vidlink?text=$tmdbId",
-                headers = mapOf("Accept" to "application/json", "User-Agent" to UA)
-            )
-        } catch (ex: CancellationException) {
-            throw ex
-        } catch (ex: Exception) {
-            return 0
-        }
-        if (encRes.code !in 200..299) return 0
+        val encRes = fetchText(
+            "$ENC_BASE/api/enc-vidlink?text=$tmdbId",
+            mapOf("Accept" to "application/json", "User-Agent" to UA)
+        ) ?: return 0
+        if (encRes.first !in 200..299) return 0
         val encId = try {
-            optStr(JSONObject(encRes.text), "result")
+            optStr(JSONObject(encRes.second), "result")
         } catch (ex: Exception) {
             ""
         }
@@ -398,23 +482,49 @@ class FlixbabaProvider : TmdbProvider() {
         }
     }
 
-    private suspend fun fetchJson(url: String, origin: String): JSONObject? {
+    // HTTP GET returning (status, body). Primary transport is
+    // CloudStream's app client (DoH DNS, Cloudflare handling); on any
+    // transport exception, fall back to a plain OkHttp request.
+    private suspend fun fetchText(url: String, headers: Map<String, String>): Pair<Int, String>? {
         try {
-            val res = app.get(
-                url,
-                headers = mapOf(
-                    "Accept" to "application/json",
-                    "Referer" to "$origin/",
-                    "Origin" to origin,
-                    "User-Agent" to UA
-                )
-            )
-            if (res.code !in 200..299) return null
-            return JSONObject(res.text)
+            val res = app.get(url, headers = headers)
+            return Pair(res.code, res.text)
         } catch (ex: CancellationException) {
             throw ex
         } catch (ex: Exception) {
-            return null
+            // Fall through to the direct OkHttp attempt below.
+        }
+        return try {
+            val builder = Request.Builder().url(url)
+            for ((k, v) in headers) {
+                builder.header(k, v)
+            }
+            val resp = HTTP_CLIENT.newCall(builder.build()).execute()
+            resp.use { r -> Pair(r.code, r.body?.string() ?: "") }
+        } catch (ex: CancellationException) {
+            throw ex
+        } catch (ex: Exception) {
+            null
+        }
+    }
+
+    private suspend fun fetchJson(url: String, origin: String): JSONObject? {
+        val (code, body) = fetchText(
+            url,
+            mapOf(
+                "Accept" to "application/json",
+                "Referer" to "$origin/",
+                "Origin" to origin,
+                "User-Agent" to UA
+            )
+        ) ?: return null
+        if (code !in 200..299) return null
+        return try {
+            JSONObject(body)
+        } catch (ex: CancellationException) {
+            throw ex
+        } catch (ex: Exception) {
+            null
         }
     }
 }
