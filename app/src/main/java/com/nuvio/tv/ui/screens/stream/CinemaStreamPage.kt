@@ -381,7 +381,7 @@ internal fun CinemaStreamPage(
                 // Down goes to the filter pills directly below these chips.
                 .onPreviewKeyEvent { event ->
                     val native = event.nativeKeyEvent
-                    if (native.keyCode != KeyEvent.KEYCODE_DPAD_DOWN || sourceCount == 0 || menu != null) false
+                    if (native.keyCode != KeyEvent.KEYCODE_DPAD_DOWN || sourceCount == 0) false
                     else {
                         if (native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0) {
                             runCatching { firstFilterPill.requestFocus() }
