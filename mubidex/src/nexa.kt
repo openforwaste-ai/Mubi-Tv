@@ -27,6 +27,7 @@ import okhttp3.Response
 import java.io.IOException
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import java.net.URLEncoder
 
 // Nexa (https://nexa.mov) — Mubi TV DEX provider (CloudStream .cs3)
 //
@@ -60,6 +61,9 @@ import java.util.concurrent.TimeUnit
 private const val SITE = "https://nexa.mov"
 private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
 private const val VIDY_BASE = "https://www.vidy.st"
+private const val VIDRIFT_BASE = "https://embed.vidrift.net"
+private const val VIDLY_BASE = "https://vidly.pro"
+private const val WECOLLEGE_BASE = "https://api.wecollege.net"
 private val MEDIA_URL_REGEX = Regex("https?://[^\\s\"'<>\\\\]+\\.(m3u8|mp4|mpd|webm|mkv)(?:[^\\s\"'<>\\\\]*)", RegexOption.IGNORE_CASE)
 
 private const val VIDBOLT_BASE = "https://vidbolt.xyz"
@@ -70,6 +74,8 @@ private const val SITE_LABEL = "Nexa Site"
 private const val VIDY_LABEL = "Nexa Vidy"
 private const val BOLT_LABEL = "Nexa VidBolt"
 private const val VIDLINK_LABEL = "Nexa VidLink"
+private const val VIDRIFT_LABEL = "Nexa Vidrift"
+private const val VIDLY_LABEL = "Nexa Vidly"
 private const val USE_VIDLINK = true
 
 // Hard time budgets (ms): a single loadLinks() call must never stall
@@ -173,6 +179,7 @@ class NexaProvider : TmdbProvider() {
         val tmdbId = parseDataInt(data, "tmdbID") ?: parseDataInt(data, "id") ?: return false
         val season = parseDataInt(data, "season")
         val episode = parseDataInt(data, "episode")
+        val imdbId = parseDataString(data, "imdbID") ?: ""
         val isTv: Boolean
         val s: Int?
         val e: Int?
@@ -215,14 +222,43 @@ class NexaProvider : TmdbProvider() {
 
         // 3) Resolve streams for this exact TMDB ID from the play
         //    backends (no search involved). Order: VidLink first (fast,
-        //    also carries subtitles), then site-native/Vidy embed
-        //    harvest (deadline-bounded so a slow page cannot starve
-        //    the other legs), then VidBolt (best-effort, budgeted).
+        //    also carries subtitles), then Vidrift / Vidly / Vidy-API
+        //    (embedded resp. encrypted lane resolvers, each
+        //    deadline-capped), then site-native harvest, then VidBolt
+        //    (best-effort, budgeted). All legs stop starting new work
+        //    at loadDeadline.
         val seen = mutableSetOf<String>()
         var emitted = 0
         if (USE_VIDLINK && System.currentTimeMillis() < loadDeadline - 15_000) {
             try {
                 emitted += resolveVidLinkLeg(tmdbId, isTv, s, e, loadDeadline, seen, subtitleCallback, callback)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Throwable) {
+                // Fall through to the next leg.
+            }
+        }
+        if (System.currentTimeMillis() < loadDeadline - 15_000) {
+            try {
+                emitted += resolveVidriftLeg(tmdbId, isTv, s, e, loadDeadline, seen, callback)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Throwable) {
+                // Fall through to the next leg.
+            }
+        }
+        if (System.currentTimeMillis() < loadDeadline - 12_000) {
+            try {
+                emitted += resolveVidlyLeg(tmdbId, isTv, s, e, loadDeadline, seen, callback)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Throwable) {
+                // Fall through to the next leg.
+            }
+        }
+        if (System.currentTimeMillis() < loadDeadline - 12_000) {
+            try {
+                emitted += resolveVidyApiLeg(tmdbId, isTv, s, e, identity.first, identity.second, imdbId, loadDeadline, seen, callback)
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Throwable) {
@@ -483,20 +519,6 @@ class NexaProvider : TmdbProvider() {
                 }
             }
         }
-        if (emitted == 0 && System.currentTimeMillis() - legStart < 30_000 &&
-            System.currentTimeMillis() < deadlineMs - 5_000) {
-            val vidyUrl = if (isTv) {
-                "$VIDY_BASE/tv/$tmdbId/$season/$episode?color=DC2626"
-            } else {
-                "$VIDY_BASE/movie/$tmdbId?color=DC2626"
-            }
-            val vHtml = withTimeoutOrNull(15_000) { fetchEmbedHtml(vidyUrl, VIDY_BASE) }
-            if (vHtml != null) {
-                emitted += emitHarvested(
-                    harvestWithIframe(vHtml, VIDY_BASE, deadlineMs), VIDY_LABEL, VIDY_BASE, seen, callback
-                )
-            }
-        }
         return emitted
     }
 
@@ -622,6 +644,315 @@ class NexaProvider : TmdbProvider() {
             if (count > 0) return count
         }
         return 0
+    }
+
+    // Vidrift embed leg: the embed page carries `var embedMeta = {...}`
+    // with orionStreams[] ({url,name,rungs[{height}]}, URLs relative to
+    // the embed origin) and optionally an evionUrl; when neither yields
+    // a stream, a playbackToken unlocks /api/source/{path}?provider=...
+    // (titan/atlas/lyra/orion) returning streams[]. ID-addressed by the
+    // exact TMDB id, mirroring CrunchyMe's Vidrift resolver.
+    private suspend fun resolveVidriftLeg(
+        tmdbId: Int,
+        isTv: Boolean,
+        season: Int?,
+        episode: Int?,
+        deadlineMs: Long,
+        seen: MutableSet<String>,
+        callback: (ExtractorLink) -> Unit
+    ): Int {
+        val url = if (isTv) {
+            "$VIDRIFT_BASE/embed/tv/$tmdbId/$season/$episode"
+        } else {
+            "$VIDRIFT_BASE/embed/movie/$tmdbId"
+        }
+        val html = withTimeoutOrNull(12_000) { fetchEmbedHtml(url, VIDRIFT_BASE) } ?: return 0
+        val meta = embedMetaJson(html) ?: return 0
+        var emitted = 0
+        val streams = meta.optJSONArray("orionStreams")
+        if (streams != null) {
+            for (i in 0 until streams.length()) {
+                if (emitted >= 4) break
+                val o = streams.optJSONObject(i) ?: continue
+                emitted += emitDriftStream(
+                    optStr(o, "url"), optStr(o, "name"), driftMaxHeight(o), seen, callback
+                )
+            }
+        }
+        if (emitted == 0) {
+            val evion = optStr(meta, "evionUrl")
+            if (evion.contains(".m3u8", true)) {
+                emitted += emitDriftStream(evion, "", 0, seen, callback)
+            }
+        }
+        if (emitted == 0) {
+            val token = optStr(meta, "playbackToken")
+            if (token.isNotEmpty()) {
+                val parent = optStr(meta, "parent")
+                val path = if (isTv) "tv/$tmdbId/$season/$episode" else "movie/$tmdbId"
+                for (provider in listOf("titan", "atlas", "lyra", "orion")) {
+                    if (System.currentTimeMillis() > deadlineMs - 5_000) break
+                    val apiUrl = "$VIDRIFT_BASE/api/source/$path?token=${URLEncoder.encode(token, "UTF-8")}&provider=$provider&parent=${URLEncoder.encode(parent, "UTF-8")}"
+                    val body = withTimeoutOrNull(12_000) {
+                        fetchText(apiUrl, mapOf("Accept" to "application/json", "User-Agent" to ""))
+                    } ?: continue
+                    if (body.first !in 200..299) continue
+                    val root = try {
+                        JSONObject(body.second)
+                    } catch (ex: Throwable) {
+                        continue
+                    }
+                    val arr = root.optJSONArray("streams") ?: continue
+                    for (j in 0 until arr.length()) {
+                        if (emitted >= 4) break
+                        val o = arr.optJSONObject(j) ?: continue
+                        val raw = optStr(o, "url").ifEmpty { optStr(o, "proxyUrl") }
+                        emitted += emitDriftStream(
+                            raw, optStr(o, "name"), driftMaxHeight(o), seen, callback
+                        )
+                    }
+                    if (emitted > 0) break
+                }
+            }
+        }
+        return emitted
+    }
+
+    private fun emitDriftStream(
+        rawUrl: String,
+        streamName: String,
+        height: Int,
+        seen: MutableSet<String>,
+        callback: (ExtractorLink) -> Unit
+    ): Int {
+        val clean = rawUrl.trim()
+        if (clean.isEmpty()) return 0
+        val lower = clean.lowercase()
+        if (!lower.contains(".m3u8") && !lower.contains(".mp4") && !lower.contains(".mpd")) return 0
+        val abs = if (lower.startsWith("http")) {
+            clean
+        } else {
+            VIDRIFT_BASE + if (clean.startsWith("/")) clean else "/$clean"
+        }
+        val quality = if (height > 0) "${height}p" else ""
+        var linkName = VIDRIFT_LABEL
+        if (streamName.isNotBlank()) linkName += " $streamName"
+        if (quality.isNotEmpty()) linkName += " $quality"
+        val absLower = abs.lowercase()
+        val type = when {
+            absLower.contains(".mpd") -> ExtractorLinkType.DASH
+            absLower.contains(".m3u8") -> ExtractorLinkType.M3U8
+            else -> ExtractorLinkType.VIDEO
+        }
+        return if (emit(seen, callback, name, linkName, abs, type, qualityToInt(quality),
+                "$VIDRIFT_BASE/", mapOf("Referer" to "$VIDRIFT_BASE/"))) 1 else 0
+    }
+
+    private fun driftMaxHeight(obj: JSONObject): Int {
+        var height = 0
+        val rungs = obj.optJSONArray("rungs") ?: return 0
+        for (i in 0 until rungs.length()) {
+            val rung = rungs.optJSONObject(i) ?: continue
+            height = maxOf(height, rung.optInt("height", 0))
+        }
+        return height
+    }
+
+    private fun embedMetaJson(html: String): JSONObject? {
+        val marker = html.indexOf("var embedMeta")
+        if (marker < 0) return null
+        val start = html.indexOf('{', marker)
+        if (start < 0) return null
+        val json = balancedJsonText(html, start) ?: return null
+        return try {
+            JSONObject(json)
+        } catch (ex: Throwable) {
+            null
+        }
+    }
+
+    private fun balancedJsonText(text: String, start: Int): String? {
+        if (start >= text.length || text[start] != '{') return null
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var i = start
+        while (i < text.length) {
+            val c = text[i]
+            if (escaped) {
+                escaped = false
+            } else if (inString) {
+                when (c) {
+                    '\\' -> escaped = true
+                    '"' -> inString = false
+                }
+            } else {
+                when (c) {
+                    '"' -> inString = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) return text.substring(start, i + 1)
+                    }
+                }
+            }
+            i++
+        }
+        return null
+    }
+
+    // Vidly embed leg: scan the embed page (after JSON-unescaping) for
+    // direct .m3u8 masters, mirroring CrunchyMe's Vidly resolver.
+    private suspend fun resolveVidlyLeg(
+        tmdbId: Int,
+        isTv: Boolean,
+        season: Int?,
+        episode: Int?,
+        deadlineMs: Long,
+        seen: MutableSet<String>,
+        callback: (ExtractorLink) -> Unit
+    ): Int {
+        val url = if (isTv) {
+            "$VIDLY_BASE/embed/tv/$tmdbId/$season/$episode"
+        } else {
+            "$VIDLY_BASE/embed/movie/$tmdbId"
+        }
+        val html = withTimeoutOrNull(12_000) { fetchEmbedHtml(url, VIDLY_BASE) } ?: return 0
+        val text = unescapeHtml(html)
+        val urls = Regex("https?://[^\\s\"'<>\\\\]+\\.m3u8[^\\s\"'<>\\\\]*", RegexOption.IGNORE_CASE)
+            .findAll(text).map { it.value.trim() }.distinct().take(4).toList()
+        var emitted = 0
+        for (u in urls) {
+            if (emit(seen, callback, name, VIDLY_LABEL, u, ExtractorLinkType.M3U8, 0,
+                    "$VIDLY_BASE/", mapOf("Referer" to "$VIDLY_BASE/"))) {
+                emitted++
+            }
+        }
+        if (emitted == 0) {
+            emitted += emitHarvested(harvestMediaUrls(html), VIDLY_LABEL, VIDLY_BASE, seen, callback)
+        }
+        return emitted
+    }
+
+    private fun unescapeHtml(html: String): String = html
+        .replace("\\/", "/")
+        .replace("\\u002F", "/", ignoreCase = true)
+        .replace("\\u0026", "&", ignoreCase = true)
+        .replace("\\u003D", "=", ignoreCase = true)
+        .replace("\\u003F", "?", ignoreCase = true)
+        .replace("\\u003A", ":", ignoreCase = true)
+        .replace("&amp;", "&")
+        .replace("\\", "")
+
+    // Vidy (WeCollege lanes) leg: fetch a per-title seed, then query
+    // city-named lanes for encrypted source lists and decrypt them
+    // with the seed keystream (see wc* helpers at file scope). Lane
+    // queries carry the exact TMDB id/title/season/episode, so
+    // resolved content stays exact. Mirrors CrunchyMe's Vidy resolver.
+    private suspend fun resolveVidyApiLeg(
+        tmdbId: Int,
+        isTv: Boolean,
+        season: Int?,
+        episode: Int?,
+        title: String,
+        year: String,
+        imdbId: String,
+        deadlineMs: Long,
+        seen: MutableSet<String>,
+        callback: (ExtractorLink) -> Unit
+    ): Int {
+        if (System.currentTimeMillis() > deadlineMs - 8_000) return 0
+        val headers = mapOf(
+            "Referer" to "$VIDY_BASE/",
+            "Origin" to VIDY_BASE,
+            "User-Agent" to UA
+        )
+        val seedRes = withTimeoutOrNull(10_000) {
+            fetchText("$WECOLLEGE_BASE/seed?mediaId=$tmdbId", headers)
+        } ?: return 0
+        if (seedRes.first !in 200..299) return 0
+        val seed = try {
+            optStr(JSONObject(seedRes.second), "seed")
+        } catch (ex: Throwable) {
+            ""
+        }
+        if (seed.isEmpty()) return 0
+
+        // Season count / imdb id enrichment (best-effort, capped).
+        var totalSeasons = 1
+        var imdb = imdbId
+        if ((isTv || imdb.isBlank()) && System.currentTimeMillis() < deadlineMs - 8_000) {
+            val typePath = if (isTv) "tv" else "movie"
+            val detail = withTimeoutOrNull(10_000) {
+                fetchJson(
+                    "https://api.themoviedb.org/3/$typePath/$tmdbId?api_key=${tmdbApiKey()}",
+                    "https://api.themoviedb.org"
+                )
+            }
+            if (detail != null) {
+                totalSeasons = detail.optInt("number_of_seasons", 1).takeIf { it > 0 } ?: 1
+                if (imdb.isBlank()) imdb = optStr(detail, "imdb_id")
+            }
+        }
+
+        val params = listOf(
+            "title" to title,
+            "mediaType" to if (isTv) "tv" else "movie",
+            "year" to year,
+            "totalSeasons" to totalSeasons.toString(),
+            "seasonId" to (if (isTv) season ?: 1 else 1).toString(),
+            "episodeId" to (if (isTv) episode ?: 1 else 1).toString(),
+            "tmdbId" to tmdbId.toString(),
+            "imdbId" to imdb
+        )
+        val query = params.joinToString("&") { "${it.first}=${wcEncode(it.second)}" } + "&enc=2&seed=$seed"
+        val lanes = listOf(
+            "miami", "boise", "seattle", "atlanta", "phoenix", "cancun",
+            "vegas", "reno", "oakland", "portland", "austin", "dallas",
+            "tampa", "orlando", "munich", "berlin", "paris", "delhi"
+        )
+        val legStart = System.currentTimeMillis()
+        var emitted = 0
+        for (lane in lanes) {
+            if (emitted >= 4) break
+            if (System.currentTimeMillis() - legStart > 25_000) break
+            if (System.currentTimeMillis() > deadlineMs - 5_000) break
+            val res = withTimeoutOrNull(10_000) {
+                fetchText("$WECOLLEGE_BASE/$lane/sources?$query", headers)
+            } ?: continue
+            if (res.first !in 200..299) continue
+            val plain = wcDecrypt(res.second, seed, tmdbId) ?: continue
+            val root = try {
+                JSONObject(plain)
+            } catch (ex: Throwable) {
+                continue
+            }
+            val arr = root.optJSONArray("sources") ?: continue
+            for (i in 0 until arr.length()) {
+                if (emitted >= 4) break
+                val item = arr.optJSONObject(i) ?: continue
+                val surl = optStr(item, "url").trim()
+                if (!surl.startsWith("http://", true) && !surl.startsWith("https://", true)) continue
+                val quality = optStr(item, "quality").trim()
+                val height = Regex("(\\d{3,4})p", RegexOption.IGNORE_CASE)
+                    .find(quality)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val qStr = if (height > 0) "${height}p" else ""
+                var linkName = VIDY_LABEL
+                if (quality.isNotEmpty()) linkName += " $quality"
+                else if (qStr.isNotEmpty()) linkName += " $qStr"
+                val lower = surl.lowercase()
+                val type = when {
+                    lower.contains(".mpd") -> ExtractorLinkType.DASH
+                    lower.contains(".m3u8") -> ExtractorLinkType.M3U8
+                    else -> ExtractorLinkType.VIDEO
+                }
+                if (emit(seen, callback, name, linkName, surl, type, qualityToInt(qStr),
+                        "$VIDY_BASE/", headers)) {
+                    emitted++
+                }
+            }
+        }
+        return emitted
     }
 
     private suspend fun parseVidBolt(
@@ -882,6 +1213,133 @@ class NexaPlugin : Plugin() {
     override fun load(context: Context) {
         registerMainAPI(NexaProvider())
     }
+}
+
+// -- WeCollege cipher (Vidy lanes) + payload string parsing.
+// Ported from the public CrunchyMe client's Wecollege resolver
+// (seed-keyed murmur-style keystream, base64 payload, "mvm1" magic).
+private const val WC_GOLDEN = 0x9e3779b9.toInt()
+private val WC_MAGIC = byteArrayOf(109, 118, 109, 49)
+private val WC_B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+private val WC_B64_REVERSE = IntArray(128) { -1 }.also { table ->
+    WC_B64_ALPHABET.forEachIndexed { index, c -> table[c.code] = index }
+}
+
+private fun wcU32(value: Int): Long = value.toLong() and 0xFFFFFFFFL
+
+private fun wcFmix(valueIn: Int): Int {
+    var h = valueIn
+    h = h xor (h ushr 16)
+    h *= 0x85ebca6b.toInt()
+    h = h xor (h ushr 13)
+    h *= 0xc2b2ae35.toInt()
+    h = h xor (h ushr 16)
+    return h
+}
+
+private fun wcRotl(value: Int, amount0: Int): Int {
+    val amount = amount0 and 31
+    return if (amount == 0) value else (value shl amount) or (value ushr (32 - amount))
+}
+
+private fun wcKeyed(seed: String): Int {
+    var hash = 0x811c9dc5.toInt()
+    for (char in seed) hash = (hash xor char.code) * 16777619
+    return wcFmix(hash)
+}
+
+private class WcKeystream(val table: HashMap<Int, Int>, var acc: Int)
+
+private fun wcInitKeystream(seed: String, mediaId: Int): WcKeystream {
+    val table = HashMap<Int, Int>()
+    var n = wcFmix(wcKeyed(seed) xor wcFmix(mediaId xor WC_GOLDEN))
+    for (index in 0 until 8) {
+        val slot = (wcU32(n) % 61).toInt()
+        n = wcRotl(n + WC_GOLDEN, 7 + (7 and index))
+        table[slot] = n xor wcFmix(n)
+        n = wcFmix(n + slot)
+    }
+    return WcKeystream(table, wcFmix(0xa5a5a5a5.toInt() xor n))
+}
+
+private fun wcNextWord(stream: WcKeystream, counter: Int): Int {
+    val slot = (wcU32(stream.acc) % 61).toInt()
+    val inTable = if (stream.table.containsKey(slot)) -1 else 0
+    val r = stream.table[slot] ?: 0
+    val mixed = r xor (WC_GOLDEN * (counter + 1))
+    val b = (stream.acc xor mixed) or (stream.acc and mixed and inTable)
+    val next = wcFmix(
+        (wcRotl(b + stream.acc, 31 and slot) xor wcRotl(stream.acc, 31 and (slot * 7))) + WC_GOLDEN
+    )
+    stream.table[slot] = next
+    stream.acc = next
+    return next
+}
+
+private fun wcB64Decode(input: String): ByteArray? {
+    val clean = input.trim()
+        .replace('-', '+')
+        .replace('_', '/')
+        .filterNot { it.isWhitespace() }
+        .trimEnd('=')
+    if (clean.isEmpty() || clean.length % 4 == 1) return null
+    val out = ByteArray(clean.length * 3 / 4 + 3)
+    var written = 0
+    var index = 0
+    while (index < clean.length) {
+        val c0 = clean[index].code.takeIf { it < 128 }?.let { WC_B64_REVERSE[it] } ?: return null
+        val c1 = if (index + 1 < clean.length) {
+            clean[index + 1].code.takeIf { it < 128 }?.let { WC_B64_REVERSE[it] } ?: return null
+        } else 0
+        val c2 = if (index + 2 < clean.length) {
+            clean[index + 2].code.takeIf { it < 128 }?.let { WC_B64_REVERSE[it] } ?: return null
+        } else 0
+        val c3 = if (index + 3 < clean.length) {
+            clean[index + 3].code.takeIf { it < 128 }?.let { WC_B64_REVERSE[it] } ?: return null
+        } else 0
+        if (c0 < 0 || c1 < 0 || c2 < 0 || c3 < 0) return null
+        out[written++] = ((c0 shl 2) or (c1 shr 4)).toByte()
+        if (index + 2 < clean.length) out[written++] = (((c1 and 0xF) shl 4) or (c2 shr 2)).toByte()
+        if (index + 3 < clean.length) out[written++] = (((c2 and 0x3) shl 6) or c3).toByte()
+        index += 4
+    }
+    return out.copyOf(written)
+}
+
+private fun wcDecrypt(payload: String, seed: String, mediaId: Int): String? {
+    return try {
+        val cipher = wcB64Decode(payload) ?: return null
+        val stream = wcInitKeystream(seed, mediaId)
+        val keystream = ByteArray(cipher.size)
+        var counter = 0
+        var index = 0
+        while (index < cipher.size) {
+            val word = wcNextWord(stream, counter++)
+            if (index < cipher.size) keystream[index++] = (word and 0xFF).toByte()
+            if (index < cipher.size) keystream[index++] = ((word ushr 8) and 0xFF).toByte()
+            if (index < cipher.size) keystream[index++] = ((word ushr 16) and 0xFF).toByte()
+            if (index < cipher.size) keystream[index++] = ((word ushr 24) and 0xFF).toByte()
+        }
+        for (i in WC_MAGIC.indices) {
+            if (i >= cipher.size || (cipher[i].toInt() xor keystream[i].toInt()).toByte() != WC_MAGIC[i]) {
+                return null
+            }
+        }
+        val plain = ByteArray(cipher.size)
+        for (i in cipher.indices) plain[i] = (cipher[i].toInt() xor keystream[i].toInt()).toByte()
+        String(plain, WC_MAGIC.size, plain.size - WC_MAGIC.size, Charsets.UTF_8)
+    } catch (ex: Throwable) {
+        null
+    }
+}
+
+private fun wcEncode(value: String): String {
+    val once = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+    return URLEncoder.encode(once, "UTF-8").replace("+", "%20")
+}
+
+private fun parseDataString(data: String, key: String): String? {
+    return Regex("\"$key\"\\s*:\\s*\"([^\"]*)\"").find(data)?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }
 }
 
 private fun parseDataInt(data: String, key: String): Int? {
