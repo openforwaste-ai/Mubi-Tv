@@ -417,6 +417,17 @@ android {
             jniLibs.srcDir(layout.buildDirectory.dir("generated/usenet/jniLibs"))
             assets.srcDir(rootProject.file("native/usenet/licenses"))
         }
+        // Mobile/TV ship the same plugin stack as full (their
+        // *Implementation dependencies mirror full's below), so they
+        // also compile the full flavor's plugin/updater sources —
+        // main references PluginManager & co. directly and KSP fails
+        // without them. Only the java dir is shared; full's
+        // AndroidManifest (updater components) stays full-only.
+        listOf("mobile", "tv").forEach { flavor ->
+            getByName(flavor) {
+                java.srcDir("src/full/java")
+            }
+        }
     }
 
     packaging {
