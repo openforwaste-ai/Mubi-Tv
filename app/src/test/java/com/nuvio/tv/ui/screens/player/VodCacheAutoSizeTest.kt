@@ -19,17 +19,24 @@ class VodCacheAutoSizeTest {
     }
 
     @Test
-    fun `low storage takes the floor rather than a fifth of free space`() {
-        assertEquals(2L * gb, autoBytes(6))
+    fun `auto cache is a tenth of free space`() {
+        assertEquals(2L * gb, autoBytes(20))
     }
 
     @Test
-    fun `the free space ceiling still wins over the floor`() {
-        assertEquals(1L * gb, autoBytes(2))
+    fun `auto cache follows a tenth on low storage`() {
+        assertEquals(6L * gb / 10L, autoBytes(6))
     }
 
     @Test
-    fun `ample storage keeps the existing one fifth sizing`() {
-        assertEquals(4L * gb, autoBytes(20))
+    fun `the runtime ceiling wins over a tenth`() {
+        assertEquals(
+            64L * gb,
+            PlayerMediaSourceFactory.resolveAutoVodCacheBytes(
+                freeSpaceBytes = 1000L * gb,
+                minBytes = 100L * mb,
+                runtimeMaxBytes = 64L * gb
+            )
+        )
     }
 }

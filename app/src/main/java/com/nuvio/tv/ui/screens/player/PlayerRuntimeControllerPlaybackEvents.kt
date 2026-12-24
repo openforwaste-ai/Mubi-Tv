@@ -20,6 +20,7 @@ import com.nuvio.tv.core.tracking.TrackingScrobbleEvent
 import com.nuvio.tv.core.tracking.buildTrackingMediaReference
 import com.nuvio.tv.core.tracking.scrobbleDiagnosticIdentity
 import com.nuvio.tv.data.local.InternalPlayerEngine
+import com.nuvio.tv.data.local.VodCacheKeyRegistry
 import com.nuvio.tv.data.local.NightMode
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.data.repository.PlaybackIssueErrorInput
@@ -1038,6 +1039,21 @@ internal fun PlayerRuntimeController.saveWatchProgressInternal(
                     null
                 }
             )
+            // Tie this stream's disk-cache keys to the saved progress entry, so removing the
+            // entry from continue watching also deletes its cached segments.
+            if (mediaSourceFactory.isCurrentVodCacheActive()) {
+                val resolvedCacheKey = currentStreamCacheKey?.takeIf { it.isNotBlank() } ?: currentStreamUrl
+                if (resolvedCacheKey.isNotBlank()) {
+                    val progressSeason = normalizedProgress.season
+                    val progressEpisode = normalizedProgress.episode
+                    val registryKey = if (progressSeason != null && progressEpisode != null) {
+                        "${normalizedProgress.contentId}_s${progressSeason}e${progressEpisode}"
+                    } else {
+                        normalizedProgress.contentId
+                    }
+                    VodCacheKeyRegistry.record(context, registryKey, resolvedCacheKey)
+                }
+            }
             if (normalizedProgress.isCompleted()) {
                 if (!hasMarkedCurrentEpisodeCompleted) {
                     hasMarkedCurrentEpisodeCompleted = true

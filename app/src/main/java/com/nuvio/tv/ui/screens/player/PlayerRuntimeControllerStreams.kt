@@ -688,6 +688,17 @@ private fun PlayerRuntimeController.applySelectedStreamState(
 }
 
 /**
+ * Registry key tying this playback to its continue-watching entry: the parent content id for a
+ * movie, or the parent plus season/episode for an episode, mirroring the progress keys.
+ */
+internal fun PlayerRuntimeController.vodCacheContentKey(): String? {
+    val id = contentId?.takeIf { it.isNotBlank() } ?: return null
+    val season = currentSeason
+    val episode = currentEpisode
+    return if (season != null && episode != null) "${id}_s${season}e${episode}" else id
+}
+
+/**
  * Apply stream metadata that is common to both HTTP and torrent paths.
  * Ensures binge-group, addon info, and video hints are always set regardless
  * of stream type — critical for next-episode binge matching.
@@ -1106,6 +1117,7 @@ internal fun PlayerRuntimeController.switchToSourceStream(
                         mimeTypeOverride = currentStreamMimeType,
                         audioDelayUsProvider = audioDelayUs::get,
                         cacheKey = currentStreamCacheKey,
+                        cacheContentKey = vodCacheContentKey(),
                         bluray = currentStreamBluray,
                         clearKeys = currentClearKeys
                     )

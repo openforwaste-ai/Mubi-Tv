@@ -38,8 +38,6 @@ import com.nuvio.tv.NuvioApplication
 import com.nuvio.tv.R
 import com.nuvio.tv.core.util.findCause
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -48,6 +46,7 @@ import com.nuvio.tv.core.network.IPv4FirstDns
 import com.nuvio.tv.core.network.NoDelaySocketFactory
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.VodCacheSizeMode
+import com.nuvio.tv.data.local.VodCacheKeyRegistry
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -102,6 +101,19 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             cache.getCachedSpans(key).sumOf { it.length }
         } catch (e: Exception) {
             -1L
+        }
+    }
+
+    fun isCurrentVodCacheActive(): Boolean = currentVodCacheActive
+
+    // Applies evictions queued by continue-watching removals. Clearing the pending set before the
+    // spans are removed is fine: a missed span just stays until the size cap evicts it.
+    private fun drainPendingVodCacheEvictions() {
+        val pending = VodCacheKeyRegistry.drainPendingEvictions(context)
+        if (pending.isEmpty()) return
+        val cache = synchronized(vodCacheLock) { sharedSimpleCache } ?: return
+        vodCacheMaintenanceScope.launch {
+            for (key in pending) removeResourceQuietly(cache, key)
         }
     }
 
@@ -189,6 +201,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         audioDelayUsProvider: (() -> Long)? = null,
         mediaMetadata: androidx.media3.common.MediaMetadata? = null,
         cacheKey: String? = null,
+        cacheContentKey: String? = null,
         bluray: BlurayPlaylistResolver.RemoteLayout? = null,
         clearKeys: String? = null
     ): MediaSource {
@@ -305,14 +318,15 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         }
         val progressiveUpstreamFactory: DataSource.Factory =
             RedirectReportingDataSource.Factory(networkProgressiveFactory, url) { resolvedUrl ->
+                // A source rebuilt on the resolved URL caches under that key instead.
+                cacheContentKey?.takeIf { it.isNotBlank() }?.let { contentKey ->
+                    VodCacheKeyRegistry.record(context, contentKey, resolvedUrl)
+                }
                 onStreamRedirected?.invoke(url, resolvedUrl)
             }
 
         // 2. VOD disk cache (opt-in).
         val useVodCache = ENABLE_VOD_CACHE && vodCacheEnabled && !isHls && !isDash && shouldUseVodCache(url)
-        // A playback started inside the delay window would have its own data swept out from under it.
-        pendingEvictionJob?.cancel()
-        pendingEvictionJob = null
         currentVodCacheUrl = url
         currentVodCacheResolvedUrl = null
         vodCacheEvictor?.resetTrimAnchor()
@@ -332,6 +346,16 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         } else {
             currentVodCacheActive = false
             progressiveUpstreamFactory
+        }
+        if (currentVodCacheActive) {
+            cacheContentKey?.takeIf { it.isNotBlank() }?.let { contentKey ->
+                VodCacheKeyRegistry.record(
+                    context,
+                    contentKey,
+                    cacheKey?.takeIf { it.isNotBlank() } ?: url
+                )
+            }
+            drainPendingVodCacheEvictions()
         }
         // The buffer only pays off against the cache's per-call cost, so a direct stream keeps its original chain.
         val progressiveFactory: DataSource.Factory = if (currentVodCacheActive) {
@@ -464,19 +488,6 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         )
     }
 
-    // Data from a finished title is only reachable by resuming it, so drop it rather than let it
-    // evict the next title's window. Runs off the caller thread because the user is navigating.
-    fun evictCachedSession() {
-        pendingEvictionJob?.cancel()
-        pendingEvictionJob = vodCacheMaintenanceScope.launch {
-            // Deleting gigabytes the instant playback ends lands on the exit animation and the
-            // first scroll of the screen behind it.
-            delay(EVICTION_DELAY_MS)
-            val cache = synchronized(vodCacheLock) { sharedSimpleCache } ?: return@launch
-            clearAllCachedResources(cache)
-        }
-    }
-
     private fun buildVodCacheDataSourceFactory(upstreamFactory: DataSource.Factory, cache: SimpleCache): DataSource.Factory {
         val dataSinkFactory = DataSink.Factory {
             VodCacheWriteSink(
@@ -562,7 +573,6 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                 DefaultTsPayloadReaderFactory.FLAG_IGNORE_SPLICE_INFO_STREAM or
                 DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
         private const val PLAYLIST_CLIP_PLACEHOLDER_MS = 60_000L
-        private const val AUTO_VOD_CACHE_FLOOR_BYTES = 2L * 1024L * 1024L * 1024L
         internal const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13; Android TV) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -631,11 +641,6 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         // as they arrive, so the window follows the playhead the controller reports instead.
         @Volatile var vodCachePlayheadBytesProvider: (() -> Long)? = null
 
-        @Volatile
-        private var pendingEvictionJob: Job? = null
-
-        private const val EVICTION_DELAY_MS = 5_000L
-
         // Process scoped so cleanup survives the player screen being torn down.
         private val vodCacheMaintenanceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -653,24 +658,6 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                 }
                 // A long cleanup should not monopolize an IO worker other loads may need.
                 yield()
-            }
-        }
-
-        // A crash leaves the previous session's titles behind, so start each app run clean.
-        private fun clearStaleVodCache(cache: SimpleCache) {
-            vodCacheMaintenanceScope.launch { clearAllCachedResources(cache) }
-        }
-
-        // Removing only the key the player reports orphans anything written under a resolved url,
-        // which then survives until the cap forces an eviction mid playback.
-        private suspend fun clearAllCachedResources(cache: SimpleCache) {
-            val keys = try {
-                cache.keys.toList()
-            } catch (e: Exception) {
-                return
-            }
-            for (key in keys) {
-                removeResourceQuietly(cache, key)
             }
         }
 
@@ -778,8 +765,8 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                 }
 
                 val dir = File(context.applicationContext.cacheDir, VOD_CACHE_DIR_NAME)
-                // Clearing the last run in place raced the first title's writes, and a resumed title shares its key.
-                val movedAside = moveStaleVodCacheAside(dir)
+                // Reopen the existing cache: downloaded segments survive restarts, and the size
+                // cap evicts the least-recently-used titles when it fills.
                 var created = createVodCache(context, dir, maxBytes)
                 if (created == null) {
                     // A crash mid-write can leave an index the cache cannot read, so drop it and rebuild once.
@@ -798,7 +785,6 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                     vodCacheBytesTrimmed.set(0L)
                     vodCacheBytesRemoved.set(0L)
                     vodCacheWriteCounters.reset()
-                    if (!movedAside) clearStaleVodCache(created)
                 }
                 deleteStaleVodCacheFolders(context)
                 sharedSimpleCache = created
@@ -806,9 +792,10 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             }
         }
 
-        // A fifth of free space is too small on low-storage devices to hold the window a large remux keeps seeking back into.
+        // A tenth of reclaimable space (free space plus what the cache already holds), bounded by
+        // the runtime ceiling: free space minus headroom, at most 64GB.
         internal fun resolveAutoVodCacheBytes(freeSpaceBytes: Long, minBytes: Long, runtimeMaxBytes: Long): Long =
-            maxOf(AUTO_VOD_CACHE_FLOOR_BYTES, freeSpaceBytes / 5L).coerceIn(minBytes, runtimeMaxBytes)
+            (freeSpaceBytes / 10L).coerceIn(minBytes, runtimeMaxBytes)
 
         private fun createVodCache(context: Context, dir: File, maxBytes: Long): SimpleCache? {
             var cache: SimpleCache? = null
@@ -834,11 +821,6 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                 sharedVodDatabaseProvider
                     ?: StandaloneDatabaseProvider(context.applicationContext).also { sharedVodDatabaseProvider = it }
             }
-
-        private fun moveStaleVodCacheAside(dir: File): Boolean {
-            if (!dir.exists()) return true
-            return dir.renameTo(File(dir.parentFile, "$VOD_CACHE_STALE_PREFIX${System.currentTimeMillis()}"))
-        }
 
         // Also picks up folders an earlier run was killed before it finished deleting.
         private fun deleteStaleVodCacheFolders(context: Context) {

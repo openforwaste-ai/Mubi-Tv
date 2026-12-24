@@ -1201,6 +1201,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     audioDelayUsProvider = audioDelayUs::get,
                     mediaMetadata = buildMediaSessionMetadata(),
                     cacheKey = currentStreamCacheKey,
+                    cacheContentKey = vodCacheContentKey(),
                     bluray = currentStreamBluray,
                     clearKeys = currentClearKeys
                 )

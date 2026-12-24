@@ -325,7 +325,6 @@ class PlayerRuntimeController(
         }
         mediaSourceFactory.logVodCacheStats()
         releaseProcessWideReferences()
-        mediaSourceFactory.evictCachedSession()
         releasePlayer()
         playerSession.close()
     }

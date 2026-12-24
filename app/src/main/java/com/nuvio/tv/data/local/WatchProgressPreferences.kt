@@ -347,6 +347,9 @@ class WatchProgressPreferences @Inject constructor(
             val updated = WatchProgressBuckets(recent, archive)
             Log.d(TAG, "removeProgress complete contentId=$contentId entriesAfter=${recent.size + archive.size}")
             writeBucketsLocked(profileId, current, updated)
+            // Removing the entry also drops its downloaded cache segments (applied by the
+            // player next time it opens the cache).
+            runCatching { VodCacheKeyRegistry.queueEvictionForContent(factory.context, contentId, season, episode) }
         }
     }
 
@@ -373,6 +376,7 @@ class WatchProgressPreferences @Inject constructor(
             archive.remove(contentId)
             Log.d(TAG, "removeProgressBatch contentId=$contentId removed=${episodes.size} episodes entriesAfter=${recent.size + archive.size}")
             writeBucketsLocked(profileId, current, WatchProgressBuckets(recent, archive))
+            runCatching { VodCacheKeyRegistry.queueEvictionForEpisodes(factory.context, contentId, episodes) }
         }
     }
 
