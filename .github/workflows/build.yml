@@ -112,19 +112,12 @@ jobs:
             echo "::warning title=APK-TOP::$line"
           done
         if: startsWith(matrix.title, 'Build APK')
+      # Exactly one APK per artifact: the arm64-v8a split only (the
+      # universal APK doubles the bundle size; all target devices are
+      # arm64). No report artifacts either — 3 outputs total per run.
       - uses: actions/upload-artifact@v4
         if: startsWith(matrix.title, 'Build APK')
         with:
           name: nuvio-${{ matrix.flavor }}-apk
-          path: |
-            app/build/outputs/apk/${{ matrix.flavor }}/release/*universal*.apk
-            app/build/outputs/apk/${{ matrix.flavor }}/release/*arm64-v8a*.apk
+          path: app/build/outputs/apk/${{ matrix.flavor }}/release/*arm64-v8a*.apk
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: always() && !startsWith(matrix.title, 'Build APK')
-        with:
-          name: ${{ matrix.title }} report
-          path: |
-            app/build/reports/tests/
-            app/build/reports/lint-results-fullDebug.html
-          if-no-files-found: ignore
