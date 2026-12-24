@@ -80,6 +80,7 @@ internal fun StreamSourcesSidePanel(
     onAddonFilterSelected: (String?) -> Unit,
     onStreamSelected: (Stream) -> Unit,
     onExpandStreams: () -> Unit = {},
+    onPlayNextBestSource: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isRtl = isRtlLayout()
@@ -406,7 +407,8 @@ internal fun StreamSourcesSidePanel(
                     val idx = if (uiState.sourceSelectedAddonFilter == null) 1
                         else (orderedAddonNames.indexOf(uiState.sourceSelectedAddonFilter) + 2).coerceAtLeast(1)
                     requestChipFocus(idx)
-                }
+                },
+                onPlayNextBestSource = onPlayNextBestSource
             )
 
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))

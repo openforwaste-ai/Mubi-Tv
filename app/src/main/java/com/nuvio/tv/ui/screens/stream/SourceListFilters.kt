@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -203,7 +204,8 @@ internal fun SourceFilterPills(
     maxSizeMb: Long,
     modifier: Modifier = Modifier,
     firstPillFocusRequester: FocusRequester? = null,
-    onUpKey: (() -> Unit)? = null
+    onUpKey: (() -> Unit)? = null,
+    onPlayNextBestSource: (() -> Unit)? = null
 ) {
     val qualityOptions = remember(sources) { sourceQualityOptions(sources) }
     val prefixOptions = remember(sources) { sourcePrefixOptions(sources) }
@@ -338,6 +340,7 @@ internal fun SourceFilterPills(
                     }
                 }
             }
+            onPlayNextBestSource?.let { SourceFilterPlayButton(it) }
         }
     }
 }
@@ -396,6 +399,26 @@ private fun SourceFilterMenuItem(label: String, selected: Boolean, onClick: () -
             null
         }
     )
+}
+
+/** Play-next-best button: a separate white circle with a black play arrow, after the filter strip. */
+@Composable
+private fun SourceFilterPlayButton(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(Color.White)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Filled.PlayArrow,
+            contentDescription = stringResource(R.string.source_filter_play_next_best),
+            tint = Color.Black,
+            modifier = Modifier.size(16.dp)
+        )
+    }
 }
 
 /** Sort-direction button: a separate white circle with a black arrow, next to its pill. */
