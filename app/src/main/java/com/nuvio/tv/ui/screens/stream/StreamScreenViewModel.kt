@@ -52,6 +52,7 @@ import com.nuvio.tv.ui.components.SourceChipItem
 import com.nuvio.tv.ui.components.SourceChipStatus
 import com.nuvio.tv.ui.screens.player.AutoPlayResolveAttempt
 import com.nuvio.tv.ui.screens.player.SourceFallbackHandoff
+import com.nuvio.tv.ui.screens.player.sourceFallbackKey
 import com.nuvio.tv.ui.screens.player.StreamSidecarSubtitles
 import com.nuvio.tv.ui.screens.player.nextSourceFallbackCandidate
 import com.nuvio.tv.ui.screens.player.resolveWithSourceFallback
@@ -2082,6 +2083,19 @@ class StreamScreenViewModel @Inject constructor(
             isServerStream = true
         )
         StreamSidecarSubtitles.set(session.url, session.subtitles + stream.subtitles)
+        if (_uiState.value.isDirectAutoPlayFlow) {
+            // Hand the player the tried-source state (like the debrid
+            // resolve path does) so a server stream that fails to start
+            // falls back to the next best source — servers included —
+            // instead of dropping back to source selection.
+            SourceFallbackHandoff.set(
+                url = session.url,
+                triedSources = SourceFallbackHandoff.TriedSources(
+                    keys = setOf(stream.sourceFallbackKey()),
+                    attempts = 0
+                )
+            )
+        }
         return playbackInfo
     }
 
