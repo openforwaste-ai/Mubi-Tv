@@ -187,6 +187,7 @@ object StreamAutoPlaySelector {
     private data class BestMatchCandidate(
         val stream: Stream,
         val originalIndex: Int,
+        val tier: Int,
         val effectiveResolution: Int,
         val releaseRank: Int,
         val visualRank: Int,
@@ -195,17 +196,20 @@ object StreamAutoPlaySelector {
     )
 
     /**
-     * Best-match ordering for regex mode: highest effective resolution
-     * first (CAM claims are demoted below known-quality HD, DVD capped
-     * at SD), then release type (Remux > Blu-ray > WEB-DL > WEBRip >
-     * HDTV), HDR/DV labelling, lossless/immersive audio, larger file
-     * (bitrate proxy at equal quality), and finally the presented
-     * server order. Server ranking therefore breaks ties but no longer
-     * makes an early 480p beat a later-arriving 1080p.
+     * Best-match ordering for regex mode, prefix-first above the 720p
+     * floor: CAM-class releases (incl. claimed-1080p theater rips) are
+     * always last; among HD (>= 720p) streams the release prefix ranks
+     * before resolution (Remux > Blu-ray > WEB-DL > WEBRip > HDRip >
+     * HDTV > DVD > Unknown), so a 720p Blu-ray beats a 1080p WEBRip;
+     * below 720p every stream ranks under all HD streams regardless of
+     * prefix, so a 480p Blu-ray never wins. Then resolution, HDR/DV
+     * labelling, lossless/immersive audio, larger file (bitrate proxy
+     * at equal quality), and finally the presented server order.
      */
     private val bestMatchComparator: Comparator<BestMatchCandidate> =
-        compareByDescending<BestMatchCandidate> { it.effectiveResolution }
+        compareByDescending<BestMatchCandidate> { it.tier }
             .thenByDescending { it.releaseRank }
+            .thenByDescending { it.effectiveResolution }
             .thenByDescending { it.visualRank }
             .thenByDescending { it.audioRank }
             .thenByDescending { it.sizeBytes }
@@ -228,11 +232,19 @@ object StreamAutoPlaySelector {
                 if (declaredResolution == 0) 480 else minOf(declaredResolution, 480)
             else -> declaredResolution
         }
+        // Prefix-first ranking only applies at HD floor and above; CAM
+        // sits below even sub-HD unknowns (tier -1).
+        val tier = when {
+            facts.quality == StreamReleaseQuality.CAM -> -1
+            effectiveResolution >= 720 -> 1
+            else -> 0
+        }
         val releaseRank = when (facts.quality) {
             StreamReleaseQuality.REMUX -> 70
             StreamReleaseQuality.BLURAY -> 60
             StreamReleaseQuality.WEB_DL -> 50
             StreamReleaseQuality.WEBRIP -> 40
+            StreamReleaseQuality.HDRIP -> 35
             StreamReleaseQuality.HDTV -> 30
             StreamReleaseQuality.DVD -> 20
             StreamReleaseQuality.CAM -> 10
@@ -255,6 +267,7 @@ object StreamAutoPlaySelector {
         return BestMatchCandidate(
             stream = this,
             originalIndex = originalIndex,
+            tier = tier,
             effectiveResolution = effectiveResolution,
             releaseRank = releaseRank,
             visualRank = visualRank,

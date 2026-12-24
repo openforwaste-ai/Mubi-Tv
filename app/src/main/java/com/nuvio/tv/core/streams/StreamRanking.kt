@@ -67,7 +67,7 @@ data class StreamRankingProfile(
 )
 @Serializable data class StreamRankingSort(val key: StreamRankingKey, val descending: Boolean = true)
 @Serializable enum class StreamRankingKey { TIER, SCORE, LANGUAGE, RESOLUTION, QUALITY, SIZE, AGE, INDEXER, SIZE_PREFERENCE }
-@Serializable enum class StreamReleaseQuality { REMUX, BLURAY, WEB_DL, WEBRIP, HDTV, DVD, CAM, UNKNOWN }
+@Serializable enum class StreamReleaseQuality { REMUX, BLURAY, WEB_DL, WEBRIP, HDRIP, HDTV, DVD, CAM, UNKNOWN }
 @Serializable enum class StreamRankingField { TITLE, GROUP, QUALITY, RESOLUTION, CODEC, VISUAL, AUDIO, LANGUAGE, INDEXER, SIZE_GB, AGE_DAYS, MEDIA_TYPE }
 @Serializable enum class StreamRankingOperator { IS, IS_NOT, CONTAINS, MATCHES, AT_LEAST, AT_MOST }
 @Serializable enum class StreamRankingAction { BOOST, EXCLUDE, REQUIRE }
@@ -156,7 +156,8 @@ private object StreamReleaseParser {
     private val webDl = token("web[ ._-]?dl|webdl")
     private val web = token("web")
     private val webRip = token("web[ ._-]?rip")
-    private val hdtv = token("hdtv")
+    private val hdRip = token("hd[ ._-]?rip")
+    private val hdtv = token("hdtv|pdtv")
     private val dvd = token("dvd|dvdrip|dvdremux")
     private val cam = token("cam|hdcam|telesync|telecine|hdts|ts|tc|scr|dvdscr")
     private val hevc = token("hevc|[xh][ ._-]?265|h265")
@@ -199,6 +200,7 @@ private object StreamReleaseParser {
             bluray.has(text) -> StreamReleaseQuality.BLURAY
             webRip.has(text) -> StreamReleaseQuality.WEBRIP
             webDl.has(text) -> StreamReleaseQuality.WEB_DL
+            hdRip.has(text) -> StreamReleaseQuality.HDRIP
             hdtv.has(text) -> StreamReleaseQuality.HDTV
             dvd.has(text) -> StreamReleaseQuality.DVD
             web.has(text) -> StreamReleaseQuality.WEB_DL
@@ -366,8 +368,8 @@ class StreamRankingEngine(val profile: StreamRankingProfile) {
         fun sizeAsShown(bytes: Long): Long = Math.round(bytes / (GIB / 100))
 
         private val NUMERIC_FIELDS = setOf(StreamRankingField.SIZE_GB, StreamRankingField.AGE_DAYS, StreamRankingField.RESOLUTION)
-        private val QUALITY_VALUES = mapOf(StreamReleaseQuality.REMUX to 7, StreamReleaseQuality.BLURAY to 6,
-            StreamReleaseQuality.WEB_DL to 5, StreamReleaseQuality.WEBRIP to 4, StreamReleaseQuality.HDTV to 3,
-            StreamReleaseQuality.DVD to 2, StreamReleaseQuality.CAM to 1)
+        private val QUALITY_VALUES = mapOf(StreamReleaseQuality.REMUX to 8, StreamReleaseQuality.BLURAY to 7,
+            StreamReleaseQuality.WEB_DL to 6, StreamReleaseQuality.WEBRIP to 5, StreamReleaseQuality.HDRIP to 4,
+            StreamReleaseQuality.HDTV to 3, StreamReleaseQuality.DVD to 2, StreamReleaseQuality.CAM to 1)
     }
 }

@@ -95,6 +95,7 @@ internal object ReleaseNameValues {
         StreamReleaseQuality.BLURAY -> DebridStreamQuality.BLURAY.label
         StreamReleaseQuality.WEB_DL -> DebridStreamQuality.WEB_DL.label
         StreamReleaseQuality.WEBRIP -> DebridStreamQuality.WEBRIP.label
+        StreamReleaseQuality.HDRIP -> DebridStreamQuality.HDRIP.label
         StreamReleaseQuality.HDTV -> DebridStreamQuality.HDTV.label
         StreamReleaseQuality.DVD -> DebridStreamQuality.DVDRIP.label
         StreamReleaseQuality.CAM -> DebridStreamQuality.CAM.label

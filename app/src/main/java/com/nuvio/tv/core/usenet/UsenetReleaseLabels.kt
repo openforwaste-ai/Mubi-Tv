@@ -48,6 +48,7 @@ internal data class UsenetReleaseLabels(
             StreamReleaseQuality.BLURAY -> "BluRay"
             StreamReleaseQuality.WEB_DL -> "WEB-DL"
             StreamReleaseQuality.WEBRIP -> "WEBRip"
+            StreamReleaseQuality.HDRIP -> "HDRip"
             StreamReleaseQuality.HDTV -> "HDTV"
             StreamReleaseQuality.DVD -> "DVD"
             StreamReleaseQuality.CAM -> "CAM"

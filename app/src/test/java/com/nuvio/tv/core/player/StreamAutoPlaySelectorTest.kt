@@ -801,6 +801,96 @@ class StreamAutoPlaySelectorTest {
         assertEquals(server1080, selected)
     }
 
+    @Test
+    fun `prefix outranks resolution at or above the 720p floor`() {
+        val bluray720 = stream(
+            addonName = "AddonA",
+            url = "https://example.com/bluray.m3u8",
+            name = "Movie 720p BluRay"
+        )
+        val webRip1080 = stream(
+            addonName = "AddonB",
+            url = "https://example.com/webrip.m3u8",
+            name = "Movie 1080p WEBRip"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(webRip1080, bluray720),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "720p|1080p",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA", "AddonB"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "1080p",
+            maxSizeMb = 3072L
+        )
+
+        assertEquals(bluray720, selected)
+    }
+
+    @Test
+    fun `below 720p prefix does not outrank HD streams`() {
+        val bluray480 = stream(
+            addonName = "AddonA",
+            url = "https://example.com/bluray480.m3u8",
+            name = "Movie 480p BluRay"
+        )
+        val webRip720 = stream(
+            addonName = "AddonB",
+            url = "https://example.com/webrip720.m3u8",
+            name = "Movie 720p WEBRip"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(bluray480, webRip720),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "480p|720p",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA", "AddonB"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "1080p",
+            maxSizeMb = 3072L
+        )
+
+        assertEquals(webRip720, selected)
+    }
+
+    @Test
+    fun `hdrip ranks between webrip and hdtv at the same resolution`() {
+        val hdtv = stream(
+            addonName = "AddonA",
+            url = "https://example.com/hdtv.m3u8",
+            name = "Movie 1080p HDTV"
+        )
+        val hdrip = stream(
+            addonName = "AddonB",
+            url = "https://example.com/hdrip.m3u8",
+            name = "Movie 1080p HDRip"
+        )
+        val webrip = stream(
+            addonName = "AddonC",
+            url = "https://example.com/webrip.m3u8",
+            name = "Movie 1080p WEBRip"
+        )
+
+        fun select(streams: List<Stream>) = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = streams,
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "1080p",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA", "AddonB", "AddonC"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "1080p",
+            maxSizeMb = 3072L
+        )
+
+        assertEquals(hdrip, select(listOf(hdtv, hdrip)))
+        assertEquals(webrip, select(listOf(hdrip, webrip)))
+    }
+
     private fun serverTarget(): ServerPlaybackTarget =
         ServerPlaybackTarget(ServerItemRef("connection-1", "item-1"), "media-source-1")
 

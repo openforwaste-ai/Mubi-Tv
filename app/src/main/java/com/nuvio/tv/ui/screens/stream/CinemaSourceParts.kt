@@ -426,6 +426,7 @@ private fun releaseName(release: StreamReleaseQuality): String? = when (release)
     StreamReleaseQuality.BLURAY -> "Blu-ray"
     StreamReleaseQuality.WEB_DL -> "WEB-DL"
     StreamReleaseQuality.WEBRIP -> "WEBRip"
+    StreamReleaseQuality.HDRIP -> "HDRip"
     StreamReleaseQuality.HDTV -> "HDTV"
     StreamReleaseQuality.DVD -> "DVD"
     StreamReleaseQuality.CAM -> "CAM"
