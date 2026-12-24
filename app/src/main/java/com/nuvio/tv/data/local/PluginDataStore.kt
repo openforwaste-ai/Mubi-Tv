@@ -92,6 +92,13 @@ class PluginDataStore @Inject constructor(
         set(value) {
             seedPrefs.edit().putBoolean("phisher_default_repo_seeded", value).apply()
         }
+
+    /** One-time flag: default-repository plugins were disabled by default. */
+    var defaultRepoPluginsDisabled: Boolean
+        get() = seedPrefs.getBoolean("phisher_default_repo_plugins_disabled", false)
+        set(value) {
+            seedPrefs.edit().putBoolean("phisher_default_repo_plugins_disabled", value).apply()
+        }
     private val pluginProviderPlaysAdapter = moshi.adapter<List<String>>(
         Types.newParameterizedType(List::class.java, String::class.java)
     )

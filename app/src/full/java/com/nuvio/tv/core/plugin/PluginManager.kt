@@ -329,25 +329,58 @@ class PluginManager @Inject constructor(
      * (e.g. offline on first launch).
      */
     suspend fun seedDefaultRepositoryIfNeeded() {
-        if (dataStore.defaultRepoSeeded) return
+        if (!dataStore.defaultRepoSeeded) {
+            try {
+                val alreadyPresent = dataStore.repositories.first()
+                    .any { normalizeUrl(it.url) == normalizeUrl(DEFAULT_EXTERNAL_REPO_URL) }
+                if (alreadyPresent) {
+                    dataStore.defaultRepoSeeded = true
+                } else {
+                    val result = addRepository(DEFAULT_EXTERNAL_REPO_URL)
+                    val seeded = result.isSuccess && dataStore.repositories.first()
+                        .any { normalizeUrl(it.url) == normalizeUrl(DEFAULT_EXTERNAL_REPO_URL) }
+                    if (seeded) {
+                        dataStore.defaultRepoSeeded = true
+                        Log.d(TAG, "Default extension repository seeded: $DEFAULT_EXTERNAL_REPO_URL")
+                    } else {
+                        Log.w(TAG, "Default extension repository seed did not stick; will retry next launch")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Default extension repository seed failed: ${e.message}")
+            }
+        }
+        disableDefaultRepoPluginsOnceIfNeeded()
+    }
+
+    /**
+     * The bundled default repository stays installed but its plugins
+     * start disabled — enabling a handful manually is the norm, not
+     * enabling the whole catalogue. One-time migration for installs
+     * that already downloaded them enabled; refreshes afterwards keep
+     * whatever the user toggled (see downloadDexExtensions).
+     */
+    private suspend fun disableDefaultRepoPluginsOnceIfNeeded() {
+        if (dataStore.defaultRepoPluginsDisabled) return
         try {
-            val alreadyPresent = dataStore.repositories.first()
-                .any { normalizeUrl(it.url) == normalizeUrl(DEFAULT_EXTERNAL_REPO_URL) }
-            if (alreadyPresent) {
-                dataStore.defaultRepoSeeded = true
-                return
+            val repo = dataStore.repositories.first()
+                .firstOrNull { normalizeUrl(it.url) == normalizeUrl(DEFAULT_EXTERNAL_REPO_URL) }
+                ?: return
+            val current = dataStore.scrapers.first()
+            val updated = current.map { scraper ->
+                if (scraper.repositoryId == repo.id && scraper.enabled) {
+                    scraper.copy(enabled = false)
+                } else {
+                    scraper
+                }
             }
-            val result = addRepository(DEFAULT_EXTERNAL_REPO_URL)
-            val seeded = result.isSuccess && dataStore.repositories.first()
-                .any { normalizeUrl(it.url) == normalizeUrl(DEFAULT_EXTERNAL_REPO_URL) }
-            if (seeded) {
-                dataStore.defaultRepoSeeded = true
-                Log.d(TAG, "Default extension repository seeded: $DEFAULT_EXTERNAL_REPO_URL")
-            } else {
-                Log.w(TAG, "Default extension repository seed did not stick; will retry next launch")
+            if (updated != current) {
+                dataStore.saveScrapers(updated)
+                Log.d(TAG, "Disabled default-repository plugins by default")
             }
+            dataStore.defaultRepoPluginsDisabled = true
         } catch (e: Exception) {
-            Log.w(TAG, "Default extension repository seed failed: ${e.message}")
+            Log.w(TAG, "Disabling default-repository plugins failed: ${e.message}")
         }
     }
 
@@ -1391,6 +1424,12 @@ class PluginManager @Inject constructor(
         val existingRepoScrapers = existingScrapers.filter { it.repositoryId == repoId }
         val repoDisabled = existingRepoScrapers.any { it.manifestEnabled } &&
             existingRepoScrapers.none { it.enabled }
+        // The bundled default repository's plugins start disabled (the
+        // user enables the few they need); other repositories keep the
+        // enabled-by-default behavior. Existing toggles always win.
+        val isDefaultRepo = dataStore.repositories.first()
+            .firstOrNull { it.id == repoId }
+            ?.let { normalizeUrl(it.url) == normalizeUrl(DEFAULT_EXTERNAL_REPO_URL) } == true
         val downloadSemaphore = Semaphore(MAX_PARALLEL_DOWNLOADS)
         val newScrapers = java.util.Collections.synchronizedList(mutableListOf<ScraperInfo>())
 
@@ -1434,7 +1473,8 @@ class PluginManager @Inject constructor(
                             version = plugin.version.toString(),
                             filename = plugin.url,
                             supportedTypes = supportedTypes,
-                            enabled = existingScrapers.firstOrNull { it.id == scraperId }?.enabled ?: !repoDisabled,
+                            enabled = existingScrapers.firstOrNull { it.id == scraperId }?.enabled
+                                ?: (!repoDisabled && !isDefaultRepo),
                             manifestEnabled = plugin.status == 1,
                             logo = plugin.iconUrl,
                             contentLanguage = emptyList(),
