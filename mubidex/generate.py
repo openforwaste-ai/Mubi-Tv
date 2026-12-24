@@ -149,6 +149,7 @@ private const val VIDBOLT_BASE = "https://vidbolt.xyz"
 private const val VIDLINK_BASE = "https://vidlink.pro"
 private const val ENC_BASE = "https://enc-dec.app"
 private const val TMDB_API_KEY = "e6333b32409e02a4a6eba6fb7ff866bb"
+private const val SITE_LABEL = "%%SITE_LABEL%%"
 private const val VIDY_LABEL = "%%VIDY_LABEL%%"
 private const val BOLT_LABEL = "%%BOLT_LABEL%%"
 private const val VIDLINK_LABEL = "%%VIDLINK_LABEL%%"
@@ -277,9 +278,9 @@ class %%PREFIX%%Provider : TmdbProvider() {
 
         // 3) Resolve streams for this exact TMDB ID from the play
         //    backends (no search involved). Order: VidLink first (fast,
-        //    also carries subtitles), then embed harvest (Vidy,
-        //    deadline-bounded so a slow embed page cannot starve the
-        //    other legs), then VidBolt (best-effort, time-budgeted).
+        //    also carries subtitles), then site-native/Vidy embed
+        //    harvest (deadline-bounded so a slow page cannot starve
+        //    the other legs), then VidBolt (best-effort, budgeted).
         val seen = mutableSetOf<String>()
         var emitted = 0
         if (USE_VIDLINK) {
@@ -292,7 +293,7 @@ class %%PREFIX%%Provider : TmdbProvider() {
             }
         }
         try {
-            emitted += resolveEmbedLeg(tmdbId, isTv, s, e, seen, callback)
+            emitted += resolveEmbedLeg(tmdbId, isTv, s, e, buildPageUrl(tmdbId, isTv, s, e, identity.first, identity.second), seen, callback)
         } catch (ex: CancellationException) {
             throw ex
         } catch (ex: Throwable) {
@@ -407,30 +408,97 @@ class %%PREFIX%%Provider : TmdbProvider() {
     // harvest direct media URLs from its HTML (plus one iframe level),
     // mirroring generic embed resolvers. The embed URL carries the
     // TMDB ID directly, so resolved content stays exact.
+    // Embed-harvest leg: (1) site-native -- harvest the title page for
+    // this exact TMDB ID, follow its watch/play link(s), then one
+    // iframe level; (2) generic Vidy embed fallback. All URLs are
+    // derived from ID-addressed pages, so content stays exact.
     private suspend fun resolveEmbedLeg(
         tmdbId: Int,
         isTv: Boolean,
         season: Int?,
         episode: Int?,
+        pageUrl: String,
         seen: MutableSet<String>,
         callback: (ExtractorLink) -> Unit
     ): Int {
-        val pageUrl = if (isTv) {
-            "$VIDY_BASE/tv/$tmdbId/$season/$episode?color=DC2626"
-        } else {
-            "$VIDY_BASE/movie/$tmdbId?color=DC2626"
-        }
-        val html = withTimeoutOrNull(25_000) { fetchEmbedHtml(pageUrl) } ?: return 0
-        var urls = harvestMediaUrls(html)
-        if (urls.isEmpty()) {
-            val frame = Regex("<iframe[^>]*\\bsrc\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
-                .find(html)?.groupValues?.get(1)
-            val frameUrl = resolveAgainst(VIDY_BASE, frame)
-            if (frameUrl.isNotEmpty()) {
-                val frameHtml = withTimeoutOrNull(15_000) { fetchEmbedHtml(frameUrl) }
-                if (frameHtml != null) urls = harvestMediaUrls(frameHtml)
+        val legStart = System.currentTimeMillis()
+        var emitted = 0
+        if (pageUrl.isNotEmpty()) {
+            val titleHtml = withTimeoutOrNull(15_000) { fetchEmbedHtml(pageUrl, SITE) }
+            if (titleHtml != null) {
+                emitted += emitHarvested(
+                    harvestWithIframe(titleHtml, SITE), SITE_LABEL, SITE, seen, callback
+                )
+                val watchLinks = findWatchLinks(titleHtml, tmdbId, isTv, season, episode)
+                for (w in watchLinks.take(2)) {
+                    if (System.currentTimeMillis() - legStart > 30_000) break
+                    val wHtml = withTimeoutOrNull(15_000) { fetchEmbedHtml(w, SITE) } ?: continue
+                    emitted += emitHarvested(
+                        harvestWithIframe(wHtml, SITE), SITE_LABEL, SITE, seen, callback
+                    )
+                }
             }
         }
+        if (emitted == 0 && System.currentTimeMillis() - legStart < 30_000) {
+            val vidyUrl = if (isTv) {
+                "$VIDY_BASE/tv/$tmdbId/$season/$episode?color=DC2626"
+            } else {
+                "$VIDY_BASE/movie/$tmdbId?color=DC2626"
+            }
+            val vHtml = withTimeoutOrNull(20_000) { fetchEmbedHtml(vidyUrl, VIDY_BASE) }
+            if (vHtml != null) {
+                emitted += emitHarvested(
+                    harvestWithIframe(vHtml, VIDY_BASE), VIDY_LABEL, VIDY_BASE, seen, callback
+                )
+            }
+        }
+        return emitted
+    }
+
+    private suspend fun harvestWithIframe(html: String, base: String): List<String> {
+        val direct = harvestMediaUrls(html)
+        if (direct.isNotEmpty()) return direct
+        val frame = Regex("<iframe[^>]*\\bsrc\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+            .find(html)?.groupValues?.get(1) ?: return direct
+        val frameUrl = resolveAgainst(base, frame)
+        if (frameUrl.isEmpty()) return direct
+        val frameHtml = withTimeoutOrNull(15_000) { fetchEmbedHtml(frameUrl, base) } ?: return direct
+        return harvestMediaUrls(frameHtml)
+    }
+
+    private fun findWatchLinks(
+        html: String,
+        tmdbId: Int,
+        isTv: Boolean,
+        season: Int?,
+        episode: Int?
+    ): List<String> {
+        val idMatched = LinkedHashSet<String>()
+        val seMatched = LinkedHashSet<String>()
+        val hrefRe = Regex("href\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+        for (m in hrefRe.findAll(html)) {
+            val href = m.groupValues[1]
+            val lower = href.lowercase()
+            if (!lower.contains("/watch") && !lower.contains("/play") && !lower.contains("/embed")) continue
+            if (!href.contains(tmdbId.toString())) continue
+            val abs = resolveAgainst(SITE, href)
+            if (abs.isEmpty()) continue
+            idMatched.add(abs)
+            if (isTv && season != null && episode != null &&
+                href.contains(season.toString()) && href.contains(episode.toString())) {
+                seMatched.add(abs)
+            }
+        }
+        return if (seMatched.isNotEmpty()) seMatched.toList() else idMatched.toList()
+    }
+
+    private suspend fun emitHarvested(
+        urls: List<String>,
+        label: String,
+        refererBase: String,
+        seen: MutableSet<String>,
+        callback: (ExtractorLink) -> Unit
+    ): Int {
         var count = 0
         for (u in urls.take(8)) {
             val lower = u.lowercase()
@@ -441,27 +509,28 @@ class %%PREFIX%%Provider : TmdbProvider() {
             }
             val qm = Regex("(2160|1440|1080|720|480|360)\\s?p", RegexOption.IGNORE_CASE).find(u)
             val quality = qm?.groupValues?.get(1)?.let { "${it}p" } ?: ""
-            var linkName = VIDY_LABEL
+            var linkName = label
             if (quality.isNotEmpty()) linkName += " $quality"
             if (emit(seen, callback, name, linkName, u, type, qualityToInt(quality),
-                    "$VIDY_BASE/",
-                    mapOf("Referer" to "$VIDY_BASE/", "Origin" to VIDY_BASE))) {
+                    "$refererBase/",
+                    mapOf("Referer" to "$refererBase/"))) {
                 count++
             }
         }
         return count
     }
 
-    private suspend fun fetchEmbedHtml(url: String): String? {
+    private suspend fun fetchEmbedHtml(url: String, refererBase: String): String? {
         val (code, body) = fetchText(
             url,
-            mapOf("Accept" to "text/html", "Referer" to "$VIDY_BASE/", "User-Agent" to UA)
+            mapOf("Accept" to "text/html", "Referer" to "$refererBase/", "User-Agent" to UA)
         ) ?: return null
         if (code !in 200..299 || body.isEmpty()) return null
         val lower = body.lowercase()
         if (lower.contains("challenge-platform") || lower.contains("/cdn-cgi/")) return null
         return body
     }
+
 
     private fun harvestMediaUrls(html: String): List<String> {
         val out = LinkedHashSet<String>()
@@ -863,6 +932,17 @@ VERIFY_REELIX = r'''
     // TMDB id present (type/title/year consistent), 0 = search succeeded
     // but no such entry (reject), -1 = search unreachable/unparseable
     // (proceed on TMDB identity alone; backends are ID-addressed).
+    // Reelix has no TMDB-ID title page; site-native harvest is skipped
+    // (empty URL), leaving the generic embed fallback.
+    private fun buildPageUrl(
+        tmdbId: Int,
+        isTv: Boolean,
+        season: Int?,
+        episode: Int?,
+        title: String,
+        year: String
+    ): String = ""
+
     private suspend fun verifyReelixCatalog(
         tmdbId: Int,
         isTv: Boolean,
@@ -968,6 +1048,7 @@ def main():
         text = text.replace("%%BOLT_LABEL%%", bolt_label)
         text = text.replace("%%VIDLINK_LABEL%%", f"{display} VidLink")
         text = text.replace("%%VIDY_LABEL%%", f"{display} Vidy")
+        text = text.replace("%%SITE_LABEL%%", f"{display} Site")
         text = text.replace("%%USE_VIDLINK%%", "true" if use_vidlink else "false")
         text = text.replace("%%VERIFY_CALL%%", verify_call)
         text = text.replace("%%VERIFY_FUNCS%%", verify_funcs)
