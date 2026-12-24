@@ -1574,7 +1574,6 @@ fun PlayerScreen(
             LaunchedEffect(Unit) { viewModel.loadEpisodes() }
             TouchPlayerControls(
                 viewModel = viewModel,
-                onRecommendationClick = { rec -> onPlayRecommendation(rec, false) },
                 onExit = { exitPlayer() },
                 windowed = touchWindowed,
                 isFullscreen = touchFullscreen,
