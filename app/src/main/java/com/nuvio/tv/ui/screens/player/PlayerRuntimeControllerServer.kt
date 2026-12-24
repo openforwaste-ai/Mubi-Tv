@@ -120,7 +120,7 @@ internal suspend fun PlayerRuntimeController.prepareServerStream(stream: Stream)
     )
 }
 
-internal fun PlayerRuntimeController.tryServerFallback(): Boolean {
+internal fun PlayerRuntimeController.tryServerFallback(errorMessage: String): Boolean {
     val failedUrl = currentStreamUrl
     if (!serverPlayback.canFallback(failedUrl)) return false
     val positionMs = _playbackTimeline.value.currentPosition
@@ -129,14 +129,29 @@ internal fun PlayerRuntimeController.tryServerFallback(): Boolean {
         showRecoveryOverlay()
         val session = serverPlayback.fallback(failedUrl)
         if (session == null) {
-            _uiState.update {
-                it.copy(
-                    error = context.getString(R.string.player_error_play_stream_failed),
-                    isBuffering = false,
-                    showLoadingOverlay = false,
-                    showPauseOverlay = false
-                )
+            // The same server item could not be restarted (e.g. the
+            // server offers no transcoded version): try the next source
+            // from the loaded list instead of showing the error screen.
+            fun showError() {
+                _uiState.update {
+                    it.copy(
+                        error = errorMessage,
+                        isBuffering = false,
+                        showLoadingOverlay = false,
+                        showPauseOverlay = false
+                    )
+                }
             }
+            if (currentStreamUrl == failedUrl &&
+                tryFallbackToNextSourceAfterError(
+                    errorMessage = errorMessage,
+                    force = true,
+                    onExhausted = { showError() }
+                )
+            ) {
+                return@launch
+            }
+            showError()
             return@launch
         }
         restartServerSession(session, positionMs)

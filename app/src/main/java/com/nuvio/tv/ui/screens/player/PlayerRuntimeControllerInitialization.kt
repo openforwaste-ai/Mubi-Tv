@@ -1788,7 +1788,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                         if (attemptAutoRetry(error, detailedError)) {
                             return
                         }
-                        if (tryServerFallback()) {
+                        if (tryServerFallback(detailedError)) {
                             return
                         }
                         if (!audioDrmFailure && tryNextStream(detailedError)) return
