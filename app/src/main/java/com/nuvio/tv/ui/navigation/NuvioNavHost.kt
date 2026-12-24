@@ -190,7 +190,7 @@ private fun PlaybackNavHost(
                 episodeName = media.episodeTitle,
                 contentId = media.metaId,
                 contentName = media.title,
-                manualSelection = true
+                manualSelection = false
             )
         )
     }

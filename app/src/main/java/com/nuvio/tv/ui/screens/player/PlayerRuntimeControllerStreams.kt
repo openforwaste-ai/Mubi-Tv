@@ -1343,7 +1343,7 @@ internal fun PlayerRuntimeController.playEpisodeWithCurrentServer(video: Video) 
     loadStreamsForEpisode(
         video = video,
         forceRefresh = false,
-        manualSelection = true,
+        manualSelection = false,
         preferredAddonName = _uiState.value.currentStreamAddonName
     )
 }
