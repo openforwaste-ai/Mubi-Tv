@@ -405,7 +405,7 @@ data class PlayerSettings(
     // fail to open on device) are skipped. "ANY"/0 disables a cap.
     // The default regex additionally excludes 4K/2160p/1440p labels.
     val streamAutoPlayMaxQuality: String = "1080p",
-    val streamAutoPlayMaxSizeMb: Long = 3072L,
+    val streamAutoPlayMaxSizeMb: Long = 2048L,
     val postPlayRecommendationsEnabled: Boolean = true,
     val postPlayMovieThresholdPercent: Int = DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT,
     val streamAutoPlayNextEpisodeEnabled: Boolean = false,
@@ -873,6 +873,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val migrationBackBufferDurationBumpedDoneKey = booleanPreferencesKey("migration_back_buffer_duration_bumped_done")
     private val migrationMaxBufferBumpedDoneKey = booleanPreferencesKey("migration_max_buffer_bumped_done")
     private val migrationBuffer300sDoneKey = booleanPreferencesKey("migration_buffer_300s_done")
+    private val migrationMaxSize2gbDoneKey = booleanPreferencesKey("migration_max_size_2gb_done")
     private val migrationTargetBufferSizeBumpedDoneKey = booleanPreferencesKey("migration_target_buffer_size_bumped_done")
     private val migrationAfterRebufferLoweredDoneKey = booleanPreferencesKey("migration_after_rebuffer_lowered_done")
     private val migrationBackBufferDurationReducedDoneKey = booleanPreferencesKey("migration_back_buffer_duration_reduced_done")
@@ -983,6 +984,18 @@ class PlayerSettingsDataStore @Inject constructor(
                         prefs[targetBufferSizeMbKey] = BufferSettings.DEFAULT_TARGET_BUFFER_SIZE_MB
                     }
                     prefs[migrationBuffer300sDoneKey] = true
+                }
+
+                // Default max stream size lowered from 3072MB to 2048MB:
+                // installs still on the prior default move to the new one.
+                // A deliberately chosen size is left untouched.
+                val maxSize2gbDone = prefs[migrationMaxSize2gbDoneKey] ?: false
+                if (!maxSize2gbDone) {
+                    val currentMaxSize = prefs[streamAutoPlayMaxSizeMbKey]
+                    if (currentMaxSize == null || currentMaxSize == 3072L) {
+                        prefs[streamAutoPlayMaxSizeMbKey] = 2048L
+                    }
+                    prefs[migrationMaxSize2gbDoneKey] = true
                 }
 
                 // Target buffer bump from prior 100MB default.
@@ -1227,7 +1240,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 streamAutoPlaySelectedPlugins = prefs[streamAutoPlaySelectedPluginsKey] ?: emptySet(),
                 streamAutoPlayRegex = prefs[streamAutoPlayRegexKey] ?: PlayerSettings.DEFAULT_STREAM_AUTO_PLAY_REGEX,
                 streamAutoPlayMaxQuality = prefs[streamAutoPlayMaxQualityKey] ?: "1080p",
-                streamAutoPlayMaxSizeMb = prefs[streamAutoPlayMaxSizeMbKey] ?: 3072L,
+                streamAutoPlayMaxSizeMb = prefs[streamAutoPlayMaxSizeMbKey] ?: 2048L,
                 postPlayRecommendationsEnabled = prefs[postPlayRecommendationsEnabledKey] ?: true,
                 postPlayMovieThresholdPercent = (prefs[postPlayMovieThresholdPercentKey]
                     ?: PlayerSettings.DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT).coerceIn(

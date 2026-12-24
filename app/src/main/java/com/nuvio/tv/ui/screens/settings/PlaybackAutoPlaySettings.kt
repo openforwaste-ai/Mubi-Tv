@@ -612,7 +612,7 @@ private val STREAM_MAX_SIZE_OPTIONS_MB = listOf(
 
 private fun nearestStreamMaxSizeOption(sizeMb: Long): Int {
     val current = sizeMb.coerceIn(0L, 102400L).toInt()
-    return STREAM_MAX_SIZE_OPTIONS_MB.minByOrNull { kotlin.math.abs(it - current) } ?: 3072
+    return STREAM_MAX_SIZE_OPTIONS_MB.minByOrNull { kotlin.math.abs(it - current) } ?: 2048
 }
 
 @Composable

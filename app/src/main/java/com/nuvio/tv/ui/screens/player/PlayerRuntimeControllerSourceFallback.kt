@@ -5,6 +5,8 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.data.local.PlayerSettings
+import com.nuvio.tv.data.local.StreamAutoPlayMode
+import com.nuvio.tv.data.local.StreamAutoPlaySource
 import com.nuvio.tv.domain.model.Stream
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -129,6 +131,7 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
 
     val state = _uiState.value
     val failedAddonName = currentAddonName
+    val failedStreamName = state.currentStreamName
     val failedInfoHash = state.currentStreamInfoHash ?: navigationArgs.infoHash
     sourceFallbackTriedKeys += "url:$failedUrl"
     sourceFallbackTriedKeys += sessionExcludedKeysForCurrentVideo()
@@ -165,7 +168,8 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
                 triedKeys = sourceFallbackTriedKeys,
                 failedAddonName = failedAddonName,
                 failedInfoHash = failedInfoHash,
-                failedHashes = failedHashes
+                failedHashes = failedHashes,
+                failedStreamName = failedStreamName
             )
             if (next == null) {
                 // Keep waiting while the source search is still running —
@@ -186,7 +190,14 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
             val playable = (directDebridResolver.resolveToPlayableStream(next, season, episode)
                 as? DirectDebridPlayableResult.Success)?.stream
             val url = playable?.getStreamUrl()
-            if (playable == null || url.isNullOrBlank() || url == failedUrl) {
+            // Server (and Usenet) streams carry no direct URL until
+            // switchToSourceStream prepares them, so a blank URL must not
+            // discard them — doing so skipped every PenguPlay candidate
+            // and landed on the error screen despite a loaded list.
+            val hasPlayableSource = playable != null &&
+                ((!url.isNullOrBlank() && url != failedUrl) ||
+                    playable.serverTarget != null || playable.isUsenet())
+            if (!hasPlayableSource) {
                 Log.d(PlayerRuntimeController.TAG, "Fallback source from ${next.addonName} has no playable link, trying the next one")
                 continue
             }
@@ -229,25 +240,59 @@ internal fun nextSourceFallbackCandidate(
     triedKeys: Set<String>,
     failedAddonName: String?,
     failedInfoHash: String?,
-    failedHashes: Set<String> = emptySet()
+    failedHashes: Set<String> = emptySet(),
+    failedStreamName: String? = null
 ): Stream? {
     val untried = streams.filterNot { stream ->
         stream.sourceFallbackKey() in triedKeys ||
             (failedInfoHash != null && stream.addonName == failedAddonName &&
                 stream.getEffectiveInfoHash().equals(failedInfoHash, ignoreCase = true)) ||
-            stream.getEffectiveInfoHash()?.lowercase() in failedHashes
+            stream.getEffectiveInfoHash()?.lowercase() in failedHashes ||
+            // Server streams have no URL/hash to key on, so also drop the
+            // failed stream itself by name to never re-pick it.
+            (failedStreamName != null && stream.addonName == failedAddonName &&
+                (stream.name ?: stream.addonName) == failedStreamName)
     }
-    return StreamAutoPlaySelector.selectAutoPlayStream(
+    fun select(
+        maxQuality: String,
+        maxSizeMb: Long,
+        regexPattern: String,
+        mode: StreamAutoPlayMode,
+        source: StreamAutoPlaySource
+    ): Stream? = StreamAutoPlaySelector.selectAutoPlayStream(
         streams = untried,
-        mode = settings.streamAutoPlayMode,
-        regexPattern = settings.streamAutoPlayRegex,
-        source = settings.streamAutoPlaySource,
+        mode = mode,
+        regexPattern = regexPattern,
+        source = source,
         installedAddonNames = installedAddonNames,
         selectedAddons = settings.streamAutoPlaySelectedAddons,
         selectedPlugins = settings.streamAutoPlaySelectedPlugins,
-        maxQuality = settings.streamAutoPlayMaxQuality,
-        maxSizeMb = settings.streamAutoPlayMaxSizeMb,
+        maxQuality = maxQuality,
+        maxSizeMb = maxSizeMb,
         audioLanguages = settings.streamAutoPlayAudioLanguages
+    )
+    // 1) Within the user's caps, regex, mode and source choice.
+    select(
+        settings.streamAutoPlayMaxQuality,
+        settings.streamAutoPlayMaxSizeMb,
+        settings.streamAutoPlayRegex,
+        settings.streamAutoPlayMode,
+        settings.streamAutoPlaySource
+    )?.let { return it }
+    // 2) Last resort: search the loaded list (All) — including the same
+    // server — dropping the size cap, then the quality cap, then the
+    // regex/source/mode gates, before ever showing the error screen.
+    select(
+        settings.streamAutoPlayMaxQuality, 0L, settings.streamAutoPlayRegex,
+        StreamAutoPlayMode.REGEX_MATCH, settings.streamAutoPlaySource
+    )?.let { return it }
+    select(
+        "ANY", 0L, settings.streamAutoPlayRegex,
+        StreamAutoPlayMode.REGEX_MATCH, settings.streamAutoPlaySource
+    )?.let { return it }
+    return select(
+        "ANY", 0L, "",
+        StreamAutoPlayMode.REGEX_MATCH, StreamAutoPlaySource.ALL_SOURCES
     )
 }
 
