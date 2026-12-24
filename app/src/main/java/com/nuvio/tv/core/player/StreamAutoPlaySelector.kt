@@ -17,13 +17,7 @@ import com.nuvio.tv.domain.model.scraperIdFromPluginBingeGroup
 /** Vertical-resolution estimate for a stream (2160/1080/720/480/360), or null when unknown. */
 internal fun Stream.streamQualityValueOrNull(): Int? {
     if (qualityValue > 0) return qualityValue
-    // Include the filename: server streams (Jellyfin/Emby/...) often carry
-    // their real quality only there, with a plain display name.
-    val text = listOfNotNull(
-        quality, name, title, description,
-        behaviorHints?.filename, clientResolve?.filename
-    ).joinToString(" ").lowercase()
-    return when {
+    fun valueIn(text: String): Int? = when {
         "2160" in text || "4k" in text -> 2160
         "1080" in text -> 1080
         "720" in text -> 720
@@ -31,6 +25,20 @@ internal fun Stream.streamQualityValueOrNull(): Int? {
         "360" in text -> 360
         else -> null
     }
+    // Declared fields win over the filename: a server stream labelled
+    // 1080p (its probed resolution) whose file name mislabels it 2160p
+    // must pass a 1080p cap — caps are about the real stream, while the
+    // filename still feeds the regex exclusion separately. Concatenating
+    // everything and taking the maximum made the filename's 2160p
+    // override the declared 1080p and defeated the caps fallback.
+    val declared = listOfNotNull(quality, name, title, description)
+        .joinToString(" ").lowercase()
+    valueIn(declared)?.let { return it }
+    // Server streams (Jellyfin/Emby/...) often carry their real quality
+    // only in the filename, with a plain display name.
+    val filename = listOfNotNull(behaviorHints?.filename, clientResolve?.filename)
+        .joinToString(" ").lowercase()
+    return valueIn(filename)
 }
 
 private val StreamConstraintSizeRegex = Regex("(?i)(\\d+(?:[.,]\\d+)?)\\s?(GB|GiB|MB|MiB)\\b")
