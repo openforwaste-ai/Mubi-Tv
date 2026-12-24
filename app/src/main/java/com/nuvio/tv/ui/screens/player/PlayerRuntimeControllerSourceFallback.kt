@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-private const val SOURCE_FALLBACK_POLL_COUNT = 30
+private const val SOURCE_FALLBACK_POLL_SAFETY_COUNT = 360
 private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
 
 /**
@@ -28,10 +28,24 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
         delay(timeoutSeconds * 1_000L)
         if (hasRenderedFirstFrame || currentStreamUrl != url) return@launch
         if (_uiState.value.error != null || isInBackground) return@launch
-        // The last source allowed keeps loading, as it would without the fallback.
-        if (sourceFallbackAttempts >= streamAutoPlayFallbackMaxSources) return@launch
         val message = context.getString(R.string.player_error_source_startup_timeout, timeoutSeconds)
-        if (tryFallbackToNextSourceAfterError(message)) {
+        // Every source that fails to start hands over to the next unique
+        // best-matching source (forced, so pick-origin/setting gates never
+        // turn a startup timeout straight into an error), up to the
+        // configured number of further sources. The error only surfaces
+        // once that budget is already spent.
+        if (sourceFallbackAttempts >= streamAutoPlayFallbackMaxSources) {
+            _uiState.update {
+                it.copy(
+                    error = message,
+                    isBuffering = false,
+                    showLoadingOverlay = false,
+                    showPauseOverlay = false
+                )
+            }
+            return@launch
+        }
+        if (tryFallbackToNextSourceAfterError(message, force = true)) {
             Log.w(PlayerRuntimeController.TAG, "Source showed no first frame in ${timeoutSeconds}s, falling back")
         }
     }
@@ -50,7 +64,10 @@ internal fun PlayerRuntimeController.restartSourceFallback(
     autoSelectedSourceUrl = playbackUrl.takeIf { url ->
         autoSelection != null && url.isNotBlank() && !url.startsWith("torrent://")
     }
-    sourceFallbackAttempts = autoSelection?.attempts ?: 0
+    // The further-source budget counts player-side switches only; sources
+    // the stream screen already tried stay excluded via their keys but do
+    // not consume the budget.
+    sourceFallbackAttempts = 0
     sourceFallbackTriedKeys.clear()
     autoSelection?.let { tried -> sourceFallbackTriedKeys += tried.keys }
 }
@@ -125,8 +142,21 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
         val settings = playerSettingsDataStore.playerSettings.first()
         val installedAddonNames = streamAddonsFor(videoId).map { it.displayName }.toSet()
 
+        // Torrent hashes already tried (this stream included, across every
+        // addon) so the same torrent is never picked twice.
+        val failedHashes = buildSet {
+            failedInfoHash?.lowercase()?.let { add(it) }
+            for (key in sourceFallbackTriedKeys) {
+                if (key.startsWith("torrent:")) {
+                    key.split(':').getOrNull(key.count { it == ':' } - 1)?.lowercase()?.let { add(it) }
+                }
+            }
+        }
+
         var polls = 0
         while (sourceFallbackAttempts < streamAutoPlayFallbackMaxSources) {
+            // The user switched source manually while searching: stop.
+            if (currentStreamUrl != failedUrl) return@launch
             val sources = _uiState.value
             val next = nextSourceFallbackCandidate(
                 streams = sources.sourceAllStreams,
@@ -134,12 +164,18 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
                 installedAddonNames = installedAddonNames,
                 triedKeys = sourceFallbackTriedKeys,
                 failedAddonName = failedAddonName,
-                failedInfoHash = failedInfoHash
+                failedInfoHash = failedInfoHash,
+                failedHashes = failedHashes
             )
             if (next == null) {
+                // Keep waiting while the source search is still running —
+                // however long it takes — so a slow search can never look
+                // like "no other source". The poll cap is only a safety net
+                // against a stuck loading flag.
                 val searchDone = !sources.isLoadingSourceStreams &&
-                    (sources.sourceAllStreams.isNotEmpty() || sources.sourceStreamsError != null)
-                if (searchDone || polls >= SOURCE_FALLBACK_POLL_COUNT) break
+                    (sources.sourceAllStreams.isNotEmpty() || sources.sourceStreamsError != null ||
+                        sourceStreamsFetchCompleted)
+                if (searchDone || polls >= SOURCE_FALLBACK_POLL_SAFETY_COUNT) break
                 delay(SOURCE_FALLBACK_POLL_INTERVAL_MS)
                 polls++
                 continue
@@ -192,12 +228,14 @@ internal fun nextSourceFallbackCandidate(
     installedAddonNames: Set<String>,
     triedKeys: Set<String>,
     failedAddonName: String?,
-    failedInfoHash: String?
+    failedInfoHash: String?,
+    failedHashes: Set<String> = emptySet()
 ): Stream? {
     val untried = streams.filterNot { stream ->
         stream.sourceFallbackKey() in triedKeys ||
             (failedInfoHash != null && stream.addonName == failedAddonName &&
-                stream.getEffectiveInfoHash().equals(failedInfoHash, ignoreCase = true))
+                stream.getEffectiveInfoHash().equals(failedInfoHash, ignoreCase = true)) ||
+            stream.getEffectiveInfoHash()?.lowercase() in failedHashes
     }
     return StreamAutoPlaySelector.selectAutoPlayStream(
         streams = untried,

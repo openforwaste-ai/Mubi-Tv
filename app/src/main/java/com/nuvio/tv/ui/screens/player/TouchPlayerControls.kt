@@ -869,11 +869,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (state.currentSeason != null && !windowed) {
-                        BarIcon(Icons.AutoMirrored.Filled.List, "Episodes") {
-                            send(PlayerEvent.OnShowEpisodesPanel)
-                        }
-                    }
                     BarIcon(Icons.Filled.Subtitles, "Subtitles") { send(PlayerEvent.OnShowSubtitleOverlay) }
                     // Playback speed chip: shows the current rate, opens the
                     // speed picker (0.25x-2x) shared with the audio settings.
