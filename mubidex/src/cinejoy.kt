@@ -60,6 +60,7 @@ private const val VIDBOLT_BASE = "https://vidbolt.xyz"
 private const val VIDLINK_BASE = "https://vidlink.pro"
 private const val ENC_BASE = "https://enc-dec.app"
 private const val TMDB_API_KEY = "e6333b32409e02a4a6eba6fb7ff866bb"
+private const val VIDY_LABEL = "CineJoy Vidy"
 private const val BOLT_LABEL = "CineJoy VidBolt"
 private const val VIDLINK_LABEL = "CineJoy VidLink"
 private const val USE_VIDLINK = true

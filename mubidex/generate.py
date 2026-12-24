@@ -148,6 +148,7 @@ private const val VIDBOLT_BASE = "https://vidbolt.xyz"
 private const val VIDLINK_BASE = "https://vidlink.pro"
 private const val ENC_BASE = "https://enc-dec.app"
 private const val TMDB_API_KEY = "e6333b32409e02a4a6eba6fb7ff866bb"
+private const val VIDY_LABEL = "%%VIDY_LABEL%%"
 private const val BOLT_LABEL = "%%BOLT_LABEL%%"
 private const val VIDLINK_LABEL = "%%VIDLINK_LABEL%%"
 private const val USE_VIDLINK = %%USE_VIDLINK%%
@@ -964,7 +965,7 @@ def main():
         text = text.replace("%%PREFIX%%", prefix)
         text = text.replace("%%BOLT_LABEL%%", bolt_label)
         text = text.replace("%%VIDLINK_LABEL%%", f"{display} VidLink")
-        text.replace("%%VIDY_LABEL%%", f"{display} Vidy")
+        text = text.replace("%%VIDY_LABEL%%", f"{display} Vidy")
         text = text.replace("%%USE_VIDLINK%%", "true" if use_vidlink else "false")
         text = text.replace("%%VERIFY_CALL%%", verify_call)
         text = text.replace("%%VERIFY_FUNCS%%", verify_funcs)
