@@ -7,6 +7,8 @@ import androidx.media3.common.util.UnstableApi
 import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
+import com.nuvio.tv.core.player.matchesAutoPlayRegex
+import com.nuvio.tv.core.player.matchesStreamConstraints
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
@@ -1351,10 +1353,19 @@ private fun Stream.parsedResolution(): Int? =
  * binge group), preferring the same server tag (e.g. [Pixeldrain]) as the
  * stream that is currently playing, then list order (addons order their
  * streams best-first, and the caller already sorted by source order).
+ *
+ * When [settings] carries an auto mode, the pool is first constrained
+ * exactly like the general autoplay selector: quality/size caps always,
+ * the user's regex in regex mode. A server version that breaks them
+ * (4K, oversized) must never win just because its server loaded first;
+ * when nothing in the pool fits, the full pool is used — the same
+ * fallback the selector applies. The constrained pool is then ranked
+ * with the shared best-match ranking.
  */
 private fun PlayerRuntimeController.selectPreferredServerStream(
     streams: List<Stream>,
-    preferredAddonName: String
+    preferredAddonName: String,
+    settings: PlayerSettings? = null
 ): Stream? {
     if (streams.isEmpty() || preferredAddonName.isBlank()) return null
     val state = _uiState.value
@@ -1374,6 +1385,19 @@ private fun PlayerRuntimeController.selectPreferredServerStream(
         }
     }
     if (pool.isEmpty()) return null
+    val autoSettings = settings?.takeIf { it.streamAutoPlayMode != StreamAutoPlayMode.MANUAL }
+    val constrainedPool = autoSettings?.let { s ->
+        var filtered = pool.filter {
+            it.matchesStreamConstraints(s.streamAutoPlayMaxQuality, s.streamAutoPlayMaxSizeMb)
+        }
+        if (s.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH) {
+            filtered = filtered.filter { matchesAutoPlayRegex(it, s.streamAutoPlayRegex) }
+        }
+        filtered.ifEmpty { pool }
+    } ?: pool
+    if (autoSettings != null) {
+        StreamAutoPlaySelector.selectBestMatch(constrainedPool)?.let { return it }
+    }
     // Same flavour as the episode that is playing: strongest bracket-token
     // overlap ([1080p], [DUB], codec...), then the rendition closest to the
     // current resolution (exact, then nearest above, then nearest below) --
@@ -1387,11 +1411,11 @@ private fun PlayerRuntimeController.selectPreferredServerStream(
             else -> target - res
         }
     }
-    return pool.sortedWith(
+    return constrainedPool.sortedWith(
         compareByDescending<Stream> { stream ->
             (bracketTokensOf(stream.name) + bracketTokensOf(stream.description)).count { it in currentTokens }
         }.thenBy { resolutionPenalty(it) }
-    ).firstOrNull() ?: pool.first()
+    ).firstOrNull() ?: constrainedPool.first()
 }
 
 /**
@@ -1508,18 +1532,20 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(
     val newScope = kotlinx.coroutines.CoroutineScope(scope.coroutineContext + kotlinx.coroutines.SupervisorJob())
     episodeStreamsScope = newScope
     episodeStreamsJob = newScope.launch {
-        val playerSettings = when {
-            manualSelection -> null
+        val rawPlayerSettings = when {
             hasObservedPlayerSettings -> currentPlayerSettingsForReport
             else -> playerSettingsDataStore.playerSettings.first()
         }
+        val playerSettings = if (manualSelection) null else rawPlayerSettings
         val autoPlaySettings = playerSettings?.takeIf { it.streamAutoPlayMode != StreamAutoPlayMode.MANUAL }
         _uiState.update { it.copy(isEpisodeAutoPlaySearching = autoPlaySettings != null) }
         val state = _uiState.value
         val hasCachedPayload = state.episodeAllStreams.isNotEmpty() || state.episodeStreamsError != null
         if (!forceRefresh && requestKey == episodeStreamsCacheRequestKey && hasCachedPayload) {
             if (preferredAddonName != null) {
-                val preferredStream = selectPreferredServerStream(state.episodeAllStreams, preferredAddonName)
+                val preferredStream = selectPreferredServerStream(
+                    state.episodeAllStreams, preferredAddonName, rawPlayerSettings
+                )
                 if (preferredStream != null) {
                     switchToEpisodeStream(
                         stream = preferredStream,
@@ -1641,7 +1667,7 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(
                     if (!switchedToEpisodeStream) {
                         val earlyStream = when {
                             preferredAddonName != null ->
-                                selectPreferredServerStream(allStreams, preferredAddonName)
+                                selectPreferredServerStream(allStreams, preferredAddonName, rawPlayerSettings)
                             autoPlaySettings != null && (
                                 prioritySources.isEmpty() ||
                                     addonStreams.any { it.addonName in prioritySources }
@@ -1679,7 +1705,7 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(
         if (!switchedToEpisodeStream) {
         markRemainingEpisodeSourceChipsAsError()
         val preferredStream = preferredAddonName?.let {
-            selectPreferredServerStream(_uiState.value.episodeAllStreams, it)
+            selectPreferredServerStream(_uiState.value.episodeAllStreams, it, rawPlayerSettings)
         }
         if (preferredStream != null) {
             switchToEpisodeStream(
@@ -2550,7 +2576,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                                         )
                                         selectPreferredServerStream(
                                             ordered.flattenInSearchOrder(),
-                                            _uiState.value.currentStreamAddonName.orEmpty()
+                                            _uiState.value.currentStreamAddonName.orEmpty(),
+                                            playerSettings
                                         )
                                     }
                                     else -> null

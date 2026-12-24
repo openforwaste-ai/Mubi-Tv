@@ -138,11 +138,10 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         appStartupScope.launch {
             runCatching { pluginManager.seedDefaultRepositoryIfNeeded() }
                 .onFailure { android.util.Log.w("NuvioApplication", "Default repo seed failed: ${it.message}") }
-            // One-time merge of our custom MovieBox/NetMirror stream
-            // addons into existing installs (fresh installs get them
-            // via the default addon set).
-            runCatching { addonPreferences.seedCustomStreamAddonsIfNeeded() }
-                .onFailure { android.util.Log.w("NuvioApplication", "Custom stream addon seed failed: ${it.message}") }
+            // One-time removal of the custom MovieBox/NetMirror stream
+            // addons seeded by earlier builds.
+            runCatching { addonPreferences.removeCustomStreamAddonsIfNeeded() }
+                .onFailure { android.util.Log.w("NuvioApplication", "Custom stream addon removal failed: ${it.message}") }
         }
         // Load locale synchronously so it's available before Activity.attachBaseContext.
         // SharedPreferences reads are fast (cached in memory after first access).

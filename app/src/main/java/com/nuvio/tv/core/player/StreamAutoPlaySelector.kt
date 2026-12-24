@@ -16,7 +16,12 @@ import com.nuvio.tv.domain.model.scraperIdFromPluginBingeGroup
 /** Vertical-resolution estimate for a stream (2160/1080/720/480/360), or null when unknown. */
 internal fun Stream.streamQualityValueOrNull(): Int? {
     if (qualityValue > 0) return qualityValue
-    val text = listOfNotNull(quality, name, title, description).joinToString(" ").lowercase()
+    // Include the filename: server streams (Jellyfin/Emby/...) often carry
+    // their real quality only there, with a plain display name.
+    val text = listOfNotNull(
+        quality, name, title, description,
+        behaviorHints?.filename, clientResolve?.filename
+    ).joinToString(" ").lowercase()
     return when {
         "2160" in text || "4k" in text -> 2160
         "1080" in text -> 1080
@@ -67,6 +72,62 @@ internal fun List<Stream>.filterByStreamConstraints(maxQuality: String, maxSizeM
     if (maxQuality.equals("ANY", ignoreCase = true) && maxSizeMb <= 0L) return this
     val filtered = filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
     return filtered.ifEmpty { this }
+}
+
+/**
+ * The searchable text for autoplay regex matching: everything the title
+ * page shows plus the underlying filename. The filename matters for
+ * server streams (Jellyfin/Emby/...), whose display name can be a plain
+ * resolution label or a friendly title while the real quality (2160p,
+ * 4K, ...) lives only in the file name — without it the default
+ * exclusion regex cannot see oversized server versions.
+ */
+internal fun Stream.autoPlaySearchableText(): String = buildString {
+    append(addonName).append(' ')
+    append(name.orEmpty()).append(' ')
+    append(title.orEmpty()).append(' ')
+    append(description.orEmpty()).append(' ')
+    append(getStreamUrl().orEmpty()).append(' ')
+    append(behaviorHints?.filename.orEmpty()).append(' ')
+    append(clientResolve?.filename.orEmpty())
+    if (isTorrent()) append(' ').append(infoHash.orEmpty())
+}
+
+/**
+ * Whether [stream] satisfies the user's autoplay regex, including the
+ * negative-lookahead exclusions some patterns carry (the default
+ * "everything except 4K/1440p" pattern). Shared by every auto-selection
+ * path — addons, plugins and media servers alike — so a server stream
+ * is filtered and ranked exactly like any other stream.
+ */
+internal fun matchesAutoPlayRegex(stream: Stream, regexPattern: String): Boolean {
+    val pattern = regexPattern.trim()
+
+    // Try to compile the user regex
+    val userRegex = runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.getOrNull() ?: return false
+
+    // Auto-extract exclusion patterns from negative lookaheads
+    val exclusionWords = Regex("\\(\\?![^)]*?\\(([^)]+)\\)").findAll(pattern)
+        .flatMap { match -> match.groupValues[1].split("|") }
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .toList()
+
+    val excludeRegex = if (exclusionWords.isNotEmpty()) {
+        runCatching {
+            Regex("\\b(${exclusionWords.joinToString("|")})\\b", RegexOption.IGNORE_CASE)
+        }.getOrNull()
+    } else null
+
+    val searchableText = stream.autoPlaySearchableText()
+
+    // Must match include pattern
+    if (!userRegex.containsMatchIn(searchableText)) return false
+
+    // Must NOT match exclusion pattern
+    if (excludeRegex != null && excludeRegex.containsMatchIn(searchableText)) return false
+
+    return true
 }
 
 object StreamAutoPlaySelector {
@@ -203,6 +264,17 @@ object StreamAutoPlaySelector {
     }
 
     /**
+     * Best-match pick from an already-filtered pool (caps + regex applied
+     * by the caller), using the same ranking as regex autoplay. Used when
+     * continuing playback on the current source (e.g. a media server), so
+     * the chosen version still goes through quality ranking instead of
+     * simply being the first version that source listed.
+     */
+    fun selectBestMatch(streams: List<Stream>): Stream? =
+        streams.mapIndexed { index, stream -> stream.toBestMatchCandidate(index) }
+            .minWithOrNull(bestMatchComparator)?.stream
+
+    /**
      * Exact binge group for addons. For a local plugin, the stream whose identity tokens
      * still match after the next episode's own shared words are removed.
      * Only playable streams are considered, matching the autoplay selector.
@@ -314,49 +386,15 @@ object StreamAutoPlaySelector {
             StreamAutoPlayMode.MANUAL -> null
             StreamAutoPlayMode.FIRST_STREAM -> selectionPool.firstOrNull { isPlayable(it) }
             StreamAutoPlayMode.REGEX_MATCH -> {
-                val pattern = regexPattern.trim()
-
-                // Try to compile the user regex
-                val userRegex = runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.getOrNull()
-                if (userRegex == null) return null
-
-                // Auto-extract exclusion patterns from negative lookaheads
-                val exclusionMatches = Regex("\\(\\?![^)]*?\\(([^)]+)\\)").findAll(pattern)
-
-                val exclusionWords = exclusionMatches
-                    .flatMap { match -> match.groupValues[1].split("|") }
-                    .map { it.trim() }
-                    .filter { it.isNotBlank() }
-                    .toList()
-
-                val excludeRegex = if (exclusionWords.isNotEmpty()) {
-                    runCatching {
-                        Regex("\\b(${exclusionWords.joinToString("|")})\\b", RegexOption.IGNORE_CASE)
-                    }.getOrNull()
-                } else null
+                // Regex compilation, lookahead-exclusion extraction and the
+                // searchable text (including filenames, so server streams
+                // are filtered by their real quality) live in
+                // matchesAutoPlayRegex, shared with the other
+                // auto-selection paths.
 
                 // 1. Build list of ALL regex‑matching streams
                 val matchingStreams = selectionPool.filter { stream ->
-                    if (!isPlayable(stream)) return@filter false
-
-                    val searchableText = buildString {
-                        append(stream.addonName).append(' ')
-                        append(stream.name.orEmpty()).append(' ')
-                        append(stream.title.orEmpty()).append(' ')
-                        append(stream.description.orEmpty()).append(' ')
-                        append(stream.getStreamUrl().orEmpty())
-                        if (stream.isTorrent()) append(' ').append(stream.infoHash.orEmpty())
-                    }
-
-                    // Must match include pattern
-                    if (!userRegex.containsMatchIn(searchableText)) return@filter false
-
-                    // Must NOT match exclusion pattern
-                    if (excludeRegex != null && excludeRegex.containsMatchIn(searchableText)) {
-                        return@filter false
-                    }
-
-                    true
+                    isPlayable(stream) && matchesAutoPlayRegex(stream, regexPattern)
                 }
 
                 if (matchingStreams.isEmpty()) return null

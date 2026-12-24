@@ -9,6 +9,8 @@ import com.nuvio.tv.domain.model.pluginBingeGroup
 import com.nuvio.tv.domain.model.StreamBehaviorHints
 import com.nuvio.tv.domain.model.StreamDebridCacheState
 import com.nuvio.tv.domain.model.StreamDebridCacheStatus
+import com.nuvio.tv.data.mediaserver.ServerItemRef
+import com.nuvio.tv.data.mediaserver.ServerPlaybackTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -673,6 +675,135 @@ class StreamAutoPlaySelectorTest {
             addons = setOf(com.nuvio.tv.core.usenet.BuiltInUsenetService.GROUP_NAME), plugins = setOf("Other")))
     }
 
+    @Test
+    fun `regex mode excludes server stream by filename quality`() {
+        // Server streams often show a plain display name while the real
+        // quality lives only in the filename; the default exclusion
+        // regex must still see it (maxQuality ANY isolates the regex path).
+        val server4k = stream(
+            addonName = "Jellyfin · PenguPlay",
+            name = "HEVC MKV",
+            filename = "Dune.Part.Three.2026.2160p.WEB-DL.mkv",
+            videoSize = 1_000_000_000L,
+            serverTarget = serverTarget()
+        )
+        val addon1080 = stream(
+            addonName = "AddonA",
+            url = "https://example.com/a.m3u8",
+            name = "Movie 1080p WEB-DL"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(server4k, addon1080),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "^(?!.*\\b(4k|2160p|1440p)\\b).*$",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "ANY",
+            maxSizeMb = 3072L
+        )
+
+        assertEquals(addon1080, selected)
+    }
+
+    @Test
+    fun `caps exclude oversized server stream when a fitting stream exists`() {
+        val serverBig = stream(
+            addonName = "Jellyfin · PenguPlay",
+            name = "1080p MKV",
+            filename = "Dune.Part.Three.2026.1080p.WEB-DL.mkv",
+            videoSize = 4_650_000_000L,
+            serverTarget = serverTarget()
+        )
+        val addonFits = stream(
+            addonName = "AddonA",
+            url = "https://example.com/a.m3u8",
+            name = "Movie 1080p WEB-DL",
+            videoSize = 1_500_000_000L
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(serverBig, addonFits),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "1080p",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "1080p",
+            maxSizeMb = 3072L
+        )
+
+        assertEquals(addonFits, selected)
+    }
+
+    @Test
+    fun `first stream mode respects caps for a server stream listed first`() {
+        val serverBig = stream(
+            addonName = "Jellyfin · PenguPlay",
+            name = "1080p MKV",
+            filename = "Dune.Part.Three.2026.1080p.WEB-DL.mkv",
+            videoSize = 4_650_000_000L,
+            serverTarget = serverTarget()
+        )
+        val addonFits = stream(
+            addonName = "AddonA",
+            url = "https://example.com/a.m3u8",
+            name = "Movie 720p WEB-DL",
+            videoSize = 1_400_000_000L
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(serverBig, addonFits),
+            mode = StreamAutoPlayMode.FIRST_STREAM,
+            regexPattern = "",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "1080p",
+            maxSizeMb = 3072L
+        )
+
+        assertEquals(addonFits, selected)
+    }
+
+    @Test
+    fun `server stream that fits caps and regex can still win best match`() {
+        val server1080 = stream(
+            addonName = "Jellyfin · PenguPlay",
+            name = "1080p MKV",
+            filename = "Dune.Part.Three.2026.1080p.WEB-DL.mkv",
+            videoSize = 1_500_000_000L,
+            serverTarget = serverTarget()
+        )
+        val addon720 = stream(
+            addonName = "AddonA",
+            url = "https://example.com/a.m3u8",
+            name = "Movie 720p WEB-DL",
+            videoSize = 1_400_000_000L
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(addon720, server1080),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "1080p|720p",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "1080p",
+            maxSizeMb = 3072L
+        )
+
+        assertEquals(server1080, selected)
+    }
+
+    private fun serverTarget(): ServerPlaybackTarget =
+        ServerPlaybackTarget(ServerItemRef("connection-1", "item-1"), "media-source-1")
+
     private fun stream(
         addonName: String,
         url: String? = null,
@@ -682,7 +813,9 @@ class StreamAutoPlaySelectorTest {
         cacheState: StreamDebridCacheState? = null,
         ytId: String? = null,
         externalUrl: String? = null,
-        filename: String? = null
+        filename: String? = null,
+        videoSize: Long? = null,
+        serverTarget: ServerPlaybackTarget? = null
     ): Stream = Stream(
         name = name,
         title = null,
@@ -697,10 +830,12 @@ class StreamAutoPlaySelectorTest {
             bingeGroup = bingeGroup,
             countryWhitelist = null,
             proxyHeaders = null,
+            videoSize = videoSize,
             filename = filename
         ),
         addonName = addonName,
         addonLogo = null,
+        serverTarget = serverTarget,
         debridCacheStatus = cacheState?.let {
             StreamDebridCacheStatus(
                 providerId = "torbox",
