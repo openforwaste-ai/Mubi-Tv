@@ -899,7 +899,11 @@ class StreamScreenViewModel @Inject constructor(
             // first 720p) before the best arrived is locked in. If all
             // addons finish first, selection runs immediately on the
             // complete pool. An explicit Instant timeout opts out.
+            // Exception: a "good enough" match (HD + Remux/Blu-ray/WEB-DL,
+            // see StreamAutoPlaySelector.isGoodEnoughForEarlyPlay) locks
+            // in immediately, skipping the grace wait entirely.
             var firstRegexMatchAtMs: Long? = null
+            var goodEnoughEarlyPlayStream: Stream? = null
             fun isBestMatchGracePending(): Boolean {
                 if (playerSettings.streamAutoPlayMode != StreamAutoPlayMode.REGEX_MATCH) return false
                 val first = firstRegexMatchAtMs ?: return false
@@ -1010,28 +1014,15 @@ class StreamScreenViewModel @Inject constructor(
                 // configured timeout has elapsed. This gives slower addons a
                 // chance to return higher-quality streams before the selector
                 // picks from whatever is available.
-                val shouldAutoSelect = !autoPlayHandledForSession && !resolvedAutoPlayTarget && isAllLoaded
-                val selectedAutoPlayStream = if (earlyBingeGroupMatch != null) {
-                    earlyBingeGroupMatch
-                } else if (!shouldAutoSelect) {
-                    null
-                } else {
-                    StreamAutoPlaySelector.selectAutoPlayStream(
-                        streams = allStreams,
-                        mode = playerSettings.streamAutoPlayMode,
-                        regexPattern = playerSettings.streamAutoPlayRegex,
-                        source = playerSettings.streamAutoPlaySource,
-                        installedAddonNames = installedAddonOrder.toSet(),
-                        selectedAddons = playerSettings.streamAutoPlaySelectedAddons,
-                        selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
-                        preferredBingeGroup = persistedBingeGroup,
-                        preferBingeGroupInSelection = persistedBingeGroup != null,
-                        maxQuality = playerSettings.streamAutoPlayMaxQuality,
-                        maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
-                    )
-                }
-                if (!isAllLoaded && directFlowActive && firstRegexMatchAtMs == null &&
-                    earlyBingeGroupMatch == null && selectedAutoPlayStream == null &&
+                // Probe the partial pool before locking anything in: the
+                // first regex match starts the grace window, but a
+                // good-enough match (HD + top prefix) is locked in
+                // immediately as an early play, skipping grace. Probing
+                // continues while grace is pending so a later-arriving
+                // good-enough stream still triggers early play.
+                if (!isAllLoaded && directFlowActive &&
+                    (firstRegexMatchAtMs == null || isBestMatchGracePending()) &&
+                    earlyBingeGroupMatch == null &&
                     playerSettings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH &&
                     playerSettings.streamAutoPlayTimeoutSeconds != 0
                 ) {
@@ -1049,10 +1040,36 @@ class StreamScreenViewModel @Inject constructor(
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
                     )
                     if (probe != null) {
-                        firstRegexMatchAtMs = android.os.SystemClock.elapsedRealtime()
+                        if (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe)) {
+                            goodEnoughEarlyPlayStream = probe
+                        } else if (firstRegexMatchAtMs == null) {
+                            firstRegexMatchAtMs = android.os.SystemClock.elapsedRealtime()
+                        }
                     }
                 }
 
+                val shouldAutoSelect = !autoPlayHandledForSession && !resolvedAutoPlayTarget && isAllLoaded
+                val selectedAutoPlayStream = if (earlyBingeGroupMatch != null) {
+                    earlyBingeGroupMatch
+                } else if (goodEnoughEarlyPlayStream != null && !autoPlayHandledForSession && !resolvedAutoPlayTarget) {
+                    goodEnoughEarlyPlayStream
+                } else if (!shouldAutoSelect) {
+                    null
+                } else {
+                    StreamAutoPlaySelector.selectAutoPlayStream(
+                        streams = allStreams,
+                        mode = playerSettings.streamAutoPlayMode,
+                        regexPattern = playerSettings.streamAutoPlayRegex,
+                        source = playerSettings.streamAutoPlaySource,
+                        installedAddonNames = installedAddonOrder.toSet(),
+                        selectedAddons = playerSettings.streamAutoPlaySelectedAddons,
+                        selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
+                        preferredBingeGroup = persistedBingeGroup,
+                        preferBingeGroupInSelection = persistedBingeGroup != null,
+                        maxQuality = playerSettings.streamAutoPlayMaxQuality,
+                        maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
+                    )
+                }
                 if (selectedAutoPlayStream != null) {
                     resolvedAutoPlayTarget = true
                 }

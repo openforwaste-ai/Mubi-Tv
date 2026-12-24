@@ -12,7 +12,9 @@ import com.nuvio.tv.domain.model.StreamDebridCacheStatus
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.data.mediaserver.ServerPlaybackTarget
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StreamAutoPlaySelectorTest {
@@ -889,6 +891,61 @@ class StreamAutoPlaySelectorTest {
 
         assertEquals(hdrip, select(listOf(hdtv, hdrip)))
         assertEquals(webrip, select(listOf(hdrip, webrip)))
+    }
+
+    @Test
+    fun `early play bar accepts HD streams with top prefixes`() {
+        assertTrue(
+            StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(
+                stream(addonName = "AddonA", name = "Movie 720p BluRay")
+            )
+        )
+        assertTrue(
+            StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(
+                stream(addonName = "AddonA", name = "Movie 720p REMUX")
+            )
+        )
+        assertTrue(
+            StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(
+                stream(addonName = "AddonA", name = "Movie 1080p WEB-DL")
+            )
+        )
+    }
+
+    @Test
+    fun `early play bar rejects lower prefixes and sub-HD streams`() {
+        assertFalse(
+            StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(
+                stream(addonName = "AddonA", name = "Movie 720p WEBRip")
+            )
+        )
+        assertFalse(
+            StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(
+                stream(addonName = "AddonA", name = "Movie 1080p HDRip")
+            )
+        )
+        assertFalse(
+            StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(
+                stream(addonName = "AddonA", name = "Movie 480p REMUX")
+            )
+        )
+        assertFalse(
+            StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(
+                stream(addonName = "AddonA", name = "Movie 1080p CAM")
+            )
+        )
+    }
+
+    @Test
+    fun `early play bar reads server stream quality from filename`() {
+        val server = stream(
+            addonName = "Jellyfin · PenguPlay",
+            name = "HEVC MKV",
+            filename = "Movie.2026.1080p.BluRay.mkv",
+            serverTarget = serverTarget()
+        )
+
+        assertTrue(StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(server))
     }
 
     private fun serverTarget(): ServerPlaybackTarget =

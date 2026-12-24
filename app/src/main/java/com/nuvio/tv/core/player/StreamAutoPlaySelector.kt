@@ -288,6 +288,19 @@ object StreamAutoPlaySelector {
             .minWithOrNull(bestMatchComparator)?.stream
 
     /**
+     * The "good enough" bar for early play: an HD stream (720p floor,
+     * same tiering as best-match) with a top release prefix — Remux,
+     * Blu-ray or WEB-DL (releaseRank >= 50). When the best match found
+     * so far reaches this bar, direct autoplay locks it in immediately
+     * instead of waiting out the best-match grace window; anything
+     * below it still gets the full grace period to be beaten.
+     */
+    fun isGoodEnoughForEarlyPlay(stream: Stream): Boolean {
+        val candidate = stream.toBestMatchCandidate(0)
+        return candidate.tier >= 1 && candidate.releaseRank >= 50
+    }
+
+    /**
      * Exact binge group for addons. For a local plugin, the stream whose identity tokens
      * still match after the next episode's own shared words are removed.
      * Only playable streams are considered, matching the autoplay selector.
