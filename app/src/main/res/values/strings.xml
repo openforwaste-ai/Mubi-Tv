@@ -1085,7 +1085,7 @@
     <string name="autoplay_all_addons">All installed addons</string>
     <string name="autoplay_allowed_plugins">Allowed Plugins</string>
     <string name="autoplay_all_plugins">All enabled plugins</string>
-    <string name="autoplay_regex_placeholder">No pattern set. Example: 4K|2160p|Remux</string>
+    <string name="autoplay_regex_placeholder">No pattern set. Example: ^(?!.*\\b(4k|2160p|1440p)\\b).*$</string>
     <string name="autoplay_regex_title">Regex Pattern</string>
     <string name="autoplay_max_quality">Maximum quality</string>
     <string name="autoplay_max_size">Maximum size</string>

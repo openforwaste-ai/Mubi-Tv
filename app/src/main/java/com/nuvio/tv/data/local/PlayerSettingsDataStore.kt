@@ -390,16 +390,17 @@ data class PlayerSettings(
     val frameRateMatchingMode: FrameRateMatchingMode = FrameRateMatchingMode.OFF,
     val resolutionMatchingEnabled: Boolean = false,
     // Stream selection settings
-    val streamAutoPlayMode: StreamAutoPlayMode = StreamAutoPlayMode.MANUAL,
+    val streamAutoPlayMode: StreamAutoPlayMode = StreamAutoPlayMode.REGEX_MATCH,
     val streamAutoPlaySource: StreamAutoPlaySource = StreamAutoPlaySource.ALL_SOURCES,
     val streamAutoPlaySelectedAddons: Set<String> = emptySet(),
     val streamAutoPlaySelectedPlugins: Set<String> = emptySet(),
-    val streamAutoPlayRegex: String = "",
+    val streamAutoPlayRegex: String = DEFAULT_STREAM_AUTO_PLAY_REGEX,
     // Autoplay/display constraints with dropdown defaults: cap quality
-    // at 1080p and size at 4 GB so oversized 4K releases (which often
+    // at 1080p and size at 3 GB so oversized 4K releases (which often
     // fail to open on device) are skipped. "ANY"/0 disables a cap.
+    // The default regex additionally excludes 4K/2160p/1440p labels.
     val streamAutoPlayMaxQuality: String = "1080p",
-    val streamAutoPlayMaxSizeMb: Long = 4096L,
+    val streamAutoPlayMaxSizeMb: Long = 3072L,
     val postPlayRecommendationsEnabled: Boolean = true,
     val postPlayMovieThresholdPercent: Int = DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT,
     val streamAutoPlayNextEpisodeEnabled: Boolean = false,
@@ -488,6 +489,15 @@ data class PlayerSettings(
         const val DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT = 96
         const val MIN_POST_PLAY_MOVIE_THRESHOLD_PERCENT = 80
         const val MAX_POST_PLAY_MOVIE_THRESHOLD_PERCENT = 100
+        /**
+         * Default autoplay regex: match everything except 4K/2160p and
+         * 1440p releases (the selector also auto-extracts the lookahead
+         * group as an exclusion list). With the 1080p / 3 GB caps, a
+         * fresh install auto-selects the best playable stream without
+         * showing the stream-selection page; switching the mode back
+         * to Manual (or editing the pattern) remains possible.
+         */
+        const val DEFAULT_STREAM_AUTO_PLAY_REGEX = "^(?!.*\\b(4k|2160p|1440p)\\b).*$"
 
         const val STREAM_AUTOPLAY_TIMEOUT_UNLIMITED = Int.MAX_VALUE
 
@@ -1179,15 +1189,15 @@ class PlayerSettingsDataStore @Inject constructor(
                 resolutionMatchingEnabled = prefs[resolutionMatchingEnabledKey] ?: false,
                 streamAutoPlayMode = prefs[streamAutoPlayModeKey]?.let {
                     runCatching { StreamAutoPlayMode.valueOf(it) }.getOrDefault(StreamAutoPlayMode.MANUAL)
-                } ?: StreamAutoPlayMode.MANUAL,
+                } ?: StreamAutoPlayMode.REGEX_MATCH,
                 streamAutoPlaySource = prefs[streamAutoPlaySourceKey]?.let {
                     runCatching { StreamAutoPlaySource.valueOf(it) }.getOrDefault(StreamAutoPlaySource.ALL_SOURCES)
                 } ?: StreamAutoPlaySource.ALL_SOURCES,
                 streamAutoPlaySelectedAddons = prefs[streamAutoPlaySelectedAddonsKey] ?: emptySet(),
                 streamAutoPlaySelectedPlugins = prefs[streamAutoPlaySelectedPluginsKey] ?: emptySet(),
-                streamAutoPlayRegex = prefs[streamAutoPlayRegexKey] ?: "",
+                streamAutoPlayRegex = prefs[streamAutoPlayRegexKey] ?: DEFAULT_STREAM_AUTO_PLAY_REGEX,
                 streamAutoPlayMaxQuality = prefs[streamAutoPlayMaxQualityKey] ?: "1080p",
-                streamAutoPlayMaxSizeMb = prefs[streamAutoPlayMaxSizeMbKey] ?: 4096L,
+                streamAutoPlayMaxSizeMb = prefs[streamAutoPlayMaxSizeMbKey] ?: 3072L,
                 postPlayRecommendationsEnabled = prefs[postPlayRecommendationsEnabledKey] ?: true,
                 postPlayMovieThresholdPercent = (prefs[postPlayMovieThresholdPercentKey]
                     ?: PlayerSettings.DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT).coerceIn(

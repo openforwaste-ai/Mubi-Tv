@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -765,6 +767,54 @@ private fun LazyListScope.browse(
         )
     }
     var row = 0
+    if (recent.isNotEmpty()) {
+        val index = row++
+        item(key = "browse_recent", contentType = "recent") {
+            var menuForQuery by remember { mutableStateOf<String?>(null) }
+            BrowseRow(stringResource(R.string.search_recent_title), 90.dp, { onRow(index) }, gap = 10.dp) {
+                itemsIndexed(recent, key = { _, text -> text }) { position, text ->
+                    Box {
+                        Pill(
+                            text = buildAnnotatedString { append(text) },
+                            requester = requester("recent:$text"),
+                            onClick = { act().onPick(text) },
+                            // Long-press offers explicit delete actions
+                            // instead of deleting immediately.
+                            onHold = { menuForQuery = text },
+                            modifier = if (position == 0) Modifier.onMove(startKey(), toKeys) else Modifier
+                        )
+                        DropdownMenu(
+                            expanded = menuForQuery == text,
+                            onDismissRequest = { menuForQuery = null }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_delete)) },
+                                onClick = {
+                                    menuForQuery = null
+                                    act().onForget(text)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.search_recent_clear)) },
+                                onClick = {
+                                    menuForQuery = null
+                                    act().onForgetAll()
+                                }
+                            )
+                        }
+                    }
+                }
+                item(key = "\u0000clear") {
+                    Pill(
+                        text = stringResource(R.string.search_recent_clear).let { buildAnnotatedString { append(it) } },
+                        requester = requester("recent:\u0000clear"),
+                        onClick = { toKeys(); act().onForgetAll() },
+                        icon = null
+                    )
+                }
+            }
+        }
+    }
     if (topics.genres.isNotEmpty()) {
         val index = row++
         item(key = "browse_genres", contentType = "tiles") {
@@ -794,30 +844,6 @@ private fun LazyListScope.browse(
                         onClick = { onTopic(key, topic, topic.genre) },
                         requester = requester(key),
                         modifier = if (position == 0) Modifier.onMove(startKey(), toKeys) else Modifier
-                    )
-                }
-            }
-        }
-    }
-    if (recent.isNotEmpty()) {
-        val index = row
-        item(key = "browse_recent", contentType = "recent") {
-            BrowseRow(stringResource(R.string.search_recent_title), 90.dp, { onRow(index) }, gap = 10.dp) {
-                itemsIndexed(recent, key = { _, text -> text }) { position, text ->
-                    Pill(
-                        text = buildAnnotatedString { append(text) },
-                        requester = requester("recent:$text"),
-                        onClick = { act().onPick(text) },
-                        onHold = { act().onForget(text) },
-                        modifier = if (position == 0) Modifier.onMove(startKey(), toKeys) else Modifier
-                    )
-                }
-                item(key = "\u0000clear") {
-                    Pill(
-                        text = stringResource(R.string.search_recent_clear).let { buildAnnotatedString { append(it) } },
-                        requester = requester("recent:\u0000clear"),
-                        onClick = { toKeys(); act().onForgetAll() },
-                        icon = null
                     )
                 }
             }

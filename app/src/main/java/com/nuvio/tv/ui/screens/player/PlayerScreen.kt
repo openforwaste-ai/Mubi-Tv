@@ -137,6 +137,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -1217,6 +1218,17 @@ fun PlayerScreen(
         } else {
             Modifier.fillMaxSize()
         }
+        // Bottom-section counterpart: popups opened from the panel below
+        // the video box (sources/episodes) stay below the box while
+        // windowed instead of sliding over the whole screen.
+        val windowedBottomOverlayBox = if (touchWindowed) {
+            Modifier.align(Alignment.TopStart)
+                .padding(top = windowedBoxHeightDp)
+                .fillMaxSize()
+                .clipToBounds()
+        } else {
+            Modifier.fillMaxSize()
+        }
         val playerSurfaceModifier = if (touchWindowed) {
             Modifier.align(Alignment.TopCenter)
                 .width(windowedBoxWidthDp)
@@ -2089,8 +2101,7 @@ fun PlayerScreen(
             exit = fadeOut(animationSpec = tween(120))
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = windowedOverlayBox
                     .background(Color.Black.copy(alpha = 0.45f))
             )
         }
@@ -2101,7 +2112,7 @@ fun PlayerScreen(
             modifier = playerControlsDim
         ) {
             val chaptersTimeline by viewModel.playbackTimeline.collectAsState()
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = windowedOverlayBox) {
                 ChaptersSidePanel(
                     chapters = uiState.chapters,
                     positionMs = chaptersTimeline.currentPosition,
@@ -2135,8 +2146,7 @@ fun PlayerScreen(
         ) {
             // Scrim (fades in/out, no slide)
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = windowedBottomOverlayBox
                     .background(Color.Black.copy(alpha = 0.45f))
             )
         }
@@ -2149,7 +2159,7 @@ fun PlayerScreen(
             exit = sheetExit,
             modifier = playerControlsDim
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = windowedBottomOverlayBox) {
                 com.nuvio.tv.ui.components.CinemaMenuScroll {
                 EpisodesSidePanel(
                     uiState = uiState,
@@ -2181,8 +2191,7 @@ fun PlayerScreen(
             exit = fadeOut(animationSpec = tween(120))
 ) {
     Box(
-        modifier = Modifier
-            .fillMaxSize()
+        modifier = windowedBottomOverlayBox
                     .background(Color.Black.copy(alpha = 0.45f))
             )
         }
@@ -2194,7 +2203,7 @@ fun PlayerScreen(
             exit = sheetExit,
             modifier = playerControlsDim
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = windowedBottomOverlayBox) {
                 com.nuvio.tv.ui.components.CinemaMenuScroll {
                 StreamSourcesSidePanel(
                     uiState = uiState,
@@ -2211,7 +2220,8 @@ fun PlayerScreen(
                     onAddonFilterSelected = { viewModel.onEvent(PlayerEvent.OnSourceAddonFilterSelected(it)) },
                     onStreamSelected = { viewModel.onEvent(PlayerEvent.OnSourceStreamSelected(it)) },
                     onExpandStreams = { viewModel.controller.expandSourceFilteredStreamsIfNeeded() },
-                    modifier = Modifier.align(Alignment.CenterEnd)
+                    modifier = if (touchWindowed) Modifier.align(Alignment.BottomEnd)
+                        else Modifier.align(Alignment.CenterEnd)
                 )
                 }
             }
@@ -2223,8 +2233,7 @@ fun PlayerScreen(
             exit = fadeOut(animationSpec = tween(120))
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = windowedOverlayBox
                     .background(Color.Black.copy(alpha = 0.45f))
             )
         }
@@ -2241,7 +2250,7 @@ fun PlayerScreen(
             ),
             modifier = playerControlsDim
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = windowedOverlayBox) {
                 PartyPanel(
                     state = partyState,
                     profile = partyProfile,
@@ -2287,8 +2296,7 @@ fun PlayerScreen(
             exit = fadeOut(animationSpec = tween(120))
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = windowedOverlayBox
                     .background(Color.Black.copy(alpha = 0.35f))
             )
         }
@@ -2410,7 +2418,7 @@ fun PlayerScreen(
                 .then(playerControlsDim)
         ) {
             val subtitleSyncTimeline by viewModel.playbackTimeline.collectAsState()
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = windowedOverlayBox) {
                 lastSubtitleSyncPanel?.let { panel ->
                     SubtitleSyncSidePanel(
                         panel = panel,
@@ -2469,7 +2477,10 @@ fun PlayerScreen(
                 titles = uiState.discTitles,
                 currentTitle = uiState.currentDiscTitle,
                 onTitleSelected = { viewModel.onEvent(PlayerEvent.OnSelectDiscTitle(it)) },
-                onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) }
+                onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
+                windowedOverlayModifier = if (touchWindowed) windowedOverlayBox else null,
+                windowedMaxWidth = windowedBoxWidthDp,
+                windowedMaxHeight = windowedBoxHeightDp
             )
         }
 
@@ -2478,7 +2489,10 @@ fun PlayerScreen(
                 currentSpeed = uiState.playbackSpeed,
                 onSpeedSelected = { viewModel.onEvent(PlayerEvent.OnSetPlaybackSpeed(it)) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                brightness = uiState.playerControlsBrightness
+                brightness = uiState.playerControlsBrightness,
+                windowedOverlayModifier = if (touchWindowed) windowedOverlayBox else null,
+                windowedMaxWidth = windowedBoxWidthDp,
+                windowedMaxHeight = windowedBoxHeightDp
             )
         }
     }
@@ -4729,7 +4743,10 @@ private fun SpeedSelectionDialog(
     currentSpeed: Float,
     onSpeedSelected: (Float) -> Unit,
     onDismiss: () -> Unit,
-    brightness: Float = 1f
+    brightness: Float = 1f,
+    windowedOverlayModifier: Modifier? = null,
+    windowedMaxWidth: Dp = Dp.Unspecified,
+    windowedMaxHeight: Dp = Dp.Unspecified
 ) {
     val selectedIndex = remember(currentSpeed) {
         PLAYBACK_SPEEDS.indices.minByOrNull { index ->
@@ -4745,7 +4762,12 @@ private fun SpeedSelectionDialog(
         runCatching { speedFocusRequesters[selectedIndex].requestFocus() }
     }
 
-    NuvioDialogWindow(onDismissRequest = onDismiss) {
+    NuvioDialogWindow(
+        onDismissRequest = onDismiss,
+        windowedOverlayModifier = windowedOverlayModifier,
+        windowedMaxWidth = windowedMaxWidth,
+        windowedMaxHeight = windowedMaxHeight
+    ) {
         // The dialog is its own window, so the player's controls dim does not reach it.
         Box(
             modifier = Modifier
@@ -4789,7 +4811,10 @@ private fun DiscTitlesDialog(
     titles: List<DiscTitle>,
     currentTitle: String?,
     onTitleSelected: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    windowedOverlayModifier: Modifier? = null,
+    windowedMaxWidth: Dp = Dp.Unspecified,
+    windowedMaxHeight: Dp = Dp.Unspecified
 ) {
     val selectedIndex = remember(titles, currentTitle) {
         titles.indexOfFirst { it.name == currentTitle }.coerceAtLeast(0)
@@ -4801,7 +4826,12 @@ private fun DiscTitlesDialog(
         runCatching { focusRequesters[selectedIndex].requestFocus() }
     }
 
-    NuvioDialogWindow(onDismissRequest = onDismiss) {
+    NuvioDialogWindow(
+        onDismissRequest = onDismiss,
+        windowedOverlayModifier = windowedOverlayModifier,
+        windowedMaxWidth = windowedMaxWidth,
+        windowedMaxHeight = windowedMaxHeight
+    ) {
         Box(
             modifier = Modifier
                 .width(460.dp)
@@ -4910,9 +4940,17 @@ private fun MoreActionsDialog(
     onPlaybackSpeed: () -> Unit,
     onToggleAspectRatio: () -> Unit,
     onOpenInExternalPlayer: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    windowedOverlayModifier: Modifier? = null,
+    windowedMaxWidth: Dp = Dp.Unspecified,
+    windowedMaxHeight: Dp = Dp.Unspecified
 ) {
-    NuvioDialogWindow(onDismissRequest = onDismiss) {
+    NuvioDialogWindow(
+        onDismissRequest = onDismiss,
+        windowedOverlayModifier = windowedOverlayModifier,
+        windowedMaxWidth = windowedMaxWidth,
+        windowedMaxHeight = windowedMaxHeight
+    ) {
         Box(
             modifier = Modifier
                 .width(360.dp)

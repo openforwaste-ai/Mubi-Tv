@@ -597,6 +597,10 @@ fun SearchScreen(
             Unit
         }
         fun open(item: com.nuvio.tv.domain.model.MetaPreview, source: String) {
+            // Opening a result confirms the search: record it in history
+            // (live typing alone never writes history, so without this
+            // touch searches would leave the history permanently empty).
+            viewModel.onEvent(SearchEvent.RememberSearchFromTextInput)
             com.nuvio.tv.ui.screens.detail.CinemaShelf.set(listOf(item), source)
             HeroBackdropState.update(viewModel.getCachedBackdrop(item.id, item.apiType) ?: item.backdropUrl)
             onNavigateToDetail(item.id, item.apiType, source)
