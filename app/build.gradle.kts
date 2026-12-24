@@ -252,7 +252,7 @@ android {
         create("mobile") {
             dimension = "distribution"
             applicationId = "com.mubi.tv.mobile"
-            resValue("string", "app_name", "Mubi Tv Mobile")
+            resValue("string", "app_name", "mubi tv")
             buildConfigField("boolean", "FEATURE_PLUGINS_ENABLED", "true")
             buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")
             buildConfigField("boolean", "FEATURE_IN_APP_TRAILERS_ENABLED", "true")
@@ -267,7 +267,7 @@ android {
         create("tv") {
             dimension = "distribution"
             applicationId = "com.mubi.tv.bs"
-            resValue("string", "app_name", "Mubi TV BS")
+            resValue("string", "app_name", "mubi tv")
             buildConfigField("boolean", "FEATURE_PLUGINS_ENABLED", "true")
             buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")
             buildConfigField("boolean", "FEATURE_IN_APP_TRAILERS_ENABLED", "true")
@@ -281,7 +281,7 @@ android {
         create("tv32") {
             dimension = "distribution"
             applicationId = "com.mubi.tv.bs32"
-            resValue("string", "app_name", "Mubi TV BS 32")
+            resValue("string", "app_name", "mubi tv")
             ndk {
                 abiFilters.clear()
                 abiFilters += listOf("armeabi-v7a")
