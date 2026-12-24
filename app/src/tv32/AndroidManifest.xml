@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mubi TV BS 32 (tv32 flavor): 32-bit TV build for old TV units.
+     Leanback required, touchscreen optional — same device gating as
+     the tv flavor; tools:replace flips the main manifest's optional
+     declarations. The flavor's armeabi-v7a-only abiFilters keep the
+     APK installable on 32-bit-only devices. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="true"
+        tools:replace="android:required" />
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false"
+        tools:replace="android:required" />
+</manifest>

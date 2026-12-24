@@ -275,6 +275,23 @@ android {
             buildConfigField("boolean", "FEATURE_EXTERNAL_PLAYBACK_KEEP_ALIVE_ENABLED", "true")
             buildConfigField("boolean", "FEATURE_CUSTOM_SERVER_CONNECTIONS_ENABLED", "true")
         }
+        // 32-bit TV build for old TV units that cannot run arm64 apps:
+        // same code/features as tv, armeabi-v7a native libraries only
+        // (src/tv32 manifest gates Leanback exactly like tv).
+        create("tv32") {
+            dimension = "distribution"
+            applicationId = "com.mubi.tv.bs32"
+            resValue("string", "app_name", "Mubi TV BS 32")
+            ndk {
+                abiFilters.set(listOf("armeabi-v7a"))
+            }
+            buildConfigField("boolean", "FEATURE_PLUGINS_ENABLED", "true")
+            buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")
+            buildConfigField("boolean", "FEATURE_IN_APP_TRAILERS_ENABLED", "true")
+            buildConfigField("boolean", "FEATURE_EXTERNAL_TRAILERS_ENABLED", "true")
+            buildConfigField("boolean", "FEATURE_EXTERNAL_PLAYBACK_KEEP_ALIVE_ENABLED", "true")
+            buildConfigField("boolean", "FEATURE_CUSTOM_SERVER_CONNECTIONS_ENABLED", "true")
+        }
     }
 
     if (enableDoviNative) {
@@ -423,7 +440,7 @@ android {
         // main references PluginManager & co. directly and KSP fails
         // without them. Only the java dir is shared; full's
         // AndroidManifest (updater components) stays full-only.
-        listOf("mobile", "tv").forEach { flavor ->
+        listOf("mobile", "tv", "tv32").forEach { flavor ->
             getByName(flavor) {
                 java.srcDir("src/full/java")
             }
@@ -728,9 +745,9 @@ dependencies {
 
     add("fullImplementation", "org.webjars.npm:crypto-js:4.2.0")
 
-    // Mobile/TV variants carry the same plugin stack as full (the
+    // Mobile/TV/TV32 variants carry the same plugin stack as full (the
     // fullImplementation configurations above only apply to full).
-    listOf("mobile", "tv").forEach { flavor ->
+    listOf("mobile", "tv", "tv32").forEach { flavor ->
         add("${flavor}Implementation", files("libs/lib-decoder-iamf-release.aar"))
         add("${flavor}Implementation", files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))
         add("${flavor}Implementation", libs.jsoup)
