@@ -1,10 +1,10 @@
 <div align="center">
 
-# Nuvio TV Cinema
+# Mubi TV
 
-An unofficial fork of [Nuvio TV](https://github.com/NuvioMedia/NuvioTV) with a cinema-style interface for Android TV, inspired by the Apple TV app.
+Movies and series streaming for Android TV, by the Mubi TV team.
 
-[Download the latest APK](https://github.com/gadgetcue/NuvioTV-Cinema/releases/latest) · [Changelog](CHANGELOG.md)
+[Changelog](CHANGELOG.md)
 
 </div>
 
@@ -18,7 +18,7 @@ An unofficial fork of [Nuvio TV](https://github.com/NuvioMedia/NuvioTV) with a c
 
 ### Mockups
 
-Apple TV-inspired mockups built from the latest app screenshots (based on Nuvio TV, GPL-3.0).
+Apple TV-inspired mockups built from the latest app screenshots.
 
 ![Cinema TV mockup](docs/mockups/banners/nuviotv-tv-mockup-cinema.png)
 
@@ -59,13 +59,8 @@ Copy `local.example.properties` to `local.properties`, fill in your own values, 
 
 ## Credits
 
-- Cinema fork by [@gadgetcue](https://github.com/gadgetcue).
-- Nuvio TV and everything it is built on is the work of [NuvioMedia and its contributors](https://github.com/NuvioMedia/NuvioTV/graphs/contributors).
-
-- The design is inspired by the Apple TV app. This project is not affiliated with Apple.
-
-Please report problems with this fork here, not to NuvioMedia.
+- Made by the Mubi TV team.
 
 ## License
 
-[GNU General Public License v3.0](LICENSE), the same as the original.
+[GNU General Public License v3.0](LICENSE).
