@@ -76,9 +76,24 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var serverRepository: ServerRepository
 
     /**
+     * One-time disable of the seeded PenguPlay Jellyfin connection
+     * (kept, not removed): playback now uses the PenguPlay addon, whose
+     * stable URLs also let the disk cache hit across sessions. Runs
+     * once, so manually re-enabling the server in settings is respected.
+     */
+    private fun disableSeededPenguPlayServer(prefs: android.content.SharedPreferences) {
+        if (prefs.getBoolean("penguplay_server_disabled_v1", false)) return
+        serverRepository.uiState.value.connections
+            .filter { it.providerId == DefaultServerSeed.PROVIDER_ID }
+            .forEach { serverRepository.setEnabled(it.id, enabled = false) }
+        prefs.edit().putBoolean("penguplay_server_disabled_v1", true).apply()
+    }
+
+    /**
      * One-time first-launch sign-in to the personal default Jellyfin
-     * server (see [DefaultServerSeed]) so it is connected and preferred
-     * out of the box. Runs at most once per install: the done-flag is
+     * server (see [DefaultServerSeed]) so it is connected out of the
+     * box, then disabled once (see [disableSeededPenguPlayServer]) in
+     * favor of the PenguPlay addon. Runs at most once per install: the done-flag is
      * persisted after the attempt, an already-connected server for the
      * address is left untouched, and removing the server later in
      * settings is never undone by re-seeding.
@@ -94,7 +109,10 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
                 .forEach { serverRepository.setCatalogMetadata(it.id, enabled = false) }
             prefs.edit().putBoolean("penguplay_catalog_metadata_off_v1", true).apply()
         }
-        if (prefs.getBoolean("default_server_seeded_v3", false)) return
+        if (prefs.getBoolean("default_server_seeded_v3", false)) {
+            disableSeededPenguPlayServer(prefs)
+            return
+        }
         val provider = serverRepository.providers
             .firstOrNull { it.id == DefaultServerSeed.PROVIDER_ID } ?: return
         // Retry a few times within this launch (first-launch network /
@@ -119,6 +137,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
                     )
                 }
                 prefs.edit().putBoolean("default_server_seeded_v3", true).apply()
+                disableSeededPenguPlayServer(prefs)
                 return
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -204,6 +223,9 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             // addons seeded by earlier builds.
             runCatching { addonPreferences.removeCustomStreamAddonsIfNeeded() }
                 .onFailure { android.util.Log.w("NuvioApplication", "Custom stream addon removal failed: ${it.message}") }
+            // One-time seeding of the PenguPlay addon.
+            runCatching { addonPreferences.seedPenguPlayAddonIfNeeded() }
+                .onFailure { android.util.Log.w("NuvioApplication", "PenguPlay addon seed failed: ${it.message}") }
             // One-time sign-in to the personal default Jellyfin server.
             runCatching { seedDefaultServerIfNeeded() }
                 .onFailure { android.util.Log.w("NuvioApplication", "Default server seed failed: ${it.message}") }

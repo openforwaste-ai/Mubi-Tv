@@ -50,6 +50,7 @@ class AddonPreferences @Inject constructor(
     private val userSetNamesKey = stringPreferencesKey("addon_user_set_names")
     private val addonEnabledStatesKey = stringPreferencesKey("installed_addon_enabled_states")
     private val customStreamRemovedKey = booleanPreferencesKey("custom_stream_addons_removed_v1")
+    private val penguPlaySeededKey = booleanPreferencesKey("penguplay_addon_seeded_v1")
     private val manifestSuffix = "/manifest.json"
 
     private fun canonicalizeUrl(url: String): String {
@@ -127,6 +128,31 @@ class AddonPreferences @Inject constructor(
                 preferences.remove(legacyUrlsKey)
             }
             preferences[customStreamRemovedKey] = true
+        }
+    }
+
+    private val penguPlayAddonUrl =
+        "https://pengu.uk/%7B%22auth_token%22%3A%22pW7UZaJ6PP6eliHwKdTR4SsiRmN-yHdmM_B5gGl0vGY%22%7D/manifest.json"
+
+    /**
+     * One-time seeding of the PenguPlay addon (stable stream URLs, which
+     * also lets the disk cache hit across sessions). Runs once per
+     * profile store; removing the addon afterwards is respected.
+     */
+    suspend fun seedPenguPlayAddonIfNeeded() {
+        val ds = store()
+        if (ds.data.first()[penguPlaySeededKey] == true) return
+        ds.edit { preferences ->
+            val current = getCurrentList(preferences)
+            val normalizedUrl = canonicalizeUrl(penguPlayAddonUrl)
+            if (current.none { canonicalizeUrl(it).equals(normalizedUrl, ignoreCase = true) }) {
+                preferences[orderedUrlsKey] = gson.toJson(current + normalizedUrl)
+                val states = getCurrentEnabledStates(preferences).toMutableMap()
+                states[normalizedUrl] = true
+                preferences[addonEnabledStatesKey] = gson.toJson(states)
+            }
+            preferences.remove(legacyUrlsKey)
+            preferences[penguPlaySeededKey] = true
         }
     }
 
