@@ -58,7 +58,7 @@ class LayoutPreferenceDataStore @Inject constructor(
         private const val FEATURE = "layout_settings"
         private const val DEFAULT_POSTER_CARD_WIDTH_DP = 126
         private const val DEFAULT_POSTER_CARD_HEIGHT_DP = 189
-        private const val DEFAULT_POSTER_CARD_CORNER_RADIUS_DP = 12
+        private const val DEFAULT_POSTER_CARD_CORNER_RADIUS_DP = 16
         private const val DEFAULT_FOCUSED_POSTER_BACKDROP_EXPAND_DELAY_SECONDS = 3
         private const val MIN_FOCUSED_POSTER_BACKDROP_EXPAND_DELAY_SECONDS = 0
     }
@@ -186,11 +186,11 @@ class LayoutPreferenceDataStore @Inject constructor(
         value?.takeIf { it > 0 } ?: defaultValue
 
     val selectedLayout: Flow<HomeLayout> = profileFlow { prefs ->
-        val layoutName = prefs[layoutKey] ?: HomeLayout.CINEMA.name
+        val layoutName = prefs[layoutKey] ?: HomeLayout.CLASSIC.name
         try {
             HomeLayout.valueOf(layoutName)
         } catch (e: IllegalArgumentException) {
-            HomeLayout.CINEMA
+            HomeLayout.CLASSIC
         }
     }
 
@@ -214,7 +214,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     val hasChosenLayout: Flow<Boolean> = profileFlow { prefs ->
-        prefs[hasChosenKey] ?: false
+        prefs[hasChosenKey] ?: true
     }
 
     val heroCatalogSelections: Flow<List<String>> = profileFlow { prefs ->
@@ -312,7 +312,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     val classicFocusGradientEnabled: Flow<Boolean> = profileFlow { prefs ->
-        prefs[classicFocusGradientEnabledKey] ?: false
+        prefs[classicFocusGradientEnabledKey] ?: true
     }
 
     val focusedPosterBackdropExpandEnabled: Flow<Boolean> = profileFlow { prefs ->
@@ -359,7 +359,7 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     val cardDepthStyle: Flow<CardDepthStyle> = profileFlow { prefs ->
         CardDepthStyle(
-            enabled = prefs[cardDepthEnabledKey] ?: false,
+            enabled = prefs[cardDepthEnabledKey] ?: true,
             edgeStrength = (prefs[cardDepthEdgeStrengthKey]
                 ?: DEFAULT_CARD_DEPTH_EDGE_STRENGTH).coerceIn(0, 100),
             sheenStrength = (prefs[cardDepthSheenStrengthKey]
@@ -437,7 +437,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     val hideCalendar: Flow<Boolean> = profileFlow { prefs ->
-        prefs[hideCalendarKey] ?: false
+        prefs[hideCalendarKey] ?: true
     }
 
     val nextUpFromFurthestEpisode: StateFlow<Boolean> = profileFlow { prefs ->

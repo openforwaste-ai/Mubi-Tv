@@ -80,7 +80,7 @@ class TmdbSettingsDataStore @Inject constructor(
         useProductions = this[useProductionsKey] ?: true,
         useNetworks = this[useNetworksKey] ?: true,
         useEpisodes = this[useEpisodesKey] ?: true,
-        useSeasonPosters = this[useSeasonPostersKey] ?: false,
+        useSeasonPosters = this[useSeasonPostersKey] ?: true,
         useTrailers = this[useTrailersKey] ?: true,
         useMoreLikeThis = this[useMoreLikeThisKey] ?: true,
         useCollections = this[useCollectionsKey] ?: true

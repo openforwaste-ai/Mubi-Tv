@@ -1,8 +1,8 @@
 package com.nuvio.tv.domain.model
 
-const val DEFAULT_CARD_DEPTH_EDGE_STRENGTH = 28
+const val DEFAULT_CARD_DEPTH_EDGE_STRENGTH = 56
 const val DEFAULT_CARD_DEPTH_SHEEN_STRENGTH = 10
-const val DEFAULT_CARD_DEPTH_EDGE_COVERAGE = 0
+const val DEFAULT_CARD_DEPTH_EDGE_COVERAGE = 100
 
 enum class CardDepthSurface {
     POSTERS,
