@@ -627,6 +627,10 @@ internal fun PlayerRuntimeController.initializePlayer(
                             "(1.5s back buffer, no VOD cache) host=${url.safeHost()}"
                 )
                 DefaultLoadControl.Builder()
+                    // Keep ~300s buffered ahead so playback never stalls for the
+                    // network; playback itself starts after the small
+                    // buffer-for-playback threshold (ASAP start).
+                    .setBufferDurationsMs(15_000, 330_000, 5_000, 3_000)
                     .setBackBuffer(1_500, /* retainBackBufferFromKeyframe = */ true)
                     .build()
             }

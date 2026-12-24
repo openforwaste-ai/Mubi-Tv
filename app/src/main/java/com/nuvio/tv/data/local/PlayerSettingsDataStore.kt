@@ -254,10 +254,10 @@ data class BufferSettings(
 ) {
     companion object {
         const val DEFAULT_MIN_BUFFER_MS = 15_000
-        const val DEFAULT_MAX_BUFFER_MS = 45_000
+        const val DEFAULT_MAX_BUFFER_MS = 330_000
         const val DEFAULT_BUFFER_FOR_PLAYBACK_MS = 5_000
         const val DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 3_000
-        const val DEFAULT_TARGET_BUFFER_SIZE_MB: Int = 50
+        const val DEFAULT_TARGET_BUFFER_SIZE_MB: Int = 512
         const val DEFAULT_BACK_BUFFER_DURATION_MS = 0
     }
 }
@@ -867,6 +867,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val migrationVodCacheSplitDoneKey = booleanPreferencesKey("migration_vod_cache_split_done")
     private val migrationBackBufferDurationBumpedDoneKey = booleanPreferencesKey("migration_back_buffer_duration_bumped_done")
     private val migrationMaxBufferBumpedDoneKey = booleanPreferencesKey("migration_max_buffer_bumped_done")
+    private val migrationBuffer300sDoneKey = booleanPreferencesKey("migration_buffer_300s_done")
     private val migrationTargetBufferSizeBumpedDoneKey = booleanPreferencesKey("migration_target_buffer_size_bumped_done")
     private val migrationAfterRebufferLoweredDoneKey = booleanPreferencesKey("migration_after_rebuffer_lowered_done")
     private val migrationBackBufferDurationReducedDoneKey = booleanPreferencesKey("migration_back_buffer_duration_reduced_done")
@@ -961,6 +962,22 @@ class PlayerSettingsDataStore @Inject constructor(
                         prefs[maxBufferMsKey] = BufferSettings.DEFAULT_MAX_BUFFER_MS
                     }
                     prefs[migrationMaxBufferBumpedDoneKey] = true
+                }
+
+                // Playback keeps at least ~300s buffered ahead: installs still
+                // on the old 45s / 50-125MB defaults move to the new defaults.
+                // Custom buffer values are left untouched.
+                val buffer300sDone = prefs[migrationBuffer300sDoneKey] ?: false
+                if (!buffer300sDone) {
+                    val currentMax300 = prefs[maxBufferMsKey]
+                    if (currentMax300 == null || currentMax300 == 45_000) {
+                        prefs[maxBufferMsKey] = BufferSettings.DEFAULT_MAX_BUFFER_MS
+                    }
+                    val currentTarget300 = prefs[targetBufferSizeMbKey]
+                    if (currentTarget300 == null || currentTarget300 == 50 || currentTarget300 == 100 || currentTarget300 == 125) {
+                        prefs[targetBufferSizeMbKey] = BufferSettings.DEFAULT_TARGET_BUFFER_SIZE_MB
+                    }
+                    prefs[migrationBuffer300sDoneKey] = true
                 }
 
                 // Target buffer bump from prior 100MB default.
@@ -2143,7 +2160,7 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setBufferMinBufferMs(ms: Int) {
         store().edit { prefs ->
             val isNativeMemory = isNativeMemoryActive(prefs)
-            val maxLimit = if (isNativeMemory) 1_200_000 else 120_000
+            val maxLimit = if (isNativeMemory) 1_200_000 else 600_000
             val newMin = ms.coerceIn(5_000, maxLimit)
             prefs[minBufferMsKey] = newMin
             val currentMax = prefs[maxBufferMsKey] ?: BufferSettings.DEFAULT_MAX_BUFFER_MS
@@ -2153,7 +2170,7 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setBufferMaxBufferMs(ms: Int) {
         store().edit { prefs ->
             val isNativeMemory = isNativeMemoryActive(prefs)
-            val maxLimit = if (isNativeMemory) 1_200_000 else 120_000
+            val maxLimit = if (isNativeMemory) 1_200_000 else 600_000
             val currentMin = prefs[minBufferMsKey] ?: BufferSettings.DEFAULT_MIN_BUFFER_MS
             prefs[maxBufferMsKey] = ms.coerceIn(currentMin, maxLimit)
         }

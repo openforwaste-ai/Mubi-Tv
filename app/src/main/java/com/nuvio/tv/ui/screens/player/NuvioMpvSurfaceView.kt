@@ -948,7 +948,9 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         mpv.setOptionString("tls-verify", "yes")
         mpv.setOptionString("tls-ca-file", "${context.filesDir.path}/cacert.pem")
         mpv.setOptionString("input-default-bindings", "yes")
-        mpv.setOptionString("demuxer-max-bytes", "${64 * 1024 * 1024}")
+        mpv.setOptionString("demuxer-max-bytes", "${512 * 1024 * 1024}")
+        // Keep ~300s of cache ahead of the playhead where the byte cap allows.
+        mpv.setOptionString("cache-seconds", "330")
         // Already mpv's default, so nothing changes for other streams: stated because Usenet
         // payloads must stay in memory whatever a later default or configuration says.
         mpv.setOptionString("cache-on-disk", "no")

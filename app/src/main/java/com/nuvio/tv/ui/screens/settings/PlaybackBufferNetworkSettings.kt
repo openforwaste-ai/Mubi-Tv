@@ -113,7 +113,7 @@ private fun CustomBufferControls(
     val context = LocalContext.current
     val buffer = settings.bufferSettings
     val isNativeMemory = settings.nuvioPerformanceModeEnabled
-    val maxDuration = if (isNativeMemory) 1200 else 120
+    val maxDuration = if (isNativeMemory) 1200 else 600
     val durationStep = if (isNativeMemory) 10 else 5
 
     SettingsSectionLabel(text = stringResource(R.string.playback_buffer_header))
