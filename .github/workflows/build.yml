@@ -7,14 +7,16 @@ jobs:
     name: ${{ matrix.title }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    continue-on-error: ${{ matrix.title != 'Build APK' }}
+    continue-on-error: ${{ !startsWith(matrix.title, 'Build APK') }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { title: Build APK, task: ':app:assembleFullRelease' }
-          - { title: Unit tests, task: ':app:testFullDebugUnitTest' }
-          - { title: Lint, task: ':app:lintFullDebug' }
+          - { title: Build APK, task: ':app:assembleFullRelease', flavor: full }
+          - { title: Build APK Mobile, task: ':app:assembleMobileRelease', flavor: mobile }
+          - { title: Build APK TV, task: ':app:assembleTvRelease', flavor: tv }
+          - { title: Unit tests, task: ':app:testFullDebugUnitTest', flavor: full }
+          - { title: Lint, task: ':app:lintFullDebug', flavor: full }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -99,7 +101,7 @@ jobs:
           PY
       - run: |
           set +e
-          APK=$(ls app/build/outputs/apk/full/release/*universal*.apk | head -1)
+          APK=$(ls app/build/outputs/apk/${{ matrix.flavor }}/release/*universal*.apk | head -1)
           echo "APK: $APK ($(stat -c%s "$APK") bytes)"
           for abi in arm64-v8a armeabi-v7a x86 x86_64; do
             n=$(unzip -l "$APK" | grep -c "lib/$abi/")
@@ -109,15 +111,17 @@ jobs:
           unzip -l "$APK" | sort -rn | head -12 | while read -r line; do
             echo "::warning title=APK-TOP::$line"
           done
-        if: matrix.title == 'Build APK'
+        if: startsWith(matrix.title, 'Build APK')
       - uses: actions/upload-artifact@v4
-        if: matrix.title == 'Build APK'
+        if: startsWith(matrix.title, 'Build APK')
         with:
-          name: nuvio-universal-apk
-          path: app/build/outputs/apk/full/release/*universal*.apk
+          name: nuvio-${{ matrix.flavor }}-apk
+          path: |
+            app/build/outputs/apk/${{ matrix.flavor }}/release/*universal*.apk
+            app/build/outputs/apk/${{ matrix.flavor }}/release/*arm64-v8a*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.title != 'Build APK'
+        if: always() && !startsWith(matrix.title, 'Build APK')
         with:
           name: ${{ matrix.title }} report
           path: |
