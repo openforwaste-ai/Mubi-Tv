@@ -600,16 +600,18 @@ private fun streamMaxSizeLabel(sizeMb: Long): String =
 
 /**
  * Slider stops for the maximum stream size, in MB. 0 = any size (no
- * limit); low end is fine-grained so sub-GB caps ("<1 GB") are possible,
- * high end runs past 30 GB up to 64 GB.
+ * limit). Steps: 500 MB up to 4 GB, 2 GB up to 10 GB, 5 GB up to 25 GB,
+ * then 25 GB steps up to 100 GB.
  */
 private val STREAM_MAX_SIZE_OPTIONS_MB = listOf(
-    0, 256, 512, 768, 1024, 1536, 2048, 3072, 4096, 5120, 6144, 8192,
-    10240, 15360, 16384, 20480, 25600, 30720, 32768, 40960, 65536
+    0, 512, 1024, 1536, 2048, 2560, 3072, 3584, 4096,
+    6144, 8192, 10240,
+    15360, 20480, 25600,
+    51200, 76800, 102400
 )
 
 private fun nearestStreamMaxSizeOption(sizeMb: Long): Int {
-    val current = sizeMb.coerceIn(0L, 65536L).toInt()
+    val current = sizeMb.coerceIn(0L, 102400L).toInt()
     return STREAM_MAX_SIZE_OPTIONS_MB.minByOrNull { kotlin.math.abs(it - current) } ?: 3072
 }
 

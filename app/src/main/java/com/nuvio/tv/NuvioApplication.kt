@@ -85,6 +85,15 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
      */
     private suspend fun seedDefaultServerIfNeeded() {
         val prefs = getSharedPreferences("server_seed", MODE_PRIVATE)
+        // The seeded PenguPlay server ships with its catalog-metadata (poster
+        // metadata) addon OFF. Connections seeded by older builds had it on,
+        // so switch it off once for installs that already seeded.
+        if (!prefs.getBoolean("penguplay_catalog_metadata_off_v1", false)) {
+            serverRepository.uiState.value.connections
+                .filter { it.providerId == DefaultServerSeed.PROVIDER_ID }
+                .forEach { serverRepository.setCatalogMetadata(it.id, enabled = false) }
+            prefs.edit().putBoolean("penguplay_catalog_metadata_off_v1", true).apply()
+        }
         if (prefs.getBoolean("default_server_seeded_v3", false)) return
         val provider = serverRepository.providers
             .firstOrNull { it.id == DefaultServerSeed.PROVIDER_ID } ?: return
@@ -108,7 +117,6 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
                         username = DefaultServerSeed.USERNAME,
                         password = DefaultServerSeed.PASSWORD
                     )
-                    serverRepository.setCatalogMetadata(connection.id, enabled = true)
                 }
                 prefs.edit().putBoolean("default_server_seeded_v3", true).apply()
                 return

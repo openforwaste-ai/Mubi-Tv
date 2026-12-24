@@ -1599,7 +1599,7 @@ fun PlayerScreen(
                         send = { ev -> viewModel.onEvent(ev) },
                         onEpisodeClick = { video -> viewModel.playEpisodeFromPanel(video) },
                         recommendations = panelRecommendations,
-                        onRecommendationClick = { rec -> onPlayRecommendation(rec, true) }
+                        onRecommendationClick = { rec -> onPlayRecommendation(rec, false) }
                     )
                     Spacer(Modifier.height(32.dp))
                 }
