@@ -630,6 +630,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setPreloadNextEpisodeSources(enabled)
     }
 
+    suspend fun setOpenExternalStreamsInBrowser(enabled: Boolean) {
+        playerSettingsDataStore.setOpenExternalStreamsInBrowser(enabled)
+    }
+
     suspend fun setStillWatchingEnabled(enabled: Boolean) {
         playerSettingsDataStore.setStillWatchingEnabled(enabled)
     }

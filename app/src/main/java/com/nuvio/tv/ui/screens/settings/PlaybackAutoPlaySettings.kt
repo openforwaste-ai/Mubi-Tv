@@ -248,6 +248,13 @@ internal fun PlaybackStreamSelectionSection(
     )
 
     SettingsToggleRow(
+        title = stringResource(R.string.autoplay_open_external_browser),
+        subtitle = stringResource(R.string.autoplay_open_external_browser_sub),
+        checked = settings.openExternalStreamsInBrowser,
+        onToggle = { onUpdate { setOpenExternalStreamsInBrowser(!settings.openExternalStreamsInBrowser) } }
+    )
+
+    SettingsToggleRow(
         title = stringResource(R.string.autoplay_reuse_last_link),
         subtitle = stringResource(R.string.autoplay_reuse_last_link_sub),
         checked = settings.streamReuseLastLinkEnabled,

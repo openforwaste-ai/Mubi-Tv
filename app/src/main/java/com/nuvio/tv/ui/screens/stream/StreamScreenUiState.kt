@@ -31,7 +31,7 @@ data class StreamScreenUiState(
     val allStreams: List<Stream> = emptyList(),
     val selectedAddonFilter: String? = null, // null means "All"
     val filteredStreams: List<Stream> = emptyList(),
-    val maxSizeMb: Long = 2048L,
+    val maxSizeMb: Long = 2560L,
     val availableAddons: List<String> = emptyList(),
     val sourceChips: List<SourceChipItem> = emptyList(),
     val autoPlayStream: Stream? = null,

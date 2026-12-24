@@ -10,6 +10,7 @@ import androidx.media3.common.NuvioEngineConfig
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSink
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSink
@@ -38,6 +39,7 @@ import com.nuvio.tv.NuvioApplication
 import com.nuvio.tv.R
 import com.nuvio.tv.core.util.findCause
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -114,6 +116,47 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         val cache = synchronized(vodCacheLock) { sharedSimpleCache } ?: return
         vodCacheMaintenanceScope.launch {
             for (key in pending) removeResourceQuietly(cache, key)
+        }
+    }
+
+    fun cancelStreamPrefetch() {
+        prefetchJob?.cancel()
+        prefetchJob = null
+    }
+
+    /**
+     * Downloads up to [maxBytes] of a progressive stream into the VOD disk
+     * cache in the background (next-episode byte prefetch). Writes land
+     * under the same cache keys playback will read, so the episode switch
+     * starts from disk while the current episode finishes. Best-effort:
+     * any failure just leaves the cache colder, never disturbs playback.
+     */
+    fun prefetchStreamBytes(url: String, headers: Map<String, String>, maxBytes: Long) {
+        if (!vodCacheEnabled || maxBytes <= 0L) return
+        if (com.nuvio.tv.core.usenet.UsenetSidecar.isSessionUrl(url)) return
+        val cacheMaxBytes = resolveVodCacheMaxBytes()
+        if (cacheMaxBytes <= 0L) return
+        val cache = obtainVodCache(context, cacheMaxBytes) ?: return
+        prefetchJob?.cancel()
+        prefetchJob = vodCacheMaintenanceScope.launch {
+            try {
+                val upstreamFactory = PlayerPlaybackNetworking.createDataSourceFactory(context, sanitizeHeaders(headers))
+                val dataSource = buildVodCacheDataSourceFactory(upstreamFactory, cache).createDataSource()
+                try {
+                    dataSource.open(DataSpec.Builder().setUri(url).setLength(maxBytes).build())
+                    val buffer = ByteArray(64 * 1024)
+                    var remaining = maxBytes
+                    while (remaining > 0L) {
+                        val read = dataSource.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                        if (read <= 0) break
+                        remaining -= read
+                    }
+                } finally {
+                    runCatching { dataSource.close() }
+                }
+            } catch (_: Exception) {
+                // Prefetch is best-effort; playback falls back to network.
+            }
         }
     }
 
@@ -475,6 +518,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
     }
 
     fun shutdown() {
+        cancelStreamPrefetch()
         ParallelRangeDataSource.releaseRetainedSession()
     }
 
@@ -636,6 +680,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         private val vodCacheBytesTrimmed = AtomicLong(0L)
         private val vodCacheWriteCounters = VodCacheWriteSink.Counters()
         @Volatile private var vodCacheEvictor: CountingCacheEvictor? = null
+        @Volatile private var prefetchJob: Job? = null
 
         // A header read at 0, the jump to a resume point and an mp4 index at the tail all look alike
         // as they arrive, so the window follows the playhead the controller reports instead.

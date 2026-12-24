@@ -247,6 +247,7 @@ object StreamAutoPlaySelector {
         val visualRank: Int,
         val audioRank: Int,
         val sizeBytes: Long,
+        val withinSizeLimit: Boolean = true,
         val languages: Set<String> = emptySet()
     )
 
@@ -260,6 +261,7 @@ object StreamAutoPlaySelector {
      * 2. release prefix (Remux > Blu-ray > WEB-DL > WEBRip > HDRip >
      *    HDTV > DVD > Unknown), so a 720p Blu-ray beats a 1080p WEBRip;
      * 3. effective resolution;
+     * 3b. fits the configured size limit (unknown sizes count as fitting);
      * 4. preferred audio language (see bestMatchComparatorFor);
      * 5. audio format (lossless/immersive first);
      * 6. codec — only the defined preferred codec (AVC) ranks first,
@@ -272,6 +274,7 @@ object StreamAutoPlaySelector {
         compareByDescending<BestMatchCandidate> { it.tier }
             .thenByDescending { it.releaseRank }
             .thenByDescending { it.effectiveResolution }
+            .thenByDescending { if (it.withinSizeLimit) 1 else 0 }
             .thenByDescending { it.audioRank }
             .thenByDescending { it.codecRank }
             .thenByDescending { it.visualRank }
@@ -291,6 +294,7 @@ object StreamAutoPlaySelector {
             compareByDescending<BestMatchCandidate> { it.tier }
                 .thenByDescending { it.releaseRank }
                 .thenByDescending { it.effectiveResolution }
+                .thenByDescending { if (it.withinSizeLimit) 1 else 0 }
                 .thenByDescending { audioLanguageScore(it.languages, audioLanguages) }
                 .thenByDescending { it.audioRank }
                 .thenByDescending { it.codecRank }
@@ -299,7 +303,7 @@ object StreamAutoPlaySelector {
                 .thenBy { it.originalIndex }
         }
 
-    private fun Stream.toBestMatchCandidate(originalIndex: Int): BestMatchCandidate {
+    private fun Stream.toBestMatchCandidate(originalIndex: Int, maxSizeMb: Long = 0L): BestMatchCandidate {
         val text = listOfNotNull(
             behaviorHints?.filename,
             clientResolve?.filename,
@@ -351,6 +355,7 @@ object StreamAutoPlaySelector {
         // Only the defined preferred codec (AVC) ranks first; everything
         // else the ranking does not define sits below it.
         val codecRank = if (facts.codec == "AVC") 1 else 0
+        val sizeBytes = streamSizeBytesOrNull() ?: -1L
         return BestMatchCandidate(
             stream = this,
             originalIndex = originalIndex,
@@ -360,7 +365,9 @@ object StreamAutoPlaySelector {
             releaseRank = releaseRank,
             visualRank = visualRank,
             audioRank = audioRank,
-            sizeBytes = streamSizeBytesOrNull() ?: -1L,
+            sizeBytes = sizeBytes,
+            withinSizeLimit = maxSizeMb <= 0L || sizeBytes < 0L ||
+                sizeBytes <= maxSizeMb * 1024L * 1024L,
             languages = facts.languages
         )
     }
@@ -423,6 +430,58 @@ object StreamAutoPlaySelector {
         if (exact != null) return exact
         if (scraperIdFromPluginBingeGroup(targetBingeGroup) == null) return null
         return selectBingeGroupMatch(visible, targetBingeGroup)
+    }
+
+    /**
+     * Same-release match for the next episode when the addon does not
+     * provide a stable binge group (or it changed per episode): one
+     * release episode filenames differ only in the episode number and
+     * per-episode title, so candidates whose filename tokens (episode
+     * tokens removed) mostly match the current stream are the same
+     * release. Same addon preferred, then token score, then the normal
+     * best-match ranking (audio preference included). Returns null when
+     * nothing is close enough, leaving callers to fall through to the
+     * regex search.
+     */
+    fun selectSameReleaseForNextEpisode(
+        streams: List<Stream>,
+        currentFilename: String?,
+        preferredAddonName: String?,
+        audioLanguages: Set<String> = emptySet(),
+        maxSizeMb: Long = 0L
+    ): Stream? {
+        val currentTokens = FilenameEpisodeMatcher.releaseTokens(currentFilename)
+        if (currentTokens.size < 4) return null
+        val ranking = bestMatchComparatorFor(audioLanguages)
+        class Scored(val stream: Stream, val index: Int, val score: Float)
+        val scored = streams.mapIndexedNotNull { index, stream ->
+            if (stream.isExternal() || !isPlayable(stream)) {
+                null
+            } else {
+                val candidateFilename = FilenameEpisodeMatcher.streamFilename(stream)
+                if (candidateFilename.isNullOrBlank() ||
+                    candidateFilename.equals(currentFilename, ignoreCase = true)
+                ) {
+                    null
+                } else {
+                    val tokens = FilenameEpisodeMatcher.releaseTokens(candidateFilename)
+                    val score = FilenameEpisodeMatcher.releaseTokenScore(currentTokens, tokens)
+                    if (score >= 0.5f) Scored(stream, index, score) else null
+                }
+            }
+        }
+        if (scored.isEmpty()) return null
+        val byRank = Comparator<Scored> { left, right ->
+            ranking.compare(
+                left.stream.toBestMatchCandidate(left.index, maxSizeMb),
+                right.stream.toBestMatchCandidate(right.index, maxSizeMb)
+            )
+        }
+        return scored.minWithOrNull(
+            compareBy<Scored> { candidate ->
+                if (candidate.stream.addonName.equals(preferredAddonName, ignoreCase = true)) 0 else 1
+            }.thenByDescending { it.score }.thenComparator(byRank)
+        )?.stream
     }
 
     fun selectAutoPlayStream(
@@ -519,7 +578,7 @@ object StreamAutoPlaySelector {
                 val rankedMatches = selectionPool
                     .filter { isPlayable(it) }
                     .mapIndexed { index, stream ->
-                        stream.toBestMatchCandidate(index) to
+                        stream.toBestMatchCandidate(index, maxSizeMb) to
                             matchesAutoPlayRegex(stream, regexPattern)
                     }
                 val ranking = bestMatchComparatorFor(audioLanguages)

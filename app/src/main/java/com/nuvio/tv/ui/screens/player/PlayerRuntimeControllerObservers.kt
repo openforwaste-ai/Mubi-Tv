@@ -439,6 +439,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             streamAutoPlayNextEpisodeEnabledSetting = settings.streamAutoPlayNextEpisodeEnabled
             streamAutoPlayTimeoutSecondsSetting = settings.streamAutoPlayTimeoutSeconds
             preloadNextEpisodeSourcesSetting = settings.preloadNextEpisodeSources
+            openExternalStreamsInBrowserSetting = settings.openExternalStreamsInBrowser
             _uiState.update {
                 it.copy(
                     streamAutoPlayMode = settings.streamAutoPlayMode,

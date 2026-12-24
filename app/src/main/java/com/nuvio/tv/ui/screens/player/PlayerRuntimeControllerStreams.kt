@@ -731,17 +731,22 @@ private fun PlayerRuntimeController.applyStreamMetadata(stream: Stream) {
     currentVideoBitrate = null
     lastPlayedResolution = parseStreamResolution(stream.name) ?: parseStreamResolution(stream.description)
     lastPlayedStreamTokens = bracketTokensOf(stream.name) + bracketTokensOf(stream.description)
-    persistBingeGroup(stream.behaviorHints?.bingeGroup, stream.behaviorHints?.filename, stream.infoHash)
+    persistBingeGroup(stream.behaviorHints?.bingeGroup, com.nuvio.tv.core.player.FilenameEpisodeMatcher.streamFilename(stream), stream.infoHash, stream.addonName)
     rememberStreamObject(stream)
 }
 
 // Persist binge group per content so subsequent episode plays
 // (from CW, Details, or next-episode) can reuse the same source group.
-private fun PlayerRuntimeController.persistBingeGroup(bingeGroup: String?, filename: String? = null, infoHash: String? = null) {
+private fun PlayerRuntimeController.persistBingeGroup(
+    bingeGroup: String?,
+    filename: String? = null,
+    infoHash: String? = null,
+    addonName: String? = null
+) {
     val cid = contentId
     if (cid != null) {
         scope.launch(kotlinx.coroutines.NonCancellable) {
-            bingeGroupCacheDataStore.replace(cid, bingeGroup, filename, infoHash)
+            bingeGroupCacheDataStore.replace(cid, bingeGroup, filename, infoHash, addonName)
         }
     }
 }
@@ -779,7 +784,7 @@ internal fun PlayerRuntimeController.handleStreamRedirect(requestedUrl: String, 
             PlayerRuntimeController.TAG,
             "Stream redirected to another listed release, now showing ${target.name ?: target.addonName}"
         )
-        currentFilename = target.behaviorHints?.filename
+        currentFilename = com.nuvio.tv.core.player.FilenameEpisodeMatcher.streamFilename(target)
         currentVideoHash = target.behaviorHints?.videoHash
         currentVideoSize = target.behaviorHints?.videoSize
         currentStreamBingeGroup = target.behaviorHints?.bingeGroup
@@ -886,6 +891,21 @@ private fun PlayerRuntimeController.openExternalStreamInBrowser(
                 )
             } else {
                 it.copy(sourceStreamsError = context.getString(com.nuvio.tv.R.string.player_stream_error_invalid_external_url))
+            }
+        }
+        return true
+    }
+
+    if (!openExternalStreamsInBrowserSetting) {
+        // External-only entries (addon info/donation links) must never
+        // hijack playback into the browser unless the user opted in.
+        _uiState.update {
+            if (fromEpisodePanel) {
+                it.finishEpisodeAutoPlaySearch(showStreamPicker = true).copy(
+                    episodeStreamsError = context.getString(com.nuvio.tv.R.string.player_stream_error_external_browser_disabled)
+                )
+            } else {
+                it.copy(sourceStreamsError = context.getString(com.nuvio.tv.R.string.player_stream_error_external_browser_disabled))
             }
         }
         return true
@@ -1235,7 +1255,7 @@ private fun PlayerRuntimeController.switchToTorrentSourceStream(
     clearChapterSkipState()
     recomputeMergedSkipIntervals()
     applyStreamMetadata(stream)
-    currentFilename = stream.behaviorHints?.filename
+    currentFilename = com.nuvio.tv.core.player.FilenameEpisodeMatcher.streamFilename(stream)
     showStreamSourceIndicator(stream)
     resetPostPlayOverlayState(clearEpisode = false)
     launchTorrentSourceStream(stream, infoHash, loadSavedProgress = true)
@@ -2200,7 +2220,7 @@ private fun PlayerRuntimeController.switchToEpisodeStreamCommon(
     releasePlayer(flushPlaybackState = false)
 
     applyStreamMetadata(stream)
-    currentFilename = stream.behaviorHints?.filename
+    currentFilename = com.nuvio.tv.core.player.FilenameEpisodeMatcher.streamFilename(stream)
 
     persistedTrackPreference = null
     subtitleDisabledByPersistedPreference = false
@@ -2374,10 +2394,82 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
             continuePluginOnly = continuingPlugin,
             contentId = contentId
         ).collect { /* results cached by StreamSearchSessionCache */ }
+        prefetchNextEpisodeSelectionBytes()
     }
 }
 
+/**
+ * Picks the likely next-episode stream from the cached search results
+ * (same release/server first, then the normal binge/regex selection)
+ * and byte-prefetches its opening ~300 seconds into the VOD disk cache
+ * while the current episode finishes, so the switch starts instantly.
+ * The selection at episode end re-runs the same logic over the same
+ * cached lists. Best-effort: only direct http(s) addon streams (no
+ * torrent, server-session or external links), only with the cache on.
+ */
+private suspend fun PlayerRuntimeController.prefetchNextEpisodeSelectionBytes() {
+    val nextVideo = nextEpisodeVideo ?: return
+    val type = contentType ?: return
+    val prefetchSettings = if (hasObservedPlayerSettings) {
+        currentPlayerSettingsForReport
+    } else {
+        playerSettingsDataStore.playerSettings.first()
+    }
+    val installedAddons = streamAddonsFor(nextVideo.id)
+    val cached = streamRepository.getCachedStreamsFromAllAddons(
+        type = type,
+        videoId = nextVideo.id,
+        season = nextVideo.season,
+        episode = nextVideo.episode
+    ) ?: return
+    if (cached.isEmpty()) return
+    val orderedStreams = StreamAutoPlaySelector.orderAddonStreams(
+        cached.withoutAddonsWhenContinuingPlugin(currentStreamBingeGroup),
+        streamSourceOrder(installedAddons),
+        serverStreams.preferredSourceNames(type, nextVideo.id)
+    )
+    val allStreams = orderedStreams.flattenInSearchOrder()
+    val selected = StreamAutoPlaySelector.selectSameReleaseForNextEpisode(
+        streams = allStreams,
+        currentFilename = currentFilename,
+        preferredAddonName = currentAddonName,
+        audioLanguages = prefetchSettings.streamAutoPlayAudioLanguages,
+        maxSizeMb = prefetchSettings.streamAutoPlayMaxSizeMb
+    ) ?: StreamAutoPlaySelector.selectAutoPlayStream(
+        streams = allStreams,
+        mode = prefetchSettings.streamAutoPlayMode,
+        regexPattern = prefetchSettings.streamAutoPlayRegex,
+        source = prefetchSettings.streamAutoPlaySource,
+        installedAddonNames = installedAddons.map { it.displayName }.toSet(),
+        selectedAddons = prefetchSettings.streamAutoPlaySelectedAddons,
+        selectedPlugins = prefetchSettings.streamAutoPlaySelectedPlugins,
+        preferredBingeGroup = currentStreamBingeGroup,
+        preferBingeGroupInSelection = prefetchSettings.streamAutoPlayPreferBingeGroupForNextEpisode,
+        maxQuality = prefetchSettings.streamAutoPlayMaxQuality,
+        maxSizeMb = prefetchSettings.streamAutoPlayMaxSizeMb,
+        audioLanguages = prefetchSettings.streamAutoPlayAudioLanguages
+    )
+    val candidate = selected ?: return
+    if (candidate.isExternal() || candidate.serverTarget != null) return
+    if (candidate.getEffectiveInfoHash() != null) return
+    val url = candidate.getStreamUrl() ?: return
+    if (!url.startsWith("http", ignoreCase = true)) return
+    val durationMs = _playbackTimeline.value.duration.takeIf { it > 0L } ?: return
+    val sizeBytes = candidate.behaviorHints?.videoSize?.takeIf { it > 0L }
+    val maxBytes = if (sizeBytes != null) {
+        (sizeBytes * 300_000L / durationMs).coerceIn(32L * 1024L * 1024L, 512L * 1024L * 1024L)
+    } else {
+        256L * 1024L * 1024L
+    }
+    mediaSourceFactory.prefetchStreamBytes(
+        url = url,
+        headers = candidate.behaviorHints?.proxyHeaders?.request.orEmpty(),
+        maxBytes = maxBytes
+    )
+}
+
 internal fun PlayerRuntimeController.cancelNextEpisodePreload() {
+    mediaSourceFactory.cancelStreamPrefetch()
     nextEpisodePreloadJob?.cancel()
     nextEpisodePreloadJob = null
     nextEpisodePreloadTriggered = false
@@ -2498,6 +2590,16 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     preferredServerNames
                 )
                 val allStreams = orderedStreams.flattenInSearchOrder()
+                // Same release by filename identity (addons without a stable
+                // binge group): keeps the current server and quality/audio
+                // preferences without a fresh regex search.
+                StreamAutoPlaySelector.selectSameReleaseForNextEpisode(
+                    streams = allStreams,
+                    currentFilename = currentFilename,
+                    preferredAddonName = currentAddonName,
+                    audioLanguages = playerSettings.streamAutoPlayAudioLanguages,
+                    maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
+                )?.let { return it }
                 return StreamAutoPlaySelector.selectAutoPlayStream(
                     streams = allStreams,
                     mode = effectiveMode,
@@ -2514,7 +2616,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     preferBingeGroupInSelection = playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode,
                     bingeGroupOnly = bingeGroupOnlyManualMode,
                     maxQuality = playerSettings.streamAutoPlayMaxQuality,
-                    maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
+                    maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
+                    audioLanguages = playerSettings.streamAutoPlayAudioLanguages
                 )
             }
 
@@ -2557,7 +2660,10 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     selectedPlugins = effectiveSelectedPlugins,
                     preferredBingeGroup = currentStreamBingeGroup,
                     preferBingeGroupInSelection = true,
-                    bingeGroupOnly = true
+                    bingeGroupOnly = true,
+                    maxQuality = playerSettings.streamAutoPlayMaxQuality,
+                    maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
+                    audioLanguages = playerSettings.streamAutoPlayAudioLanguages
                 )
             }
 
@@ -2581,6 +2687,21 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                             stream.behaviorHints?.filename, nextFilename
                         )
                 }
+            }
+
+            fun trySameRelease(data: List<AddonStreams>): Stream? {
+                val orderedStreams = StreamAutoPlaySelector.orderAddonStreams(
+                    data.withoutAddonsWhenContinuingPlugin(currentStreamBingeGroup),
+                    sourceOrder,
+                    preferredServerNames
+                )
+                return StreamAutoPlaySelector.selectSameReleaseForNextEpisode(
+                    streams = orderedStreams.flattenInSearchOrder(),
+                    currentFilename = currentFilename,
+                    preferredAddonName = currentAddonName,
+                    audioLanguages = playerSettings.streamAutoPlayAudioLanguages,
+                    maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
+                )
             }
 
             fun recordSelection(candidate: Stream) {
@@ -2610,18 +2731,20 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                                 val candidate = when {
                                     timeoutElapsed -> trySelectStream(result.data)
                                     playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode ->
-                                        tryBingeGroupOnly(result.data)
+                                        tryBingeGroupOnly(result.data) ?: trySameRelease(result.data)
                                     _uiState.value.currentStreamAddonName != null -> {
-                                        val ordered = StreamAutoPlaySelector.orderAddonStreams(
-                                            result.data.withoutAddonsWhenContinuingPlugin(currentStreamBingeGroup),
-                                            sourceOrder,
-                                            preferredServerNames
-                                        )
-                                        selectPreferredServerStream(
-                                            ordered.flattenInSearchOrder(),
-                                            _uiState.value.currentStreamAddonName.orEmpty(),
-                                            playerSettings
-                                        )
+                                        trySameRelease(result.data) ?: run {
+                                            val ordered = StreamAutoPlaySelector.orderAddonStreams(
+                                                result.data.withoutAddonsWhenContinuingPlugin(currentStreamBingeGroup),
+                                                sourceOrder,
+                                                preferredServerNames
+                                            )
+                                            selectPreferredServerStream(
+                                                ordered.flattenInSearchOrder(),
+                                                _uiState.value.currentStreamAddonName.orEmpty(),
+                                                playerSettings
+                                            )
+                                        }
                                     }
                                     else -> null
                                 }

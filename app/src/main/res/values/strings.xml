@@ -3377,6 +3377,10 @@
     <string name="player_torrent_rebuffer_status">%1$s buffered</string>
     <string name="player_stream_error_invalid_external_url">Invalid external URL</string>
     <string name="player_stream_error_open_external_link_failed">Unable to open external link</string>
+    <string name="player_stream_error_external_browser_disabled">This stream only has an external link and can\'t play in the app</string>
+    <string name="player_next_episode_tab">Next Episode</string>
+    <string name="autoplay_open_external_browser">Open external links in browser</string>
+    <string name="autoplay_open_external_browser_sub">Streams that only provide a web link open in your browser instead of playing in the app. Off by default so addon info/donation entries never hijack playback.</string>
     <string name="player_stream_error_invalid_url">Invalid stream URL</string>
     <string name="player_stream_error_missing_content_type">Missing content type</string>
 

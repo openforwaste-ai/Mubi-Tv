@@ -30,6 +30,7 @@ class BingeGroupCacheDataStore @Inject constructor(
     private fun prefKey(contentId: String) = stringPreferencesKey("bg_$contentId")
     private fun filenamePrefKey(contentId: String) = stringPreferencesKey("bg_fn_$contentId")
     private fun infoHashPrefKey(contentId: String) = stringPreferencesKey("bg_ih_$contentId")
+    private fun addonPrefKey(contentId: String) = stringPreferencesKey("bg_an_$contentId")
 
     suspend fun save(contentId: String, bingeGroup: String) {
         store().edit { prefs ->
@@ -37,7 +38,13 @@ class BingeGroupCacheDataStore @Inject constructor(
         }
     }
 
-    suspend fun replace(contentId: String, bingeGroup: String?, filename: String? = null, infoHash: String? = null) {
+    suspend fun replace(
+        contentId: String,
+        bingeGroup: String?,
+        filename: String? = null,
+        infoHash: String? = null,
+        addonName: String? = null
+    ) {
         store().edit { prefs ->
             val value = bingeGroup?.takeIf { it.isNotBlank() }
             if (value == null) {
@@ -57,6 +64,12 @@ class BingeGroupCacheDataStore @Inject constructor(
             } else {
                 prefs[infoHashPrefKey(contentId)] = ih
             }
+            val an = addonName?.takeIf { it.isNotBlank() }
+            if (an == null) {
+                prefs.remove(addonPrefKey(contentId))
+            } else {
+                prefs[addonPrefKey(contentId)] = an
+            }
         }
     }
 
@@ -70,6 +83,10 @@ class BingeGroupCacheDataStore @Inject constructor(
 
     suspend fun getInfoHash(contentId: String): String? {
         return store().data.first()[infoHashPrefKey(contentId)]
+    }
+
+    suspend fun getAddonName(contentId: String): String? {
+        return store().data.first()[addonPrefKey(contentId)]
     }
 
     suspend fun remove(contentId: String) {

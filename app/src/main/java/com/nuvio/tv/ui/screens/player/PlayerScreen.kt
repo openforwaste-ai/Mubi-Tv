@@ -1773,6 +1773,32 @@ fun PlayerScreen(
                 .then(playerControlsDim)
                 .reportSubtitleClearance(subtitleClearanceGapPx) { skipClearancePx = it }
         )
+        // Next-episode tab where the skip pill sits: from 90% of the episode,
+        // visible for the first 5 seconds, then only with the control panel.
+        val nextEpisodeTabTimeline = viewModel.playbackTimeline.value
+        val nextEpisodeTabReached = !com.nuvio.tv.ui.mobile.isTouchDevice() &&
+            uiState.nextEpisode?.hasAired == true &&
+            uiState.postPlayMode == null &&
+            !uiState.playbackEnded &&
+            !uiState.showPauseOverlay &&
+            !uiState.showLoadingOverlay &&
+            !postPlayRecommendationState.isVisible &&
+            !(cinemaStyle && (uiState.showMoreDialog || uiState.showAudioOverlay || uiState.showSubtitleOverlay)) &&
+            nextEpisodeTabTimeline.duration > 0L &&
+            nextEpisodeTabTimeline.currentPosition * 10L >= nextEpisodeTabTimeline.duration * 9L
+        NextEpisodeTabButton(
+            visible = nextEpisodeTabReached,
+            controlsVisible = uiState.showControls,
+            episodeKey = uiState.nextEpisode?.videoId ?: uiState.currentVideoId,
+            suppressFocus = uiState.postPlayMode is PostPlayMode.AutoPlay,
+            onClick = { viewModel.onEvent(PlayerEvent.OnPlayNextEpisode) },
+            modifier = Modifier
+                .align(if (skipOnRight) Alignment.BottomEnd else Alignment.BottomStart)
+                .padding(horizontal = if (cinemaStyle) CinemaTokens.SideMargin else NuvioTheme.spacing.xxl)
+                .padding(bottom = skipButtonBottomPadding + if (skipButtonActuallyVisible) 64.dp else 0.dp)
+                .zIndex(2.1f)
+                .then(playerControlsDim)
+        )
         PostPlayOverlay(
             mode = postPlayOverlayMode,
             controlsVisible = uiState.showControls,

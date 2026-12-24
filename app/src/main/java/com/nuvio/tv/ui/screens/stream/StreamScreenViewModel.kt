@@ -227,6 +227,11 @@ class StreamScreenViewModel @Inject constructor(
         .map { it.playerPreference }
         .distinctUntilChanged()
 
+    val openExternalStreamsInBrowser: StateFlow<Boolean> = playerSettingsDataStore.playerSettings
+        .map { it.openExternalStreamsInBrowser }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     // Quality/size display+autoplay caps, refreshed each time
     // player settings are loaded for a stream search (defaults mirror
     // PlayerSettings: 1080p / 4 GB).
@@ -882,15 +887,22 @@ class StreamScreenViewModel @Inject constructor(
             autoPlayInstalledAddonNames = installedAddonOrder.toSet()
             val directDebridSourceNames = emptyList<String>()
             val directDebridAvailable = false
-            val persistedBingeGroup = if (playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode &&
-                playerSettings.streamAutoPlayReuseBingeGroup) {
+            val bingeReuseEnabled = playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode &&
+                playerSettings.streamAutoPlayReuseBingeGroup
+            val persistedBingeGroup = if (bingeReuseEnabled) {
                 contentId?.let { bingeGroupCacheDataStore.get(it) }
             } else null
-            val persistedFilename = if (persistedBingeGroup != null) {
+            // Filename/infoHash memory is read on its own: addons that send
+            // no binge group still leave a usable filename behind, and the
+            // same-release fallback below matches on that alone.
+            val persistedFilename = if (bingeReuseEnabled) {
                 contentId?.let { bingeGroupCacheDataStore.getFilename(it) }
             } else null
-            val persistedInfoHash = if (persistedBingeGroup != null) {
+            val persistedInfoHash = if (bingeReuseEnabled) {
                 contentId?.let { bingeGroupCacheDataStore.getInfoHash(it) }
+            } else null
+            val persistedAddonName = if (bingeReuseEnabled) {
+                contentId?.let { bingeGroupCacheDataStore.getAddonName(it) }
             } else null
 
             // Best-match grace window: when the first playable regex match
@@ -956,7 +968,7 @@ class StreamScreenViewModel @Inject constructor(
                 // Early binge group match: if we have a persisted binge group, try to
                 // match it immediately on every emission without waiting for all addons.
                 // When a persisted filename is available, prefer binge group + filename first.
-                val earlyBingeGroupMatch = if (!autoPlayHandledForSession && !resolvedAutoPlayTarget && persistedBingeGroup != null) {
+                val bingeEarlyMatch = if (!autoPlayHandledForSession && !resolvedAutoPlayTarget && persistedBingeGroup != null) {
                     val nextFilename = if (persistedFilename != null) {
                         val extracted = com.nuvio.tv.core.player.FilenameEpisodeMatcher.extractSeasonEpisode(persistedFilename)
                         if (extracted != null) {
@@ -1007,6 +1019,20 @@ class StreamScreenViewModel @Inject constructor(
                         preferBingeGroupInSelection = true,
                         bingeGroupOnly = true,
                         maxQuality = playerSettings.streamAutoPlayMaxQuality,
+                        maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
+                    )
+                } else null
+                // No usable binge group (typical for addons that do not send
+                // one): fall back to the same release by filename identity,
+                // still skipping the regex search.
+                val earlyBingeGroupMatch = bingeEarlyMatch ?: if (!autoPlayHandledForSession &&
+                    !resolvedAutoPlayTarget && persistedFilename != null
+                ) {
+                    StreamAutoPlaySelector.selectSameReleaseForNextEpisode(
+                        streams = allStreams,
+                        currentFilename = persistedFilename,
+                        preferredAddonName = persistedAddonName,
+                        audioLanguages = playerSettings.streamAutoPlayAudioLanguages,
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
                     )
                 } else null
@@ -2353,7 +2379,7 @@ class StreamScreenViewModel @Inject constructor(
             episodeTitle = episodeName,
             bingeGroup = stream.behaviorHints?.bingeGroup,
             profileId = playbackProfileId,
-            filename = stream.behaviorHints?.filename,
+            filename = com.nuvio.tv.core.player.FilenameEpisodeMatcher.streamFilename(stream),
             videoHash = stream.behaviorHints?.videoHash,
             videoSize = stream.behaviorHints?.videoSize,
             addonName = stream.addonName,
@@ -2430,16 +2456,17 @@ class StreamScreenViewModel @Inject constructor(
 
     private suspend fun persistBingeGroupForPlayback(playbackInfo: StreamPlaybackInfo) {
         val cid = playbackInfo.contentId?.takeIf { it.isNotBlank() } ?: return
-        bingeGroupCacheDataStore.replace(cid, playbackInfo.bingeGroup, playbackInfo.filename, playbackInfo.infoHash)
+        bingeGroupCacheDataStore.replace(cid, playbackInfo.bingeGroup, playbackInfo.filename, playbackInfo.infoHash, playbackInfo.addonName)
     }
 
     fun persistBingeGroupForStream(stream: Stream) {
         val cid = contentId?.takeIf { it.isNotBlank() } ?: return
         val bg = stream.behaviorHints?.bingeGroup
-        val fn = stream.behaviorHints?.filename
+        val fn = stream.behaviorHints?.filename?.takeIf { it.isNotBlank() }
+            ?: com.nuvio.tv.core.player.FilenameEpisodeMatcher.streamFilename(stream)
         val ih = stream.infoHash
         viewModelScope.launch {
-            bingeGroupCacheDataStore.replace(cid, bg, fn, ih)
+            bingeGroupCacheDataStore.replace(cid, bg, fn, ih, stream.addonName)
         }
     }
 

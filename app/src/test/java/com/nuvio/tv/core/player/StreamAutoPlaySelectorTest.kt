@@ -1159,6 +1159,83 @@ class StreamAutoPlaySelectorTest {
     private fun serverTarget(): ServerPlaybackTarget =
         ServerPlaybackTarget(ServerItemRef("connection-1", "item-1"), "media-source-1")
 
+    @Test
+    fun `within size limit ranks ahead after prefix and resolution when caps pool is empty`() {
+        val overLimit = stream(
+            addonName = "AddonA",
+            url = "https://example.com/over.m3u8",
+            name = "Movie 2026 1080p WEB-DL",
+            videoSize = 3_000_000_000L
+        )
+        val inLimit = stream(
+            addonName = "AddonB",
+            url = "https://example.com/in.m3u8",
+            name = "Movie 2026 1080p WEB-DL",
+            videoSize = 1_500_000_000L
+        )
+
+        // Both exceed the 720p quality cap, so the caps pool is empty and
+        // the full list is ranked: identical tier/prefix/resolution, so the
+        // within-size-limit stream wins despite being listed second.
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(overLimit, inLimit),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = PlayerSettings.DEFAULT_STREAM_AUTO_PLAY_REGEX,
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA", "AddonB"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "720p",
+            maxSizeMb = 2048L
+        )
+
+        assertEquals(inLimit, selected)
+    }
+
+    @Test
+    fun `same release match finds next episode by filename tokens across addons`() {
+        val current = "Series.Name.S01E02.The.Beginning.2024.1080p.WEB-DL.x264-GROUP.mkv"
+        val unrelated = stream(
+            addonName = "AddonA",
+            url = "https://example.com/a.m3u8",
+            name = "Other Show 2024 2160p REMUX HEVC",
+            filename = "Other.Show.S03E09.Finale.2024.2160p.REMUX.HEVC-GRP2.mkv"
+        )
+        val nextEp = stream(
+            addonName = "PenguPlay",
+            url = "https://example.com/b.m3u8",
+            name = "960p",
+            filename = "Series.Name.S01E03.A.Different.Title.2024.1080p.WEB-DL.x264-GROUP.mkv"
+        )
+
+        val selected = StreamAutoPlaySelector.selectSameReleaseForNextEpisode(
+            streams = listOf(unrelated, nextEp),
+            currentFilename = current,
+            preferredAddonName = "PenguPlay"
+        )
+
+        assertEquals(nextEp, selected)
+    }
+
+    @Test
+    fun `same release match returns null when nothing is close`() {
+        val current = "Series.Name.S01E02.The.Beginning.2024.1080p.WEB-DL.x264-GROUP.mkv"
+        val unrelated = stream(
+            addonName = "AddonA",
+            url = "https://example.com/a.m3u8",
+            name = "Other 2024 2160p REMUX",
+            filename = "Other.Show.S03E09.Finale.2024.2160p.REMUX.HEVC-GRP2.mkv"
+        )
+
+        val selected = StreamAutoPlaySelector.selectSameReleaseForNextEpisode(
+            streams = listOf(unrelated),
+            currentFilename = current,
+            preferredAddonName = "AddonA"
+        )
+
+        assertNull(selected)
+    }
+
     private fun stream(
         addonName: String,
         url: String? = null,

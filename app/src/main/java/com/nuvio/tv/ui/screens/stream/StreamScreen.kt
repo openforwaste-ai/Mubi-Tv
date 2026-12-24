@@ -157,6 +157,7 @@ fun StreamScreen(
     val playerPreference by viewModel.playerPreference.collectAsStateWithLifecycle(
         initialValue = null
     )
+    val openExternalStreamsInBrowser by viewModel.openExternalStreamsInBrowser.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
     var focusedStreamIndex by rememberSaveable { mutableStateOf(0) }
@@ -213,6 +214,16 @@ fun StreamScreen(
 
     fun openExternalInBrowser(playbackInfo: StreamPlaybackInfo): Boolean {
         if (!playbackInfo.isExternal) return false
+        if (!openExternalStreamsInBrowser) {
+            // External-only entries (addon info/donation links) must not
+            // hijack source selection into the browser by default.
+            Toast.makeText(
+                context,
+                R.string.player_stream_error_external_browser_disabled,
+                Toast.LENGTH_LONG
+            ).show()
+            return true
+        }
         val url = playbackInfo.url?.takeIf { it.isNotBlank() } ?: return false
         val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
             .addCategory(Intent.CATEGORY_BROWSABLE)

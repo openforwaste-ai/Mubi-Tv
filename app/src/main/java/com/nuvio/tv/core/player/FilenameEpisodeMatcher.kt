@@ -1,5 +1,8 @@
 package com.nuvio.tv.core.player
 
+import com.nuvio.tv.domain.model.Stream
+import java.net.URLDecoder
+
 object FilenameEpisodeMatcher {
 
     /**
@@ -127,6 +130,65 @@ object FilenameEpisodeMatcher {
             val replacement = "$prefix$separator${nextEpisode.toString().padStart(episodeWidth, '0')}"
             return filename.replaceRange(match.range, replacement)
         }
+    }
+
+    /**
+     * Best available filename for a stream: the addon declared filename,
+     * then the last URL path segment (extension required so API endpoints
+     * do not pose as filenames), then the first line of the stream name.
+     * Many addons leave behaviorHints.filename empty while the URL still
+     * carries the release name.
+     */
+    fun streamFilename(stream: Stream): String? {
+        stream.behaviorHints?.filename?.takeIf { it.isNotBlank() }?.let { return it }
+        val url = stream.getStreamUrl() ?: stream.url
+        if (!url.isNullOrBlank()) {
+            val last = url.substringBefore('?').substringBefore('#').substringAfterLast('/')
+            if (last.isNotBlank()) {
+                val decoded = runCatching { URLDecoder.decode(last, "UTF-8") }.getOrDefault(last)
+                if (decoded.contains('.')) return decoded
+            }
+        }
+        return stream.name?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
+    }
+
+    /**
+     * Release-identity tokens of a filename: lowercase alphanumeric words
+     * with the extension, episode-number tokens and bare numbers removed
+     * (years kept). Two episodes of one release share almost all tokens;
+     * only the episode number and the per-episode title differ.
+     */
+    fun releaseTokens(filename: String?): Set<String> {
+        if (filename.isNullOrBlank()) return emptySet()
+        val base = filename.substringBeforeLast('.', filename).lowercase()
+        return base.split(Regex("[^a-z0-9]+")).filterTo(LinkedHashSet()) { token ->
+            token.isNotEmpty() && !isEpisodeToken(token) && !isBareNumberToken(token)
+        }
+    }
+
+    /** Jaccard similarity of two release-token sets (0=unrelated, 1=identical). */
+    fun releaseTokenScore(a: Set<String>, b: Set<String>): Float {
+        if (a.isEmpty() || b.isEmpty()) return 0f
+        val union = a.union(b).size
+        if (union == 0) return 0f
+        return a.intersect(b).size.toFloat() / union.toFloat()
+    }
+
+    private val seasonEpisodeToken = Regex("""^s\d{1,3}e\d{1,4}$""")
+    private val episodeToken = Regex("""^e\d{1,4}$""")
+    private val episodePrefixToken = Regex("""^ep\d{1,4}$""")
+    private val seasonXEpisodeToken = Regex("""^\d{1,2}x\d{1,4}$""")
+    private val seasonOnlyToken = Regex("""^s\d{1,3}$""")
+
+    private fun isEpisodeToken(token: String): Boolean =
+        seasonEpisodeToken.matches(token) || episodeToken.matches(token) ||
+            episodePrefixToken.matches(token) || seasonXEpisodeToken.matches(token) ||
+            seasonOnlyToken.matches(token)
+
+    private fun isBareNumberToken(token: String): Boolean {
+        if (!token.all { it.isDigit() }) return false
+        val year = token.toIntOrNull()
+        return !(token.length == 4 && year != null && year in 1900..2099)
     }
 
     fun extractSeasonEpisode(filename: String): Pair<Int?, Int>? {

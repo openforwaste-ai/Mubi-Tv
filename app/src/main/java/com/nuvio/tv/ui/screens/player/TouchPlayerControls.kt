@@ -633,6 +633,27 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 Text((hudValue * 100).roundToInt().toString() + "%", color = Color.White, fontSize = 12.sp)
             }
         }
+        // Next-episode tab (skip-pill spot): from 90% of the episode, first
+        // 5 seconds on its own, then only while the controls are shown.
+        // Placed before the controls-visibility early return so its timer
+        // runs even while the chrome is hidden.
+        val nextEpisodeTabReached = !windowed &&
+            state.nextEpisode?.hasAired == true &&
+            state.postPlayMode == null &&
+            !state.playbackEnded &&
+            !locked &&
+            duration > 0L &&
+            position * 10L >= duration * 9L
+        NextEpisodeTouchTab(
+            visible = nextEpisodeTabReached,
+            controlsVisible = visible,
+            episodeKey = state.nextEpisode?.videoId ?: state.currentVideoId,
+            onClick = { send(PlayerEvent.OnPlayNextEpisode) },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .displayCutoutPadding()
+                .padding(end = 20.dp, bottom = if (visible) 192.dp else 24.dp)
+        )
         if (!visible) {
             if (locked && lockFlashShow) {
                 Box(

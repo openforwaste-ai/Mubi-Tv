@@ -254,7 +254,7 @@ data class BufferSettings(
 ) {
     companion object {
         const val DEFAULT_MIN_BUFFER_MS = 15_000
-        const val DEFAULT_MAX_BUFFER_MS = 330_000
+        const val DEFAULT_MAX_BUFFER_MS = 500_000
         const val DEFAULT_BUFFER_FOR_PLAYBACK_MS = 5_000
         const val DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 3_000
         const val DEFAULT_TARGET_BUFFER_SIZE_MB: Int = 512
@@ -405,7 +405,7 @@ data class PlayerSettings(
     // fail to open on device) are skipped. "ANY"/0 disables a cap.
     // The default regex additionally excludes 4K/2160p/1440p labels.
     val streamAutoPlayMaxQuality: String = "1080p",
-    val streamAutoPlayMaxSizeMb: Long = 2048L,
+    val streamAutoPlayMaxSizeMb: Long = 2560L,
     val postPlayRecommendationsEnabled: Boolean = true,
     val postPlayMovieThresholdPercent: Int = DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT,
     val streamAutoPlayNextEpisodeEnabled: Boolean = false,
@@ -419,6 +419,7 @@ data class PlayerSettings(
     val streamAutoPlayReuseBingeGroup: Boolean = false,
     val streamAutoPlayTimeoutSeconds: Int = 5,
     val preloadNextEpisodeSources: Boolean = true,
+    val openExternalStreamsInBrowser: Boolean = false,
     val stillWatchingEnabled: Boolean = false,
     val stillWatchingEpisodeThreshold: Int = DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD,
     val nextEpisodeThresholdMode: NextEpisodeThresholdMode = NextEpisodeThresholdMode.MINUTES_BEFORE_END,
@@ -787,6 +788,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val streamAutoPlayReuseBingeGroupKey = booleanPreferencesKey("stream_auto_play_reuse_binge_group")
     private val streamAutoPlayTimeoutSecondsKey = intPreferencesKey("stream_auto_play_timeout_seconds")
     private val preloadNextEpisodeSourcesKey = booleanPreferencesKey("preload_next_episode_sources")
+    private val openExternalStreamsInBrowserKey = booleanPreferencesKey("open_external_streams_in_browser")
     private val stillWatchingEnabledKey = booleanPreferencesKey("still_watching_enabled")
     private val stillWatchingEpisodeThresholdKey = intPreferencesKey("still_watching_episode_threshold")
     private val nextEpisodeThresholdModeKey = stringPreferencesKey("next_episode_threshold_mode")
@@ -873,7 +875,9 @@ class PlayerSettingsDataStore @Inject constructor(
     private val migrationBackBufferDurationBumpedDoneKey = booleanPreferencesKey("migration_back_buffer_duration_bumped_done")
     private val migrationMaxBufferBumpedDoneKey = booleanPreferencesKey("migration_max_buffer_bumped_done")
     private val migrationBuffer300sDoneKey = booleanPreferencesKey("migration_buffer_300s_done")
+    private val migrationBuffer500sDoneKey = booleanPreferencesKey("migration_buffer_500s_done")
     private val migrationMaxSize2gbDoneKey = booleanPreferencesKey("migration_max_size_2gb_done")
+    private val migrationMaxSize2_5gbDoneKey = booleanPreferencesKey("migration_max_size_2_5gb_done")
     private val migrationTargetBufferSizeBumpedDoneKey = booleanPreferencesKey("migration_target_buffer_size_bumped_done")
     private val migrationAfterRebufferLoweredDoneKey = booleanPreferencesKey("migration_after_rebuffer_lowered_done")
     private val migrationBackBufferDurationReducedDoneKey = booleanPreferencesKey("migration_back_buffer_duration_reduced_done")
@@ -986,6 +990,18 @@ class PlayerSettingsDataStore @Inject constructor(
                     prefs[migrationBuffer300sDoneKey] = true
                 }
 
+                // Buffer-ahead raised from ~330s to ~500s: installs still on
+                // the previous default move to the new one. Custom values
+                // are left untouched.
+                val buffer500sDone = prefs[migrationBuffer500sDoneKey] ?: false
+                if (!buffer500sDone) {
+                    val currentMax500 = prefs[maxBufferMsKey]
+                    if (currentMax500 == null || currentMax500 == 330_000) {
+                        prefs[maxBufferMsKey] = BufferSettings.DEFAULT_MAX_BUFFER_MS
+                    }
+                    prefs[migrationBuffer500sDoneKey] = true
+                }
+
                 // Default max stream size lowered from 3072MB to 2048MB:
                 // installs still on the prior default move to the new one.
                 // A deliberately chosen size is left untouched.
@@ -996,6 +1012,18 @@ class PlayerSettingsDataStore @Inject constructor(
                         prefs[streamAutoPlayMaxSizeMbKey] = 2048L
                     }
                     prefs[migrationMaxSize2gbDoneKey] = true
+                }
+
+                // Default max stream size raised from 2048MB to 2560MB:
+                // installs still on the prior default move to the new one.
+                // A deliberately chosen size is left untouched.
+                val maxSize2_5gbDone = prefs[migrationMaxSize2_5gbDoneKey] ?: false
+                if (!maxSize2_5gbDone) {
+                    val currentMaxSize2500 = prefs[streamAutoPlayMaxSizeMbKey]
+                    if (currentMaxSize2500 == null || currentMaxSize2500 == 2048L) {
+                        prefs[streamAutoPlayMaxSizeMbKey] = 2560L
+                    }
+                    prefs[migrationMaxSize2_5gbDoneKey] = true
                 }
 
                 // Target buffer bump from prior 100MB default.
@@ -1240,7 +1268,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 streamAutoPlaySelectedPlugins = prefs[streamAutoPlaySelectedPluginsKey] ?: emptySet(),
                 streamAutoPlayRegex = prefs[streamAutoPlayRegexKey] ?: PlayerSettings.DEFAULT_STREAM_AUTO_PLAY_REGEX,
                 streamAutoPlayMaxQuality = prefs[streamAutoPlayMaxQualityKey] ?: "1080p",
-                streamAutoPlayMaxSizeMb = prefs[streamAutoPlayMaxSizeMbKey] ?: 2048L,
+                streamAutoPlayMaxSizeMb = prefs[streamAutoPlayMaxSizeMbKey] ?: 2560L,
                 postPlayRecommendationsEnabled = prefs[postPlayRecommendationsEnabledKey] ?: true,
                 postPlayMovieThresholdPercent = (prefs[postPlayMovieThresholdPercentKey]
                     ?: PlayerSettings.DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT).coerceIn(
@@ -1271,6 +1299,7 @@ class PlayerSettingsDataStore @Inject constructor(
                     prefs[streamAutoPlayTimeoutSecondsKey]
                 ),
                 preloadNextEpisodeSources = prefs[preloadNextEpisodeSourcesKey] ?: true,
+                openExternalStreamsInBrowser = prefs[openExternalStreamsInBrowserKey] ?: false,
                 stillWatchingEnabled = prefs[stillWatchingEnabledKey] ?: false,
                 stillWatchingEpisodeThreshold = prefs[stillWatchingEpisodeThresholdKey]
                     ?.coerceIn(
@@ -1772,6 +1801,12 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setPreloadNextEpisodeSources(enabled: Boolean) {
         store().edit { prefs ->
             prefs[preloadNextEpisodeSourcesKey] = enabled
+        }
+    }
+
+    suspend fun setOpenExternalStreamsInBrowser(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[openExternalStreamsInBrowserKey] = enabled
         }
     }
 
