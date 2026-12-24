@@ -12,10 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { title: Build APK, task: ':app:assembleFullRelease', flavor: full, apk: '*universal*' }
-          - { title: Build APK Mobile, task: ':app:assembleMobileRelease', flavor: mobile, apk: '*arm64-v8a*' }
-          - { title: Build APK TV, task: ':app:assembleTvRelease', flavor: tv, apk: '*arm64-v8a*' }
-          - { title: Build APK TV 32, task: ':app:assembleTv32Release', flavor: tv32, apk: '*armeabi-v7a*' }
+          - { title: Build APK, task: ':app:assembleFullRelease', flavor: full, apk: '*universal*', artifact: 'mubi tv u-apk' }
+          - { title: Build APK Mobile, task: ':app:assembleMobileRelease', flavor: mobile, apk: '*arm64-v8a*', artifact: 'mubi tv mobile-apk' }
+          - { title: Build APK TV, task: ':app:assembleTvRelease', flavor: tv, apk: '*arm64-v8a*', artifact: 'mubi tv bs-apk' }
+          - { title: Build APK TV 32, task: ':app:assembleTv32Release', flavor: tv32, apk: '*armeabi-v7a*', artifact: 'mubi tv bs32-apk' }
           - { title: Unit tests, task: ':app:testFullDebugUnitTest', flavor: full, apk: '' }
           - { title: Lint, task: ':app:lintFullDebug', flavor: full, apk: '' }
     steps:
@@ -119,6 +119,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: startsWith(matrix.title, 'Build APK')
         with:
-          name: nuvio-${{ matrix.flavor }}-apk
+          name: ${{ matrix.artifact }}
           path: app/build/outputs/apk/${{ matrix.flavor }}/release/${{ matrix.apk }}.apk
           if-no-files-found: error
