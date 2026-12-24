@@ -367,6 +367,11 @@ fun ClassicHomeContent(
     }
 
     val heroVisible = uiState.heroSectionEnabled && uiState.heroItems.isNotEmpty()
+    // Non-cinema Classic uses the Grid-style hero card: its own backdrop
+    // inside the card (TMDB-enriched like Grid), scrolling away with
+    // the page. The pinned immersive/focus-gradient full-screen
+    // backdrops stay off while that card is shown.
+    val classicHeroCard = !cinema && heroVisible
 
     val heroExpected = uiState.heroSectionEnabled
     val heroResolved = !heroExpected || heroVisible
@@ -654,6 +659,7 @@ fun ClassicHomeContent(
                         modifier = if (cinema) Modifier.padding(bottom = CinemaRowGap) else Modifier,
                         showSeeAll = if (cinema) catalogRow.hasMore || catalogRow.items.size > shownRow.items.size
                         else catalogRow.hasMore || catalogRow.items.size >= 15,
+                        seeAllInHeading = !cinema,
                         catalogRow = shownRow,
                         posterCardStyle = classicCatalogPosterCardStyle,
                         showPosterLabels = uiState.posterLabelsEnabled,
@@ -835,7 +841,7 @@ fun ClassicHomeContent(
             },
             scrollFraction = cinemaHeroFraction
         )
-    } else if (heroVisible) {
+    } else if (heroVisible && !classicHeroCard) {
         ClassicImmersiveHeroBackdrop(
             activeHeroItemProvider = { activeHeroItem },
             immersiveBackdropVisible = immersiveBackdropVisible
@@ -853,7 +859,7 @@ fun ClassicHomeContent(
     )
     ClassicFocusGradientBackdrop(
         artworkProvider = { focusedArtwork },
-        enabled = !leanHome && uiState.classicFocusGradientEnabled,
+        enabled = !leanHome && uiState.classicFocusGradientEnabled && !classicHeroCard,
         visibleProvider = { catalogFocusBackdropVisible.value },
         updatesPausedProvider = { isVerticalScrollingState.value },
         modifier = Modifier.fillMaxSize()
@@ -971,7 +977,8 @@ fun ClassicHomeContent(
                         val idx = uiState.heroItems.indexOfFirst { it.id == item.id }
                         if (idx >= 0) savedHeroIndex.intValue = idx
                     },
-                    showBackdrop = false,
+                    fullWidth = heroConfig.screenWidthDp.dp,
+                    modifier = Modifier.fillMaxWidth(),
                     onItemFocus = handleHeroFocus,
                     initialActiveIndex = savedHeroIndex.intValue,
                     onItemClick = { item ->

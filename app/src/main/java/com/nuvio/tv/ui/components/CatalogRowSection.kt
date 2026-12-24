@@ -15,6 +15,8 @@ import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import com.nuvio.tv.ui.theme.CinemaTokens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,6 +99,8 @@ internal fun CatalogRowSection(
     onItemClick: (String, String, String) -> Unit,
     onSeeAll: () -> Unit = {},
     showSeeAll: Boolean = catalogRow.hasMore || catalogRow.items.size >= 15,
+    /** Modern-style "All" pill at the heading's right edge instead of the end-of-row card. */
+    seeAllInHeading: Boolean = false,
     seeAllLabel: String? = null,
     posterCardStyle: PosterCardStyle = PosterCardDefaults.Style,
     showPosterLabels: Boolean = true,
@@ -366,6 +370,22 @@ internal fun CatalogRowSection(
                     )
                 }
             }
+            if (seeAllInHeading && showSeeAll) {
+                // Modern-style "All" pill pinned to the heading's right edge.
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(NuvioTheme.colors.SurfaceVariant)
+                        .clickable { latestOnSeeAll() }
+                        .padding(horizontal = 16.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = seeAllLabel ?: stringResource(R.string.subtitle_all),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = NuvioTheme.colors.TextPrimary
+                    )
+                }
+            }
         }
 
         val density = LocalDensity.current
@@ -595,7 +615,7 @@ internal fun CatalogRowSection(
                     }
                 }
             }
-            if (showSeeAll) {
+            if (showSeeAll && !seeAllInHeading) {
                 item(key = "${catalogRow.type}_${catalogRow.catalogId}_see_all") {
                     val cardDepthStyle = LocalCardDepthStyle.current
                     val globalLandscape = LocalLandscapePosterMode.current
