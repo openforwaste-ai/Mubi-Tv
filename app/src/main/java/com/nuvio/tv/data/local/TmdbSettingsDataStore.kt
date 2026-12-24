@@ -70,7 +70,7 @@ class TmdbSettingsDataStore @Inject constructor(
         // to miss in Settings, and MLT/enrichment read as silently
         // off. An explicit toggle-off is still respected.
         enabled = this[enabledKey] ?: true,
-        modernHomeEnabled = this[modernHomeEnabledKey] ?: false,
+        modernHomeEnabled = this[modernHomeEnabledKey] ?: true,
         enrichContinueWatching = this[enrichContinueWatchingKey] ?: true,
         language = this[languageKey] ?: "en",
         useArtwork = this[useArtworkKey] ?: true,
