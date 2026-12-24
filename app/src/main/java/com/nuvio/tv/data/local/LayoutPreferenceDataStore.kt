@@ -94,6 +94,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val tmdbDiscoverClipBoxOrderAppliedKey = booleanPreferencesKey("tmdb_discover_clipbox_order_applied")
     private val tmdbDiscoverClipBoxOrderV2AppliedKey = booleanPreferencesKey("tmdb_discover_clipbox_order_v2_applied")
     private val tmdbDiscoverClipBoxOrderV3AppliedKey = booleanPreferencesKey("tmdb_discover_clipbox_order_v3_applied")
+    private val tmdbDiscoverPopularMoviesLastDisabledV4AppliedKey = booleanPreferencesKey("tmdb_discover_popular_movies_last_disabled_v4_applied")
     private val customCatalogTitlesKey = stringPreferencesKey("custom_catalog_titles")
     private val sidebarCollapsedKey = booleanPreferencesKey("sidebar_collapsed_by_default")
     private val modernSidebarEnabledKey = booleanPreferencesKey("modern_sidebar_enabled")
@@ -644,6 +645,16 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     suspend fun setTmdbDiscoverClipBoxOrderV3Applied() {
         store().edit { prefs -> prefs[tmdbDiscoverClipBoxOrderV3AppliedKey] = true }
+    }
+
+    /** One-time marker: Popular Movies moved to the end of the Discover order and disabled (v4). */
+    val tmdbDiscoverPopularMoviesLastDisabledV4Applied: Flow<Boolean> =
+        profileManager.activeProfileId.flatMapLatest { pid ->
+            factory.get(pid, FEATURE).data.map { it[tmdbDiscoverPopularMoviesLastDisabledV4AppliedKey] ?: false }
+        }
+
+    suspend fun setTmdbDiscoverPopularMoviesLastDisabledV4Applied() {
+        store().edit { prefs -> prefs[tmdbDiscoverPopularMoviesLastDisabledV4AppliedKey] = true }
     }
 
     suspend fun setDisabledHomeCatalogKeys(keys: List<String>) {

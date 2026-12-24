@@ -122,12 +122,13 @@ data class TmdbCollectionFilters(
 /**
  * One-tap TMDB preset rows (title to source), all filtered through TMDB
  * Discover/company/network/trending endpoints. Content rows follow the
- * ClipBox home sequence: Trending Now, Popular Movies/TV Shows, then
+ * ClipBox home sequence: Trending Now, Popular TV Shows, then
  * genre rails Anime, Action, Comedy, Horror, Sci-Fi, Drama, Animation,
  * Romance, Thriller, followed by Top Rated/Latest/Adventure/Crime
- * extras. Network and studio rows come last: ClipBox renders those as
+ * extras. Network and studio rows come near the end: ClipBox renders those as
  * logo strips, while here each is a full poster row, so they no longer
- * lead the catalog. Used for the "Discover" pack collection and as
+ * lead the catalog. Popular Movies sits last of all and starts disabled
+ * (v4 migration in the home pipeline) since Trending covers it. Used for the "Discover" pack collection and as
  * extra presets in the collection editor.
  */
 val tmdbDiscoverPresetSources: List<Pair<String, TmdbCollectionSource>> = listOf(
@@ -135,11 +136,6 @@ val tmdbDiscoverPresetSources: List<Pair<String, TmdbCollectionSource>> = listOf
         TmdbCollectionSourceType.DISCOVER, "Trending Now",
         mediaType = TmdbCollectionMediaType.MOVIE,
         sortBy = TmdbCollectionSort.TRENDING.value
-    ),
-    "Popular Movies" to TmdbCollectionSource(
-        TmdbCollectionSourceType.DISCOVER, "Popular Movies",
-        mediaType = TmdbCollectionMediaType.MOVIE,
-        sortBy = TmdbCollectionSort.POPULAR_DESC.value
     ),
     "Popular TV Shows" to TmdbCollectionSource(
         TmdbCollectionSourceType.DISCOVER, "Popular TV Shows",
@@ -263,6 +259,14 @@ val tmdbDiscoverPresetSources: List<Pair<String, TmdbCollectionSource>> = listOf
     ),
     "Universal Pictures" to TmdbCollectionSource(
         TmdbCollectionSourceType.COMPANY, "Universal Pictures", 33, TmdbCollectionMediaType.MOVIE
+    ),
+    // Popular Movies comes last and starts disabled (one-time v4 migration
+    // in the home pipeline): Trending Now covers the same ground, so the
+    // duplicate row no longer leads Home or wastes a fetch.
+    "Popular Movies" to TmdbCollectionSource(
+        TmdbCollectionSourceType.DISCOVER, "Popular Movies",
+        mediaType = TmdbCollectionMediaType.MOVIE,
+        sortBy = TmdbCollectionSort.POPULAR_DESC.value
     ),
 )
 

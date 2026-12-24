@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.screens.home
 
+import com.nuvio.tv.domain.model.TmdbCollectionMediaType
+
 import android.util.Log
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.R
@@ -274,6 +276,44 @@ internal fun HomeViewModel.maybeSeedTmdbDiscoverHome() {
                     }
                 }
                 layoutPreferenceDataStore.setTmdbDiscoverClipBoxOrderV3Applied()
+            }
+        }
+        // One-time (v4): Popular Movies moves to the end of the Discover
+        // preset order and starts disabled — Trending Now carries the same
+        // titles, so the duplicate row only led Home and cost a fetch.
+        // The user's own toggles afterwards are respected.
+        if (!layoutPreferenceDataStore.tmdbDiscoverPopularMoviesLastDisabledV4Applied.first()) {
+            runCatching {
+                val savedKeys = layoutPreferenceDataStore.homeCatalogOrderKeys.first()
+                if (savedKeys.isNotEmpty()) {
+                    val presetRowKeys = tmdbDiscoverPresetSources.map { (_, source) ->
+                        tmdbDiscoverRowKey(source)
+                    }
+                    val presetRowKeySet = presetRowKeys.toSet()
+                    val presentTmdbKeys = savedKeys.filter { it in presetRowKeySet }.toSet()
+                    if (presentTmdbKeys.isNotEmpty()) {
+                        val sortedTmdbKeys = presetRowKeys.filter { it in presentTmdbKeys }
+                        var tmdbIndex = 0
+                        val reorderedKeys = savedKeys.map { key ->
+                            if (key in presetRowKeySet) sortedTmdbKeys[tmdbIndex++] else key
+                        }
+                        if (reorderedKeys != savedKeys) {
+                            layoutPreferenceDataStore.setHomeCatalogOrderKeys(reorderedKeys)
+                        }
+                    }
+                }
+                val popularSource = tmdbDiscoverPresetSources.map { it.second }.firstOrNull { source ->
+                    source.title == "Popular Movies" &&
+                        source.mediaType == TmdbCollectionMediaType.MOVIE
+                }
+                if (popularSource != null) {
+                    val popularKey = tmdbDiscoverRowKey(popularSource)
+                    val disabledKeys = layoutPreferenceDataStore.disabledHomeCatalogKeys.first()
+                    if (popularKey !in disabledKeys) {
+                        layoutPreferenceDataStore.setDisabledHomeCatalogKeys(disabledKeys + popularKey)
+                    }
+                }
+                layoutPreferenceDataStore.setTmdbDiscoverPopularMoviesLastDisabledV4Applied()
             }
         }
         val packTitle = appContext.getString(R.string.collections_tmdb_pack_title)
