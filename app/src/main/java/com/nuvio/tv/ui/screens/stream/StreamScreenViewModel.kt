@@ -2008,6 +2008,34 @@ class StreamScreenViewModel @Inject constructor(
      * player falls back when a source fails to start. Only the last failure is shown. The sources
      * tried here are handed to the player, so its own fallback skips them and the count covers both.
      */
+    /**
+     * The stream automatic selection would pick from [streams] (regex
+     * ranking included), for the play button on the selection pages.
+     * MANUAL mode still ranks with the regex ordering here — pressing
+     * play is an explicit request for the best pick.
+     */
+    suspend fun bestStreamForPlay(streams: List<Stream>): Stream? {
+        if (streams.isEmpty()) return null
+        val settings = playerSettingsDataStore.playerSettings.first()
+        val mode = if (settings.streamAutoPlayMode == StreamAutoPlayMode.MANUAL) {
+            StreamAutoPlayMode.REGEX_MATCH
+        } else {
+            settings.streamAutoPlayMode
+        }
+        return StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = streams,
+            mode = mode,
+            regexPattern = settings.streamAutoPlayRegex,
+            source = settings.streamAutoPlaySource,
+            installedAddonNames = autoPlayInstalledAddonNames.ifEmpty { streams.map { it.addonName }.toSet() },
+            selectedAddons = settings.streamAutoPlaySelectedAddons,
+            selectedPlugins = settings.streamAutoPlaySelectedPlugins,
+            maxQuality = settings.streamAutoPlayMaxQuality,
+            maxSizeMb = settings.streamAutoPlayMaxSizeMb,
+            audioLanguages = settings.streamAutoPlayAudioLanguages
+        )
+    }
+
     suspend fun resolveAutoPlayStreamForPlayback(stream: Stream, progressPercent: Double = 0.0): StreamPlaybackInfo? {
         val settings = playerSettingsDataStore.playerSettings.first()
         // Usenet keeps its own fallback to the next Usenet results.

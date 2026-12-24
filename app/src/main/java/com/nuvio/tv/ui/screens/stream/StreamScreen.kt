@@ -478,6 +478,21 @@ fun StreamScreen(
             }
         }
     }
+    val onPlayBestStream: (List<Stream>) -> Unit = { streams ->
+        scope.coroutineLaunch {
+            val best = viewModel.bestStreamForPlay(streams) ?: return@coroutineLaunch
+            val playbackInfo = viewModel.resolveAutoPlayStreamForPlayback(
+                stream = best,
+                progressPercent = (resumePercent?.toDouble() ?: 0.0) * 100.0
+            )
+            if (playbackInfo != null) {
+                viewModel.persistBingeGroupForStream(best)
+                pendingRestoreOnResume = true
+                routePlayback(playbackInfo)
+                viewModel.onEvent(StreamScreenEvent.OnAutoPlayConsumed)
+            }
+        }
+    }
     val onFocusRestored = {
         restoreFocusedStream = false
         if (restoreSourceSelection) onSourceSelectionRestoreHandled()
@@ -534,7 +549,8 @@ fun StreamScreen(
                 onRetry = { viewModel.onEvent(StreamScreenEvent.OnRetry) },
                 onMoreNeeded = { viewModel.expandFilteredStreamsIfNeeded() },
                 onSharedSelected = onSharedStreamSelected,
-                onSelected = onStreamSelected
+                onSelected = onStreamSelected,
+                onPlayNextBestSource = onPlayBestStream
             )
         } else {
             // Content overlay
@@ -569,6 +585,7 @@ fun StreamScreen(
                     sourceChips = uiState.sourceChips,
                     selectedAddonFilter = uiState.selectedAddonFilter,
                     maxSizeMb = uiState.maxSizeMb,
+                    onPlayNextBestSource = onPlayBestStream,
                     showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
                     showAddonLogo = streamBadgeSettings.showAddonLogo,
                     badgePlacement = streamBadgeSettings.badgePlacement,
@@ -882,6 +899,7 @@ private fun RightStreamSection(
     onRestoreFocusedStreamHandled: () -> Unit,
     onRetry: () -> Unit,
     onExpandStreams: () -> Unit = {},
+    onPlayNextBestSource: ((List<Stream>) -> Unit)? = null,
     hazeState: HazeState?,
     portrait: Boolean = false,
     modifier: Modifier = Modifier
@@ -1090,7 +1108,10 @@ private fun RightStreamSection(
                                 userMovedFromFirstResult = true
                             },
                             sources = allSources,
-                            maxSizeMb = maxSizeMb
+                            maxSizeMb = maxSizeMb,
+                            onPlayNextBestSource = onPlayNextBestSource?.let { callback ->
+                                { callback(displayedStreams) }
+                            }
                         )
                     }
                 }

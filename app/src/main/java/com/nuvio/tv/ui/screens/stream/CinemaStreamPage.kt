@@ -117,7 +117,8 @@ internal fun CinemaStreamPage(
     onRetry: () -> Unit,
     onMoreNeeded: () -> Unit,
     onSharedSelected: (Stream) -> Unit,
-    onSelected: (Stream) -> Unit
+    onSelected: (Stream) -> Unit,
+    onPlayNextBestSource: ((List<Stream>) -> Unit)? = null
 ) {
     // Portrait (tablet/phone): the TV absolute offsets (ContentStart)
     // shove the content column sideways. Use artwork on top and the
@@ -471,6 +472,9 @@ internal fun CinemaStreamPage(
                 onFilters = { sourceFilters = it; startOver() },
                 sources = sources,
                 maxSizeMb = state.maxSizeMb,
+                onPlayNextBestSource = onPlayNextBestSource?.let { callback ->
+                    { callback(shown.map { it.stream }) }
+                },
                 firstPillFocusRequester = firstFilterPill,
                 onUpKey = {
                     sourceMoveScope.launch {
