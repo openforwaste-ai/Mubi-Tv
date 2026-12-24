@@ -27,7 +27,6 @@ import okhttp3.Response
 import java.io.IOException
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
-import java.net.URLEncoder
 
 // Nexa (https://nexa.mov) — Mubi TV DEX provider (CloudStream .cs3)
 //
@@ -692,7 +691,7 @@ class NexaProvider : TmdbProvider() {
                 val path = if (isTv) "tv/$tmdbId/$season/$episode" else "movie/$tmdbId"
                 for (provider in listOf("titan", "atlas", "lyra", "orion")) {
                     if (System.currentTimeMillis() > deadlineMs - 5_000) break
-                    val apiUrl = "$VIDRIFT_BASE/api/source/$path?token=${URLEncoder.encode(token, "UTF-8")}&provider=$provider&parent=${URLEncoder.encode(parent, "UTF-8")}"
+                    val apiUrl = "$VIDRIFT_BASE/api/source/$path?token=${java.net.URLEncoder.encode(token, "UTF-8")}&provider=$provider&parent=${java.net.URLEncoder.encode(parent, "UTF-8")}"
                     val body = withTimeoutOrNull(12_000) {
                         fetchText(apiUrl, mapOf("Accept" to "application/json", "User-Agent" to ""))
                     } ?: continue
@@ -1334,8 +1333,8 @@ private fun wcDecrypt(payload: String, seed: String, mediaId: Int): String? {
 }
 
 private fun wcEncode(value: String): String {
-    val once = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
-    return URLEncoder.encode(once, "UTF-8").replace("+", "%20")
+    val once = java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+    return java.net.URLEncoder.encode(once, "UTF-8").replace("+", "%20")
 }
 
 private fun parseDataString(data: String, key: String): String? {
