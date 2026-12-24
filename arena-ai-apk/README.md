@@ -32,7 +32,7 @@ the Arena website does.
 ## Download the APK
 
 Prebuilt, sideloadable APKs are attached to
-[GitHub Releases](https://github.com/openforwaste-ai/Arena-AI-APK/releases)
+[GitHub Releases](https://github.com/openforwaste-ai/Arena.ai/releases)
 on this repository (`Arena-AI-v1.0.0.apk`).
 
 To install: download the APK on your phone/TV, allow **Install via unknown
@@ -47,7 +47,7 @@ apps** for your browser/files app when prompted, then tap the APK.
 Requirements: JDK 17 and the Android SDK (platform 35).
 
 ```bash
-git clone https://github.com/openforwaste-ai/Arena-AI-APK.git
+git clone https://github.com/openforwaste-ai/Arena.ai.git
 cd Arena-AI-APK
 ./gradlew :app:assembleDebug
 # APK: app/build/outputs/apk/debug/app-debug.apk
