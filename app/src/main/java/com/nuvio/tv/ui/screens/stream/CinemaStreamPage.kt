@@ -572,6 +572,8 @@ internal fun CinemaStreamPage(
                 }
             }
         }
+    }
+}
 
 /** Fades the last 36 dp while there is more to scroll to. */
 private fun Modifier.fadeEnd(more: () -> Boolean): Modifier = this
