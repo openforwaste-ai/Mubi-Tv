@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -59,6 +60,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -912,23 +914,51 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
 /** Source chip row: "↓ <provider> ▾" + status text. */
 @Composable
 private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Unit) {
-    val name = state.currentStreamName?.takeIf { it.isNotBlank() }
+    // Compact single-line pill: server streams carry long multi-line
+    // templated names, which ballooned this pill to a full info card.
+    // Show the source label (falling back to the name's first line).
+    val label = state.currentStreamAddonName?.takeIf { it.isNotBlank() }
+        ?: state.currentStreamName?.takeIf { it.isNotBlank() }?.lineSequence()?.firstOrNull()
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (name != null) {
+        if (label != null) {
             Row(
                 Modifier.clip(RoundedCornerShape(50))
                     .background(Color(0xFF2A2A2E))
                     .clickable { send(PlayerEvent.OnShowSourcesPanel) }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("\u2193 $name", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.width(4.dp))
-                Text("\u25BE", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
+                Text(
+                    "\u2193 $label",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.width(3.dp))
+                Text("\u25BE", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+            }
+            // Forget the remembered stream for this title: the next play
+            // from the movie page or Continue Watching searches fresh
+            // instead of replaying the same server's stream.
+            Box(
+                Modifier.size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF2A2A2E))
+                    .clickable { send(PlayerEvent.OnForgetRememberedStream) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = "Forget saved stream",
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(15.dp)
+                )
             }
         }
     }

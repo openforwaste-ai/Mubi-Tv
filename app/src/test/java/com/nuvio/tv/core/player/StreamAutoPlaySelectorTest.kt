@@ -1,6 +1,7 @@
 package com.nuvio.tv.core.player
 
 import com.nuvio.tv.core.build.AppFeaturePolicy
+import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
 import com.nuvio.tv.domain.model.AddonStreams
@@ -946,6 +947,59 @@ class StreamAutoPlaySelectorTest {
         )
 
         assertTrue(StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(server))
+    }
+
+    @Test
+    fun `default regex falls back to best caps-fitting stream when filename trips exclusion`() {
+        // Declared stream is 1080p and fits the caps, but the filename
+        // mentions 2160p, so the default exclusion regex rejects it;
+        // selection must still auto-play it instead of showing the picker.
+        val server = stream(
+            addonName = "Jellyfin · PenguPlay",
+            name = "1080p MKV",
+            filename = "Ramayana.2026.2160p.WEB-DL.HEVC.mkv",
+            videoSize = 2_630_000_000L,
+            serverTarget = serverTarget()
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(server),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = PlayerSettings.DEFAULT_STREAM_AUTO_PLAY_REGEX,
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "1080p",
+            maxSizeMb = 3072L
+        )
+
+        assertEquals(server, selected)
+    }
+
+    @Test
+    fun `custom regex stays strict when nothing matches`() {
+        val server = stream(
+            addonName = "Jellyfin · PenguPlay",
+            name = "1080p MKV",
+            filename = "Ramayana.2026.2160p.WEB-DL.HEVC.mkv",
+            videoSize = 2_630_000_000L,
+            serverTarget = serverTarget()
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(server),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "HDRip",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "1080p",
+            maxSizeMb = 3072L
+        )
+
+        assertNull(selected)
     }
 
     private fun serverTarget(): ServerPlaybackTarget =

@@ -9,6 +9,20 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
+ * Forget the remembered stream for the current title (the dustbin next
+ * to the source pill): the next play from the movie page or Continue
+ * Watching runs a fresh search instead of replaying the same server's
+ * stream from memory.
+ */
+internal fun PlayerRuntimeController.forgetRememberedStreamForCurrent() {
+    val contentKey = contentId?.takeIf { it.isNotBlank() } ?: return
+    val videoKey = currentVideoId?.takeIf { it.isNotBlank() } ?: return
+    scope.launch {
+        lastPlayedStreamStore.clear(contentKey, videoKey)
+    }
+}
+
+/**
  * Remember the exact stream now playing for this video — URL, headers and
  * playback hints included — so a later resume (Continue Watching / detail)
  * can replay it immediately instead of searching every server and plugin

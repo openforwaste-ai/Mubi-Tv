@@ -8,6 +8,7 @@ import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.player.matchesAutoPlayRegex
+import com.nuvio.tv.core.player.filterByStreamConstraints
 import com.nuvio.tv.core.player.matchesStreamConstraints
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
@@ -65,6 +66,10 @@ internal fun PlayerRuntimeController.scheduleSourceBadgeApplication() {
                 }
                 val selectedAddon = current.sourceSelectedAddonFilter
                 val fullFiltered = updatedAll.filterByAddon(selectedAddon)
+                    .filterByStreamConstraints(
+                        currentPlayerSettingsForReport.streamAutoPlayMaxQuality,
+                        currentPlayerSettingsForReport.streamAutoPlayMaxSizeMb
+                    )
                 sourceFilterFullList = fullFiltered
                 val pageEnd = current.sourceFilteredStreams.size.coerceAtMost(fullFiltered.size)
                     .coerceAtLeast(SOURCE_FILTER_PAGE_SIZE.coerceAtMost(fullFiltered.size))
@@ -97,6 +102,10 @@ internal fun PlayerRuntimeController.scheduleEpisodeBadgeApplication() {
             current.copy(
                 episodeAllStreams = badgedStreams,
                 episodeFilteredStreams = badgedStreams.filterByAddon(selectedAddon)
+                    .filterByStreamConstraints(
+                        currentPlayerSettingsForReport.streamAutoPlayMaxQuality,
+                        currentPlayerSettingsForReport.streamAutoPlayMaxSizeMb
+                    )
             )
         }
     }
@@ -285,6 +294,10 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
                         }
                         val selectedAddon = it.sourceSelectedAddonFilter?.takeIf { name -> name in mergedAvailableAddons }
                         val filteredStreams = badgePreserved.filterByAddon(selectedAddon)
+                            .filterByStreamConstraints(
+                                currentPlayerSettingsForReport.streamAutoPlayMaxQuality,
+                                currentPlayerSettingsForReport.streamAutoPlayMaxSizeMb
+                            )
                         sourceFilterFullList = filteredStreams
                         val paginatedStreams = if (filteredStreams.size > SOURCE_FILTER_PAGE_SIZE) {
                             filteredStreams.subList(0, SOURCE_FILTER_PAGE_SIZE)
@@ -391,6 +404,10 @@ private fun PlayerRuntimeController.replacePreparedSourceStream(
         } else {
             val selectedAddon = state.sourceSelectedAddonFilter
             val fullFiltered = updatedStreams.filterByAddon(selectedAddon)
+                .filterByStreamConstraints(
+                    currentPlayerSettingsForReport.streamAutoPlayMaxQuality,
+                    currentPlayerSettingsForReport.streamAutoPlayMaxSizeMb
+                )
             sourceFilterFullList = fullFiltered
             val pageEnd = state.sourceFilteredStreams.size.coerceAtMost(fullFiltered.size)
                 .coerceAtLeast(SOURCE_FILTER_PAGE_SIZE.coerceAtMost(fullFiltered.size))
@@ -421,6 +438,10 @@ internal fun PlayerRuntimeController.dismissSourcesPanel() {
 internal fun PlayerRuntimeController.filterSourceStreamsByAddon(addonName: String?) {
     val allStreams = _uiState.value.sourceAllStreams
     val fullFiltered = allStreams.filterByAddon(addonName)
+        .filterByStreamConstraints(
+            currentPlayerSettingsForReport.streamAutoPlayMaxQuality,
+            currentPlayerSettingsForReport.streamAutoPlayMaxSizeMb
+        )
     sourceFilterFullList = fullFiltered
     val paginatedStreams = if (fullFiltered.size > SOURCE_FILTER_PAGE_SIZE) {
         fullFiltered.subList(0, SOURCE_FILTER_PAGE_SIZE)
@@ -1639,6 +1660,10 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(
                     val availableAddons = addonStreams.map { it.addonName }
                     val currentFilter = _uiState.value.episodeSelectedAddonFilter?.takeIf { it in availableAddons }
                     val filteredStreams = allStreams.filterByAddon(currentFilter)
+                        .filterByStreamConstraints(
+                            currentPlayerSettingsForReport.streamAutoPlayMaxQuality,
+                            currentPlayerSettingsForReport.streamAutoPlayMaxSizeMb
+                        )
                     _uiState.update {
                         it.copy(
                             isLoadingEpisodeStreams = false,
@@ -1813,6 +1838,10 @@ private fun PlayerRuntimeController.replacePreparedEpisodeStream(
             state.copy(
                 episodeAllStreams = updatedStreams,
                 episodeFilteredStreams = updatedStreams.filterByAddon(selectedAddon)
+                    .filterByStreamConstraints(
+                        currentPlayerSettingsForReport.streamAutoPlayMaxQuality,
+                        currentPlayerSettingsForReport.streamAutoPlayMaxSizeMb
+                    )
             )
         }
     }

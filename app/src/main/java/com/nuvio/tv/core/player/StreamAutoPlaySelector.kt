@@ -4,6 +4,7 @@ import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.streams.StreamRankingFacts
 import com.nuvio.tv.core.streams.StreamReleaseQuality
 import com.nuvio.tv.core.usenet.BuiltInUsenetService
+import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
 import com.nuvio.tv.domain.model.AddonStreams
@@ -423,7 +424,24 @@ object StreamAutoPlaySelector {
                     isPlayable(stream) && matchesAutoPlayRegex(stream, regexPattern)
                 }
 
-                if (matchingStreams.isEmpty()) return null
+                if (matchingStreams.isEmpty()) {
+                    // The default pattern only excludes 4K/1440p mentions.
+                    // When filename text alone trips it (mislabelled server
+                    // files whose declared stream fits the caps), fall back
+                    // to the best caps-fitting playable stream instead of
+                    // dumping the user on the picker. Custom patterns stay
+                    // strict.
+                    if (regexPattern.trim() == PlayerSettings.DEFAULT_STREAM_AUTO_PLAY_REGEX) {
+                        val fallbackPool = selectionPool.filter { stream ->
+                            isPlayable(stream) &&
+                                stream.matchesStreamConstraints(maxQuality, maxSizeMb)
+                        }
+                        return fallbackPool
+                            .mapIndexed { index, stream -> stream.toBestMatchCandidate(index) }
+                            .minWithOrNull(bestMatchComparator)?.stream
+                    }
+                    return null
+                }
                 // Best match, not first match: the regex filters, then
                 // quality ranking decides (see bestMatchComparator), so a
                 // higher-quality stream from a later-arriving server wins

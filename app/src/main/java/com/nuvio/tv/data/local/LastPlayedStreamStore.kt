@@ -74,6 +74,19 @@ class LastPlayedStreamStore @Inject constructor(
         }.getOrNull()
     }
 
+    /** Forget every remembered stream saved under this content/video id pair. */
+    suspend fun clear(contentId: String, videoId: String) {
+        runCatching {
+            appContext.lastPlayedStreamsDataStore.edit { prefs ->
+                for (candidate in candidateContentKeys(contentId, videoId)) {
+                    for (videoCandidate in candidateVideoKeys(videoId)) {
+                        prefs.remove(keyFor(candidate, videoCandidate))
+                    }
+                }
+            }
+        }
+    }
+
     private fun candidateContentKeys(contentId: String, videoId: String): List<String> =
         idForms(contentId, videoId)
 
