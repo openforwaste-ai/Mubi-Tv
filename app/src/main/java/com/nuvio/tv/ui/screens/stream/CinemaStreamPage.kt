@@ -126,7 +126,7 @@ internal fun CinemaStreamPage(
     val streamContentStart = if (portraitStreamPage) 16.dp else ContentStart
     val streamHeadingTop = if (portraitStreamPage) 330.dp else 38.dp
     val streamChipsTop = if (portraitStreamPage) 366.dp else 74.dp
-    val streamListTop = if (portraitStreamPage) 566.dp else SourceListTop + 152.dp
+    val streamListTop = if (portraitStreamPage) 449.dp else SourceListTop + 35.dp
     val filterPrefsContext = LocalContext.current
     var sourceFilters by remember { mutableStateOf(SourceFilterPreferences.load(filterPrefsContext)) }
     LaunchedEffect(sourceFilters) { SourceFilterPreferences.save(filterPrefsContext, sourceFilters) }

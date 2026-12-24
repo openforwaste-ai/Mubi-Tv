@@ -568,6 +568,7 @@ fun StreamScreen(
                     availableAddons = uiState.availableAddons,
                     sourceChips = uiState.sourceChips,
                     selectedAddonFilter = uiState.selectedAddonFilter,
+                    maxSizeMb = uiState.maxSizeMb,
                     showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
                     showAddonLogo = streamBadgeSettings.showAddonLogo,
                     badgePlacement = streamBadgeSettings.badgePlacement,
@@ -865,6 +866,7 @@ private fun RightStreamSection(
     availableAddons: List<String>,
     sourceChips: List<SourceChipItem>,
     selectedAddonFilter: String?,
+    maxSizeMb: Long,
     showFileSizeBadges: Boolean,
     showAddonLogo: Boolean,
     badgePlacement: StreamBadgePlacement,
@@ -899,7 +901,21 @@ private fun RightStreamSection(
             sourceChips.forEach { if (it.name !in this) add(it.name) }
         }
     }
-    val firstStreamKey = streams.firstOrNull()?.stableKey(0)
+    val context = LocalContext.current
+    var sourceFilters by remember { mutableStateOf(SourceFilterPreferences.load(context)) }
+    LaunchedEffect(sourceFilters) { SourceFilterPreferences.save(context, sourceFilters) }
+    val knownSources = remember { mutableMapOf<Stream, CinemaSource>() }
+    val allSources = remember(streams) { cinemaSources(streams, knownSources) }
+    val filtersActive = !sourceFilters.isDefault ||
+        !(sourceFilters.qualityDesc && sourceFilters.prefixDesc && sourceFilters.sizeDesc)
+    val displayedStreams = remember(allSources, streams, sourceFilters, filtersActive) {
+        if (filtersActive) {
+            allSources.applySourceFilters(sourceFilters).map { it.stream }
+        } else {
+            streams
+        }
+    }
+    val firstStreamKey = displayedStreams.firstOrNull()?.stableKey(0)
     val refreshFocusRequester = remember { FocusRequester() }
     val allFocusRequester = remember { FocusRequester() }
     val addonFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
@@ -1059,6 +1075,26 @@ private fun RightStreamSection(
                     }
                 }
 
+                // Quality / prefix / size / language filter pills
+                if (streams.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier.padding(
+                            top = NuvioTheme.spacing.sm,
+                            bottom = NuvioTheme.spacing.sm
+                        )
+                    ) {
+                        SourceFilterPills(
+                            filters = sourceFilters,
+                            onFilters = {
+                                sourceFilters = it
+                                userMovedFromFirstResult = true
+                            },
+                            sources = allSources,
+                            maxSizeMb = maxSizeMb
+                        )
+                    }
+                }
+
                 // Streams / loading / error / empty
                 Box(
                     modifier = Modifier
@@ -1076,12 +1112,12 @@ private fun RightStreamSection(
                                 onRetry = onRetry
                             )
                         }
-                        sharedStream == null && streams.isEmpty() -> {
+                        sharedStream == null && displayedStreams.isEmpty() -> {
                             EmptyState()
                         }
                         else -> {
                             StreamsList(
-                                streams = streams,
+                                streams = displayedStreams,
                                 sharedStream = sharedStream,
                                 partySource = partySource,
                                 onSharedStreamSelected = onSharedStreamSelected,

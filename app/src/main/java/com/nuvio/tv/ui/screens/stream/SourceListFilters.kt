@@ -2,16 +2,33 @@ package com.nuvio.tv.ui.screens.stream
 
 import android.content.Context
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -160,12 +177,13 @@ internal fun List<CinemaSource>.applySourceFilters(
     return if (asks.isEmpty()) sorted else rest + asks
 }
 
-private fun sortArrow(descending: Boolean): String = if (descending) " ↑" else " ↓"
-
 /**
- * The four filter rows (Quality, Prefix, Size, Language) shown directly
- * below the server/plugin name chips in both source lists. Tapping a
- * dimension pill flips its sort arrow; language has no arrow.
+ * The four filter pills — Quality, Prefix, Size, Language — in a single
+ * row directly below the server/plugin name chips, in both source lists
+ * and on the main stream selection page. All four pills are the same
+ * size; tapping one opens a popup with its options. The sort arrows sit
+ * outside the pills as separate white circles and flip only their own
+ * dimension (language has no arrow).
  */
 @Composable
 internal fun SourceFilterPills(
@@ -182,6 +200,8 @@ internal fun SourceFilterPills(
     val sizeOptions = remember(maxSizeMb) { sourceSizeOptions(maxSizeMb) }
     val languageOptions = remember(sources) { sourceLanguageOptions(sources) }
     val all = stringResource(R.string.stream_filter_all)
+    val multi = stringResource(R.string.cinema_sources_multi)
+    var openMenu by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier.onPreviewKeyEvent { event ->
@@ -193,97 +213,178 @@ internal fun SourceFilterPills(
             } else {
                 false
             }
-        },
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        }
     ) {
-        FilterDimensionRow(
-            label = stringResource(R.string.cinema_sources_quality) + sortArrow(filters.qualityDesc),
-            labelSelected = filters.quality != "All",
-            onLabelClick = { onFilters(filters.copy(qualityDesc = !filters.qualityDesc)) },
-            labelFocusRequester = firstPillFocusRequester,
-            options = qualityOptions,
-            optionKey = { "quality:$it" },
-            optionSelected = { it == filters.quality },
-            optionLabel = { if (it == "All") all else it },
-            onOption = { onFilters(filters.copy(quality = it)) }
-        )
-        FilterDimensionRow(
-            label = stringResource(R.string.source_filter_prefix) + sortArrow(filters.prefixDesc),
-            labelSelected = filters.prefix != null,
-            onLabelClick = { onFilters(filters.copy(prefixDesc = !filters.prefixDesc)) },
-            options = prefixOptions,
-            optionKey = { "prefix:${it?.name ?: "all"}" },
-            optionSelected = { it == filters.prefix },
-            optionLabel = { it?.let { prefix -> prefixLabel(prefix) } ?: all },
-            onOption = { onFilters(filters.copy(prefix = it)) }
-        )
-        FilterDimensionRow(
-            label = stringResource(R.string.source_filter_size) + sortArrow(filters.sizeDesc),
-            labelSelected = filters.sizeMb != null,
-            onLabelClick = { onFilters(filters.copy(sizeDesc = !filters.sizeDesc)) },
-            options = listOf<Long?>(null) + sizeOptions,
-            optionKey = { "size:${it ?: "all"}" },
-            optionSelected = { it == filters.sizeMb },
-            optionLabel = { it?.let { mb -> sourceSizeLabel(mb) } ?: all },
-            onOption = { onFilters(filters.copy(sizeMb = it)) }
-        )
-        FilterDimensionRow(
-            label = stringResource(R.string.cinema_player_language),
-            labelSelected = filters.language != "All",
-            onLabelClick = { onFilters(filters.copy(language = "All")) },
-            options = languageOptions,
-            optionKey = { "language:$it" },
-            optionSelected = { it == filters.language },
-            optionLabel = { code ->
-                when (code) {
-                    "All" -> all
-                    "multi" -> stringResource(R.string.cinema_sources_multi)
-                    else -> languageName(code)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            SourceFilterPillWithMenu(
+                label = stringResource(R.string.cinema_sources_quality),
+                selected = filters.quality != "All",
+                modifier = Modifier.weight(1f),
+                focusRequester = firstPillFocusRequester,
+                expanded = openMenu == "quality",
+                onExpandedChange = { openMenu = if (it) "quality" else null },
+                onClick = { openMenu = "quality" }
+            ) {
+                qualityOptions.forEach { option ->
+                    SourceFilterMenuItem(
+                        label = if (option == "All") all else option,
+                        selected = option == filters.quality
+                    ) {
+                        onFilters(filters.copy(quality = option))
+                        openMenu = null
+                    }
                 }
-            },
-            onOption = { onFilters(filters.copy(language = it)) }
-        )
+            }
+            SourceFilterArrow(descending = filters.qualityDesc) {
+                onFilters(filters.copy(qualityDesc = !filters.qualityDesc))
+            }
+            SourceFilterPillWithMenu(
+                label = stringResource(R.string.source_filter_prefix),
+                selected = filters.prefix != null,
+                modifier = Modifier.weight(1f),
+                expanded = openMenu == "prefix",
+                onExpandedChange = { openMenu = if (it) "prefix" else null },
+                onClick = { openMenu = "prefix" }
+            ) {
+                prefixOptions.forEach { option ->
+                    SourceFilterMenuItem(
+                        label = option?.let { prefix -> prefixLabel(prefix) } ?: all,
+                        selected = option == filters.prefix
+                    ) {
+                        onFilters(filters.copy(prefix = option))
+                        openMenu = null
+                    }
+                }
+            }
+            SourceFilterArrow(descending = filters.prefixDesc) {
+                onFilters(filters.copy(prefixDesc = !filters.prefixDesc))
+            }
+            SourceFilterPillWithMenu(
+                label = stringResource(R.string.source_filter_size),
+                selected = filters.sizeMb != null,
+                modifier = Modifier.weight(1f),
+                expanded = openMenu == "size",
+                onExpandedChange = { openMenu = if (it) "size" else null },
+                onClick = { openMenu = "size" }
+            ) {
+                (sizeOptions as List<Long?>).let { options ->
+                    listOf<Long?>(null).plus(options).forEach { option ->
+                        SourceFilterMenuItem(
+                            label = option?.let { mb -> sourceSizeLabel(mb) } ?: all,
+                            selected = option == filters.sizeMb
+                        ) {
+                            onFilters(filters.copy(sizeMb = option))
+                            openMenu = null
+                        }
+                    }
+                }
+            }
+            SourceFilterArrow(descending = filters.sizeDesc) {
+                onFilters(filters.copy(sizeDesc = !filters.sizeDesc))
+            }
+            SourceFilterPillWithMenu(
+                label = stringResource(R.string.stream_filter_language_short),
+                selected = filters.language != "All",
+                modifier = Modifier.weight(1f),
+                expanded = openMenu == "language",
+                onExpandedChange = { openMenu = if (it) "language" else null },
+                onClick = { openMenu = "language" }
+            ) {
+                languageOptions.forEach { option ->
+                    SourceFilterMenuItem(
+                        label = when (option) {
+                            "All" -> all
+                            "multi" -> multi
+                            else -> languageName(option)
+                        },
+                        selected = option == filters.language
+                    ) {
+                        onFilters(filters.copy(language = option))
+                        openMenu = null
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun <T> FilterDimensionRow(
+private fun SourceFilterPillWithMenu(
     label: String,
-    labelSelected: Boolean,
-    onLabelClick: () -> Unit,
-    labelFocusRequester: FocusRequester? = null,
-    options: List<T>,
-    optionKey: (T) -> String,
-    optionSelected: (T) -> Boolean,
-    optionLabel: @Composable (T) -> String,
-    onOption: (T) -> Unit
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onClick: () -> Unit,
+    menuContent: @Composable () -> Unit
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
+    Box(modifier) {
         SourcePill(
-            onClick = onLabelClick,
-            selected = labelSelected,
-            inset = 10.dp,
-            modifier = labelFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier
+            onClick = onClick,
+            selected = selected,
+            inset = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
         ) { ink ->
-            Text(label, style = SourceText.Pill, color = ink)
+            Text(label, style = SourceText.Pill, color = ink, maxLines = 1)
         }
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = PaddingValues(end = 10.dp)
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { onExpandedChange(false) },
+            modifier = Modifier.heightIn(max = 300.dp)
         ) {
-            items(options, key = optionKey) { option ->
-                SourcePill(
-                    onClick = { onOption(option) },
-                    selected = optionSelected(option),
-                    inset = 10.dp
-                ) { ink ->
-                    Text(optionLabel(option), style = SourceText.Pill, color = ink)
-                }
-            }
+            menuContent()
         }
+    }
+}
+
+@Composable
+private fun SourceFilterMenuItem(label: String, selected: Boolean, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = {
+            Text(
+                label,
+                style = SourceText.Pill.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold)
+            )
+        },
+        onClick = onClick,
+        trailingIcon = if (selected) {
+            {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        } else {
+            null
+        }
+    )
+}
+
+/** Sort-direction button: a separate white circle with a black arrow, next to its pill. */
+@Composable
+private fun SourceFilterArrow(descending: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(Color.White)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (descending) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward,
+            contentDescription = null,
+            tint = Color.Black,
+            modifier = Modifier.size(16.dp)
+        )
     }
 }
 
