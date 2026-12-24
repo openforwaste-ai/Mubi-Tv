@@ -141,6 +141,9 @@ import java.util.concurrent.TimeUnit
 %%HEADER%%
 private const val SITE = "%%SITE%%"
 private const val UA = "%%UA%%"
+private const val VIDY_BASE = "https://www.vidy.st"
+private val MEDIA_URL_REGEX = Regex("https?://[^\\s\"'<>\\\\]+\\.(m3u8|mp4|mpd|webm|mkv)(?:[^\\s\"'<>\\\\]*)", RegexOption.IGNORE_CASE)
+
 private const val VIDBOLT_BASE = "https://vidbolt.xyz"
 private const val VIDLINK_BASE = "https://vidlink.pro"
 private const val ENC_BASE = "https://enc-dec.app"
@@ -271,26 +274,33 @@ class %%PREFIX%%Provider : TmdbProvider() {
         if (siteState == 0) return false
 
         // 3) Resolve streams for this exact TMDB ID from the play
-        //    backends (no search involved). VidLink runs first: it is
-        //    fast and reliable, so links surface promptly even if the
-        //    VidBolt leg below stalls on a dead server.
+        //    backends (no search involved). Order: embed harvest
+        //    (Vidy) first, then VidBolt, then VidLink -- so links from
+        //    currently-healthy backends surface first in playback.
         val seen = mutableSetOf<String>()
         var emitted = 0
-        if (USE_VIDLINK) {
-            try {
-                emitted += resolveVidLinkLeg(tmdbId, isTv, s, e, seen, subtitleCallback, callback)
-            } catch (ex: CancellationException) {
-                throw ex
-            } catch (ex: Throwable) {
-                // Fall through to the VidBolt leg.
-            }
+        try {
+            emitted += resolveEmbedLeg(tmdbId, isTv, s, e, seen, callback)
+        } catch (ex: CancellationException) {
+            throw ex
+        } catch (ex: Throwable) {
+            // Fall through to the next leg.
         }
         try {
             emitted += resolveVidBoltLeg(tmdbId, isTv, s, e, seen, callback)
         } catch (ex: CancellationException) {
             throw ex
         } catch (ex: Throwable) {
-            // Keep whatever was already emitted.
+            // Fall through to the next leg.
+        }
+        if (USE_VIDLINK) {
+            try {
+                emitted += resolveVidLinkLeg(tmdbId, isTv, s, e, seen, subtitleCallback, callback)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Throwable) {
+                // Keep whatever was already emitted.
+            }
         }
         return emitted > 0
     }
@@ -388,6 +398,82 @@ class %%PREFIX%%Provider : TmdbProvider() {
             // Fall through to CloudStream's public key below.
         }
         return TMDB_API_KEY
+    }
+
+    // Embed-harvest leg (Vidy): fetch the ID-addressed embed page and
+    // harvest direct media URLs from its HTML (plus one iframe level),
+    // mirroring generic embed resolvers. The embed URL carries the
+    // TMDB ID directly, so resolved content stays exact.
+    private suspend fun resolveEmbedLeg(
+        tmdbId: Int,
+        isTv: Boolean,
+        season: Int?,
+        episode: Int?,
+        seen: MutableSet<String>,
+        callback: (ExtractorLink) -> Unit
+    ): Int {
+        val pageUrl = if (isTv) {
+            "$VIDY_BASE/tv/$tmdbId/$season/$episode?color=DC2626"
+        } else {
+            "$VIDY_BASE/movie/$tmdbId?color=DC2626"
+        }
+        val html = fetchEmbedHtml(pageUrl) ?: return 0
+        var urls = harvestMediaUrls(html)
+        if (urls.isEmpty()) {
+            val frame = Regex("<iframe[^>]*\\bsrc\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+                .find(html)?.groupValues?.get(1)
+            val frameUrl = resolveAgainst(VIDY_BASE, frame)
+            if (frameUrl.isNotEmpty()) {
+                val frameHtml = fetchEmbedHtml(frameUrl)
+                if (frameHtml != null) urls = harvestMediaUrls(frameHtml)
+            }
+        }
+        var count = 0
+        for (u in urls.take(8)) {
+            val lower = u.lowercase()
+            val type = when {
+                lower.contains(".m3u8") -> ExtractorLinkType.M3U8
+                lower.contains(".mpd") -> ExtractorLinkType.DASH
+                else -> ExtractorLinkType.VIDEO
+            }
+            val qm = Regex("(2160|1440|1080|720|480|360)\\s?p", RegexOption.IGNORE_CASE).find(u)
+            val quality = qm?.groupValues?.get(1)?.let { "${it}p" } ?: ""
+            var linkName = VIDY_LABEL
+            if (quality.isNotEmpty()) linkName += " $quality"
+            if (emit(seen, callback, name, linkName, u, type, qualityToInt(quality),
+                    "$VIDY_BASE/",
+                    mapOf("Referer" to "$VIDY_BASE/", "Origin" to VIDY_BASE))) {
+                count++
+            }
+        }
+        return count
+    }
+
+    private suspend fun fetchEmbedHtml(url: String): String? {
+        val (code, body) = fetchText(
+            url,
+            mapOf("Accept" to "text/html", "Referer" to "$VIDY_BASE/", "User-Agent" to UA)
+        ) ?: return null
+        if (code !in 200..299 || body.isEmpty()) return null
+        val lower = body.lowercase()
+        if (lower.contains("challenge-platform") || lower.contains("/cdn-cgi/")) return null
+        return body
+    }
+
+    private fun harvestMediaUrls(html: String): List<String> {
+        val out = LinkedHashSet<String>()
+        for (m in MEDIA_URL_REGEX.findAll(html)) {
+            out.add(m.value)
+        }
+        // Also match JSON-escaped URLs (https:\/\/host\/...) found in
+        // script blobs, unescaping them for emission.
+        val unescaped = html.replace("\\/", "/")
+        if (unescaped != html) {
+            for (m in MEDIA_URL_REGEX.findAll(unescaped)) {
+                out.add(m.value)
+            }
+        }
+        return out.toList()
     }
 
     private suspend fun resolveVidBoltLeg(
@@ -878,6 +964,7 @@ def main():
         text = text.replace("%%PREFIX%%", prefix)
         text = text.replace("%%BOLT_LABEL%%", bolt_label)
         text = text.replace("%%VIDLINK_LABEL%%", f"{display} VidLink")
+        text.replace("%%VIDY_LABEL%%", f"{display} Vidy")
         text = text.replace("%%USE_VIDLINK%%", "true" if use_vidlink else "false")
         text = text.replace("%%VERIFY_CALL%%", verify_call)
         text = text.replace("%%VERIFY_FUNCS%%", verify_funcs)
