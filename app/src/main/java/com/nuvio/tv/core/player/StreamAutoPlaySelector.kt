@@ -522,9 +522,13 @@ object StreamAutoPlaySelector {
                         stream.toBestMatchCandidate(index) to
                             matchesAutoPlayRegex(stream, regexPattern)
                     }
+                val ranking = bestMatchComparatorFor(audioLanguages)
+                val pairRanking = Comparator<Pair<BestMatchCandidate, Boolean>> { left, right ->
+                    ranking.compare(left.first, right.first)
+                }
                 (rankedMatches.filter { it.second }
-                    .minWithOrNull(bestMatchComparatorFor(audioLanguages))
-                    ?: rankedMatches.minWithOrNull(bestMatchComparatorFor(audioLanguages))
+                    .minWithOrNull(pairRanking)
+                    ?: rankedMatches.minWithOrNull(pairRanking)
                 )?.first?.stream
             }
 
