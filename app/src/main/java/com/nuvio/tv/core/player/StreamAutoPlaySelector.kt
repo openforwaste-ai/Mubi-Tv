@@ -241,6 +241,7 @@ object StreamAutoPlaySelector {
         val stream: Stream,
         val originalIndex: Int,
         val tier: Int,
+        val withinSizeLimit: Int,
         val codecRank: Int,
         val effectiveResolution: Int,
         val releaseRank: Int,
@@ -251,47 +252,58 @@ object StreamAutoPlaySelector {
     )
 
     /**
-     * Best-match ordering for regex mode, prefix-first above the 720p
-     * floor: CAM-class releases (incl. claimed-1080p theater rips) are
-     * always last; among HD (>= 720p) streams the release prefix ranks
-     * before resolution (Remux > Blu-ray > WEB-DL > WEBRip > HDRip >
-     * HDTV > DVD > Unknown), so a 720p Blu-ray beats a 1080p WEBRip;
-     * below 720p every stream ranks under all HD streams regardless of
-     * prefix, so a 480p Blu-ray never wins. Within a tier, only the
-     * defined preferred codec (AVC) ranks first; everything else the
-     * ranking does not define sits at the bottom of its tier — never
-     * excluded, just tried after the defined ones, so a stream a
-     * device may fail to decode never beats a preferred-codec one on
-     * prefix or resolution alone. Then resolution, HDR/DV
-     * labelling, lossless/immersive audio, larger file (bitrate proxy
-     * at equal quality), and finally the presented server order.
+     * Best-match ordering for regex mode:
+     * 1. within the set size limit (unknown size counts as within; no
+     *    limit set counts as within) — an over-limit release never
+     *    beats an in-limit one on prefix or quality;
+     * 2. quality tier — CAM-class releases (incl. claimed-1080p
+     *    theater rips) last, every HD (>= 720p) stream above every
+     *    sub-HD one regardless of prefix;
+     * 3. release prefix (Remux > Blu-ray > WEB-DL > WEBRip > HDRip >
+     *    HDTV > DVD > Unknown), so a 720p Blu-ray beats a 1080p WEBRip;
+     * 4. effective resolution;
+     * 5. preferred audio language (see bestMatchComparatorFor);
+     * 6. audio format (lossless/immersive first);
+     * 7. codec — only the defined preferred codec (AVC) ranks first,
+     *    everything else the ranking does not define sits below it,
+     *    never excluded;
+     * then HDR/DV labelling, larger file (bitrate proxy at equal
+     * quality), and finally the presented server order.
      */
     private val bestMatchComparator: Comparator<BestMatchCandidate> =
-        compareByDescending<BestMatchCandidate> { it.tier }
-            .thenByDescending { it.codecRank }
+        compareByDescending<BestMatchCandidate> { it.withinSizeLimit }
+            .thenByDescending { it.tier }
             .thenByDescending { it.releaseRank }
             .thenByDescending { it.effectiveResolution }
-            .thenByDescending { it.visualRank }
             .thenByDescending { it.audioRank }
+            .thenByDescending { it.codecRank }
+            .thenByDescending { it.visualRank }
             .thenByDescending { it.sizeBytes }
             .thenBy { it.originalIndex }
 
     /**
      * [bestMatchComparator] with the audio-language preference inserted
-     * after the tier: the quality floor still dominates (CAM/sub-HD
-     * never leapfrog HD), but within a tier a stream in a preferred
-     * language beats a better-labelled one in a non-preferred language.
+     * after resolution (step 4): size limit, tier, prefix and quality
+     * still dominate, but within those a stream in a preferred language
+     * beats a better-labelled one in a non-preferred language.
      */
     private fun bestMatchComparatorFor(audioLanguages: Set<String>): Comparator<BestMatchCandidate> =
         if (audioLanguages.isEmpty()) {
             bestMatchComparator
         } else {
-            compareByDescending<BestMatchCandidate> { it.tier }
+            compareByDescending<BestMatchCandidate> { it.withinSizeLimit }
+                .thenByDescending { it.tier }
+                .thenByDescending { it.releaseRank }
+                .thenByDescending { it.effectiveResolution }
                 .thenByDescending { audioLanguageScore(it.languages, audioLanguages) }
-                .then(bestMatchComparator)
+                .thenByDescending { it.audioRank }
+                .thenByDescending { it.codecRank }
+                .thenByDescending { it.visualRank }
+                .thenByDescending { it.sizeBytes }
+                .thenBy { it.originalIndex }
         }
 
-    private fun Stream.toBestMatchCandidate(originalIndex: Int): BestMatchCandidate {
+    private fun Stream.toBestMatchCandidate(originalIndex: Int, maxSizeMb: Long = 0L): BestMatchCandidate {
         val text = listOfNotNull(
             behaviorHints?.filename,
             clientResolve?.filename,
@@ -341,12 +353,19 @@ object StreamAutoPlaySelector {
             else -> 0
         }
         // Only the defined preferred codec (AVC) ranks first; everything
-        // else the ranking does not define sits at the bottom of its tier.
+        // else the ranking does not define sits below it.
         val codecRank = if (facts.codec == "AVC") 1 else 0
+        val withinSizeLimit = if (maxSizeMb <= 0L) {
+            1
+        } else {
+            val size = streamSizeBytesOrNull()
+            if (size == null || size <= maxSizeMb * 1024L * 1024L) 1 else 0
+        }
         return BestMatchCandidate(
             stream = this,
             originalIndex = originalIndex,
             tier = tier,
+            withinSizeLimit = withinSizeLimit,
             codecRank = codecRank,
             effectiveResolution = effectiveResolution,
             releaseRank = releaseRank,
@@ -480,7 +499,7 @@ object StreamAutoPlaySelector {
 
         if (mode == StreamAutoPlayMode.MANUAL) return null
 
-        // Quality/size caps (defaults 1080p / 3 GB): prefer streams that
+        // Quality/size caps (defaults 1080p / 2 GB): prefer streams that
         // fit; fall back to the full candidate list when none do, so a
         // playable stream is still chosen over opening the picker.
         val selectionPool = if (maxQuality != "ANY" || maxSizeMb > 0L) {
@@ -505,15 +524,13 @@ object StreamAutoPlaySelector {
                 // everything else stays behind them in the same best-match
                 // order — still ahead of opening the picker. Caps, source
                 // and playability remain the hard gates (selectionPool
-                // above); the codec tier in bestMatchComparator puts
-                // only the defined preferred codec first and leaves
-                // everything else at the end of its group, while streams
-                // matching the selected preset still rank ahead of all
-                // of them.
+                // above); inside a group the ranking is size limit,
+                // tier, prefix, resolution, audio language, audio
+                // format, then codec — see bestMatchComparator.
                 val rankedMatches = selectionPool
                     .filter { isPlayable(it) }
                     .mapIndexed { index, stream ->
-                        stream.toBestMatchCandidate(index) to
+                        stream.toBestMatchCandidate(index, maxSizeMb) to
                             matchesAutoPlayRegex(stream, regexPattern)
                     }
                 (rankedMatches.filter { it.second }

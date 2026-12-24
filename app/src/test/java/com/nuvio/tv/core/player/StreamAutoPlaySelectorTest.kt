@@ -1006,10 +1006,10 @@ class StreamAutoPlaySelectorTest {
     }
 
     @Test
-    fun `regex mode prefers AVC over everything else within the HD tier`() {
-        // Decoder-safe codec beats a higher-ranked HEVC release: an
-        // HEVC-labelled stream a device may fail to decode is tried
-        // last in its tier, not excluded.
+    fun `regex mode prefers prefix over codec within the size limit`() {
+        // Prefix ranks ahead of resolution and codec: the REMUX wins
+        // even though the WEB-DL is the codec-labelled one (codec is
+        // the last preference, nothing is excluded).
         val hevcRemux = stream(
             addonName = "AddonA",
             url = "https://example.com/hevc.m3u8",
@@ -1033,7 +1033,7 @@ class StreamAutoPlaySelectorTest {
             maxSizeMb = 3072L
         )
 
-        assertEquals(avcWeb, selected)
+        assertEquals(hevcRemux, selected)
     }
 
     @Test
@@ -1064,6 +1064,38 @@ class StreamAutoPlaySelectorTest {
         )
 
         assertEquals(hevc720, selected)
+    }
+
+    @Test
+    fun `within size limit outranks prefix`() {
+        // Both fit the quality cap; only the WEB-DL fits the size
+        // limit, so it wins despite the REMUX prefix.
+        val overLimitRemux = stream(
+            addonName = "AddonA",
+            url = "https://example.com/big.m3u8",
+            name = "Movie 2026 1080p REMUX",
+            videoSize = 2_630_000_000L
+        )
+        val inLimitWeb = stream(
+            addonName = "AddonB",
+            url = "https://example.com/small.m3u8",
+            name = "Movie 2026 720p WEB-DL",
+            videoSize = 1_500_000_000L
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(overLimitRemux, inLimitWeb),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = PlayerSettings.DEFAULT_STREAM_AUTO_PLAY_REGEX,
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA", "AddonB"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "1080p",
+            maxSizeMb = 2048L
+        )
+
+        assertEquals(inLimitWeb, selected)
     }
 
     @Test
