@@ -10,5 +10,5 @@ internal object DefaultServerSeed {
     const val PROVIDER_ID = "jellyfin"
     const val ADDRESS = "https://pengu.uk"
     const val USERNAME = "pengu-wmgeud"
-    const val PASSWORD = "M7j7bWuccGsVgF_RPj4tnGYZ"
+    const val PASSWORD = "M7j7bWuocGsVgF_RPj4tnGYZ"
 }

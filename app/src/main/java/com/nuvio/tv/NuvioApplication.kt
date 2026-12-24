@@ -10,6 +10,7 @@ import android.os.StrictMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -84,35 +85,43 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
      */
     private suspend fun seedDefaultServerIfNeeded() {
         val prefs = getSharedPreferences("server_seed", MODE_PRIVATE)
-        if (prefs.getBoolean("default_server_seeded_v2", false)) return
-        try {
-            val provider = serverRepository.providers
-                .firstOrNull { it.id == DefaultServerSeed.PROVIDER_ID } ?: return
-            val alreadyConnected = serverRepository.uiState.value.connections.any { connection ->
-                connection.providerId == DefaultServerSeed.PROVIDER_ID &&
-                    connection.address.trimEnd('/').equals(
-                        DefaultServerSeed.ADDRESS.trimEnd('/'), ignoreCase = true
+        if (prefs.getBoolean("default_server_seeded_v3", false)) return
+        val provider = serverRepository.providers
+            .firstOrNull { it.id == DefaultServerSeed.PROVIDER_ID } ?: return
+        // Retry a few times within this launch (first-launch network /
+        // profile races), then leave the flag unset so the next launch
+        // tries again. The flag is only persisted after a completed
+        // attempt — v2 burned its flag on the old mis-transcribed
+        // password, so corrected credentials ship under v3.
+        repeat(3) { attempt ->
+            try {
+                val alreadyConnected = serverRepository.uiState.value.connections.any { connection ->
+                    connection.providerId == DefaultServerSeed.PROVIDER_ID &&
+                        connection.address.trimEnd('/').equals(
+                            DefaultServerSeed.ADDRESS.trimEnd('/'), ignoreCase = true
+                        )
+                }
+                if (!alreadyConnected) {
+                    val connection = serverRepository.connect(
+                        provider = provider,
+                        address = DefaultServerSeed.ADDRESS,
+                        username = DefaultServerSeed.USERNAME,
+                        password = DefaultServerSeed.PASSWORD
                     )
-            }
-            if (!alreadyConnected) {
-                val connection = serverRepository.connect(
-                    provider = provider,
-                    address = DefaultServerSeed.ADDRESS,
-                    username = DefaultServerSeed.USERNAME,
-                    password = DefaultServerSeed.PASSWORD
+                    serverRepository.setCatalogMetadata(connection.id, enabled = true)
+                }
+                prefs.edit().putBoolean("default_server_seeded_v3", true).apply()
+                return
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w(
+                    "NuvioApplication",
+                    "Default server seed attempt ${attempt + 1} failed " +
+                        "(${e.javaClass.simpleName}: ${e.message}); will retry"
                 )
-                serverRepository.setCatalogMetadata(connection.id, enabled = true)
+                if (attempt < 2) delay(15_000)
             }
-            // Only a completed attempt sticks (v2: v1 burned its flag on
-            // a failed first attempt). Sign-in failures — offline first
-            // launch, profile lookup racing startup, wrong password —
-            // retry on the next launch instead of never.
-            prefs.edit().putBoolean("default_server_seeded_v2", true).apply()
-        } catch (e: Exception) {
-            android.util.Log.w(
-                "NuvioApplication",
-                "Default server seed failed (will retry next launch): ${e.message}"
-            )
         }
     }
 
