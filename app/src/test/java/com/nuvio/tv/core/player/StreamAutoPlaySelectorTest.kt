@@ -1002,6 +1002,64 @@ class StreamAutoPlaySelectorTest {
         assertNull(selected)
     }
 
+    @Test
+    fun `audio language preference picks matching language stream`() {
+        val english = stream(
+            addonName = "AddonA",
+            url = "https://example.com/english.m3u8",
+            name = "Movie 2026 1080p WEB-DL English DD5.1"
+        )
+        val hindi = stream(
+            addonName = "AddonA",
+            url = "https://example.com/hindi.m3u8",
+            name = "Movie 2026 1080p WEB-DL Hindi DD5.1"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(english, hindi),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = PlayerSettings.DEFAULT_STREAM_AUTO_PLAY_REGEX,
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "1080p",
+            maxSizeMb = 3072L,
+            audioLanguages = setOf("Hindi")
+        )
+
+        assertEquals(hindi, selected)
+    }
+
+    @Test
+    fun `multi dual audio preference picks dual audio stream`() {
+        val english = stream(
+            addonName = "AddonA",
+            url = "https://example.com/english2.m3u8",
+            name = "Movie 2026 1080p WEB-DL English"
+        )
+        val dual = stream(
+            addonName = "AddonA",
+            url = "https://example.com/dual.m3u8",
+            name = "Movie 2026 1080p WEB-DL Dual Audio Hindi-English"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(english, dual),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = PlayerSettings.DEFAULT_STREAM_AUTO_PLAY_REGEX,
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "1080p",
+            maxSizeMb = 3072L,
+            audioLanguages = setOf(AUTO_PLAY_AUDIO_MULTI_LABEL)
+        )
+
+        assertEquals(dual, selected)
+    }
+
     private fun serverTarget(): ServerPlaybackTarget =
         ServerPlaybackTarget(ServerItemRef("connection-1", "item-1"), "media-source-1")
 

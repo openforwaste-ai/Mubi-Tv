@@ -1038,7 +1038,8 @@ class StreamScreenViewModel @Inject constructor(
                         preferredBingeGroup = persistedBingeGroup,
                         preferBingeGroupInSelection = persistedBingeGroup != null,
                         maxQuality = playerSettings.streamAutoPlayMaxQuality,
-                        maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
+                        maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
+                        audioLanguages = playerSettings.streamAutoPlayAudioLanguages
                     )
                     if (probe != null) {
                         if (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe)) {
@@ -1068,7 +1069,8 @@ class StreamScreenViewModel @Inject constructor(
                         preferredBingeGroup = persistedBingeGroup,
                         preferBingeGroupInSelection = persistedBingeGroup != null,
                         maxQuality = playerSettings.streamAutoPlayMaxQuality,
-                        maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
+                        maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
+                        audioLanguages = playerSettings.streamAutoPlayAudioLanguages
                     )
                 }
                 if (selectedAutoPlayStream != null) {

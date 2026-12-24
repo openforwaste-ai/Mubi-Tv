@@ -55,6 +55,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.TextStyle
 import com.nuvio.tv.R
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_LABELS
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
@@ -207,6 +208,21 @@ internal fun PlaybackStreamSelectionSection(
                     allLabel = stringResource(R.string.autoplay_all_plugins)
                 ),
                 onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_PLUGINS) }
+            )
+        }
+
+        if (settings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH) {
+            SettingsActionRow(
+                title = stringResource(R.string.autoplay_audio_language),
+                subtitle = null,
+                value = if (settings.streamAutoPlayAudioLanguages.isEmpty()) {
+                    stringResource(R.string.autoplay_audio_language_all)
+                } else {
+                    AUTO_PLAY_AUDIO_LANGUAGE_LABELS
+                        .filter { it in settings.streamAutoPlayAudioLanguages }
+                        .joinToString(", ")
+                },
+                onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_AUDIO_LANGUAGES) }
             )
         }
     }
@@ -468,6 +484,14 @@ internal fun AutoPlaySettingsDialogs(
             items = enabledPluginNames,
             selectedItems = settings.streamAutoPlaySelectedPlugins,
             onSelectionSaved = { selected -> onUpdate { setStreamAutoPlaySelectedPlugins(selected) } },
+            onDismiss = onDismiss
+        )
+        PlaybackDialog.STREAM_AUTO_PLAY_AUDIO_LANGUAGES -> StreamAutoPlayProviderSelectionDialog(
+            title = stringResource(R.string.autoplay_audio_language),
+            allLabel = stringResource(R.string.autoplay_audio_language_all),
+            items = AUTO_PLAY_AUDIO_LANGUAGE_LABELS,
+            selectedItems = settings.streamAutoPlayAudioLanguages,
+            onSelectionSaved = { selected -> onUpdate { setStreamAutoPlayAudioLanguages(selected) } },
             onDismiss = onDismiss
         )
         PlaybackDialog.REUSE_LAST_LINK_CACHE -> StreamReuseLastLinkCacheDurationDialog(

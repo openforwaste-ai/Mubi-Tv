@@ -139,6 +139,51 @@ internal fun matchesAutoPlayRegex(stream: Stream, regexPattern: String): Boolean
     return true
 }
 
+/**
+ * Audio-language preference options for auto selection, stored in
+ * settings as display labels (multi-select; empty = all languages).
+ * Each label maps to the language codes [StreamRankingFacts.languages]
+ * produces from the stream text/facts. "Multi / Dual Audio" matches
+ * releases tagged multi/dual audio (or carrying two selected languages).
+ */
+internal val AUTO_PLAY_AUDIO_LANGUAGE_CODES: Map<String, String> = linkedMapOf(
+    "Hindi" to "hi",
+    "English" to "en",
+    "Tamil" to "ta",
+    "Telugu" to "te",
+    "Malayalam" to "ml",
+    "Kannada" to "kn",
+    "Bengali" to "bn",
+    "Marathi" to "mr",
+    "Punjabi" to "pa"
+)
+
+internal const val AUTO_PLAY_AUDIO_MULTI_LABEL = "Multi / Dual Audio"
+
+internal val AUTO_PLAY_AUDIO_LANGUAGE_LABELS: List<String> =
+    AUTO_PLAY_AUDIO_LANGUAGE_CODES.keys.toList() + AUTO_PLAY_AUDIO_MULTI_LABEL
+
+/** Preference boost for [languages] against the selected labels; 0 = no preference/match. */
+internal fun audioLanguageScore(languages: Set<String>, selectedLabels: Set<String>): Int {
+    if (selectedLabels.isEmpty() || languages.isEmpty()) return 0
+    var score = 0
+    var matched = 0
+    for ((label, code) in AUTO_PLAY_AUDIO_LANGUAGE_CODES) {
+        if (label in selectedLabels && code in languages) {
+            score += 2
+            matched++
+        }
+    }
+    if (AUTO_PLAY_AUDIO_MULTI_LABEL in selectedLabels) {
+        if ("multi" in languages || "dual" in languages) {
+            score += 2
+        } else if (matched >= 2) {
+            score += 1
+        }
+    }
+    return score
+}
+
 object StreamAutoPlaySelector {
     fun orderAddonStreams(
         streams: List<AddonStreams>,
@@ -201,7 +246,8 @@ object StreamAutoPlaySelector {
         val releaseRank: Int,
         val visualRank: Int,
         val audioRank: Int,
-        val sizeBytes: Long
+        val sizeBytes: Long,
+        val languages: Set<String> = emptySet()
     )
 
     /**
@@ -223,6 +269,21 @@ object StreamAutoPlaySelector {
             .thenByDescending { it.audioRank }
             .thenByDescending { it.sizeBytes }
             .thenBy { it.originalIndex }
+
+    /**
+     * [bestMatchComparator] with the audio-language preference inserted
+     * after the tier: the quality floor still dominates (CAM/sub-HD
+     * never leapfrog HD), but within a tier a stream in a preferred
+     * language beats a better-labelled one in a non-preferred language.
+     */
+    private fun bestMatchComparatorFor(audioLanguages: Set<String>): Comparator<BestMatchCandidate> =
+        if (audioLanguages.isEmpty()) {
+            bestMatchComparator
+        } else {
+            compareByDescending<BestMatchCandidate> { it.tier }
+                .thenByDescending { audioLanguageScore(it.languages, audioLanguages) }
+                .then(bestMatchComparator)
+        }
 
     private fun Stream.toBestMatchCandidate(originalIndex: Int): BestMatchCandidate {
         val text = listOfNotNull(
@@ -281,7 +342,8 @@ object StreamAutoPlaySelector {
             releaseRank = releaseRank,
             visualRank = visualRank,
             audioRank = audioRank,
-            sizeBytes = streamSizeBytesOrNull() ?: -1L
+            sizeBytes = streamSizeBytesOrNull() ?: -1L,
+            languages = facts.languages
         )
     }
 
@@ -357,7 +419,8 @@ object StreamAutoPlaySelector {
         preferBingeGroupInSelection: Boolean = false,
         bingeGroupOnly: Boolean = false,
         maxQuality: String = "ANY",
-        maxSizeMb: Long = 0L
+        maxSizeMb: Long = 0L,
+        audioLanguages: Set<String> = emptySet()
     ): Stream? {
         if (streams.isEmpty()) return null
 
@@ -446,7 +509,7 @@ object StreamAutoPlaySelector {
                         }
                         return fallbackPool
                             .mapIndexed { index, stream -> stream.toBestMatchCandidate(index) }
-                            .minWithOrNull(bestMatchComparator)?.stream
+                            .minWithOrNull(bestMatchComparatorFor(audioLanguages))?.stream
                     }
                     return null
                 }
@@ -456,7 +519,7 @@ object StreamAutoPlaySelector {
                 // over an early lower-quality one.
                 matchingStreams
                     .mapIndexed { index, stream -> stream.toBestMatchCandidate(index) }
-                    .minWithOrNull(bestMatchComparator)
+                    .minWithOrNull(bestMatchComparatorFor(audioLanguages))
                     ?.stream
             }
 

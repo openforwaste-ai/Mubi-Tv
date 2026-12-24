@@ -406,6 +406,8 @@ data class PlayerSettings(
     val streamAutoPlayNextEpisodeEnabled: Boolean = false,
     val streamAutoPlayNextEpisodeFallbackEnabled: Boolean = true,
     val streamAutoPlayFallbackOnFailure: Boolean = true,
+    /** Preferred audio languages by display label (see selector); empty = all. */
+    val streamAutoPlayAudioLanguages: Set<String> = emptySet(),
     val streamAutoPlayFallbackMaxSources: Int = DEFAULT_SOURCE_FALLBACK_MAX_SOURCES,
     val streamAutoPlayFallbackStartupTimeoutSeconds: Int = DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS,
     val streamAutoPlayPreferBingeGroupForNextEpisode: Boolean = true,
@@ -772,6 +774,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val streamAutoPlayNextEpisodeEnabledKey = booleanPreferencesKey("stream_auto_play_next_episode_enabled")
     private val streamAutoPlayNextEpisodeFallbackEnabledKey = booleanPreferencesKey("stream_auto_play_next_episode_fallback_enabled")
     private val streamAutoPlayFallbackOnFailureKey = booleanPreferencesKey("stream_auto_play_fallback_on_failure")
+    private val streamAutoPlayAudioLanguagesKey = stringSetPreferencesKey("stream_auto_play_audio_languages")
     private val streamAutoPlayFallbackMaxSourcesKey = intPreferencesKey("stream_auto_play_fallback_max_sources")
     private val streamAutoPlayFallbackStartupTimeoutSecondsKey =
         intPreferencesKey("stream_auto_play_fallback_startup_timeout_seconds")
@@ -1207,6 +1210,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 streamAutoPlayNextEpisodeEnabled = prefs[streamAutoPlayNextEpisodeEnabledKey] ?: false,
                 streamAutoPlayNextEpisodeFallbackEnabled = prefs[streamAutoPlayNextEpisodeFallbackEnabledKey] ?: true,
                 streamAutoPlayFallbackOnFailure = prefs[streamAutoPlayFallbackOnFailureKey] ?: true,
+                streamAutoPlayAudioLanguages = prefs[streamAutoPlayAudioLanguagesKey] ?: emptySet(),
                 streamAutoPlayFallbackMaxSources = prefs[streamAutoPlayFallbackMaxSourcesKey]
                     ?.coerceIn(
                         PlayerSettings.MIN_SOURCE_FALLBACK_MAX_SOURCES,
@@ -1680,6 +1684,12 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setStreamAutoPlayFallbackOnFailure(enabled: Boolean) {
         store().edit { prefs ->
             prefs[streamAutoPlayFallbackOnFailureKey] = enabled
+        }
+    }
+
+    suspend fun setStreamAutoPlayAudioLanguages(languages: Set<String>) {
+        store().edit { prefs ->
+            prefs[streamAutoPlayAudioLanguagesKey] = languages
         }
     }
 

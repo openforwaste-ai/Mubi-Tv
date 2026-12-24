@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Fullscreen
@@ -889,6 +890,13 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         )
                     }
                     BarIcon(Icons.Filled.Settings, "Settings") { send(PlayerEvent.OnShowAudioOverlay) }
+                    // Sources/servers button: opens the same source panel
+                    // as the portrait pill, so the source can be changed
+                    // from fullscreen too. Hidden in the windowed portrait
+                    // player, where the source chips sit below the video.
+                    if (!windowed) {
+                        BarIcon(Icons.Filled.Dns, "Sources") { send(PlayerEvent.OnShowSourcesPanel) }
+                    }
                     // Fit button: cycles the video resize mode (Fit / Fit
                     // Height / Cinema Zoom...), kept separate from fullscreen.
                     BarIcon(Icons.Filled.AspectRatio, "Fit screen") { send(PlayerEvent.OnToggleAspectRatio) }

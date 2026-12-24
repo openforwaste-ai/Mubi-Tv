@@ -181,7 +181,8 @@ internal fun nextSourceFallbackCandidate(
         selectedAddons = settings.streamAutoPlaySelectedAddons,
         selectedPlugins = settings.streamAutoPlaySelectedPlugins,
         maxQuality = settings.streamAutoPlayMaxQuality,
-        maxSizeMb = settings.streamAutoPlayMaxSizeMb
+        maxSizeMb = settings.streamAutoPlayMaxSizeMb,
+        audioLanguages = settings.streamAutoPlayAudioLanguages
     )
 }
 
