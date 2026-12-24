@@ -25,6 +25,7 @@ class SettingsCatalogTest {
                 SettingsCategory.INTEGRATION,
                 SettingsCategory.TRACKING,
                 SettingsCategory.ADVANCED,
+                SettingsCategory.BACKUP,
                 SettingsCategory.ABOUT,
                 SettingsCategory.DEBUG
             ),

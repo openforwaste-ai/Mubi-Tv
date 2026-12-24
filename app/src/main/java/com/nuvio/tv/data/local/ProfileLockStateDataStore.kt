@@ -1,5 +1,7 @@
 package com.nuvio.tv.data.local
 
+import kotlinx.coroutines.flow.first
+
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -22,6 +24,14 @@ class ProfileLockStateDataStore @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     private val dataStore = context.profileLockStateDataStore
+
+    suspend fun preferencesSnapshot(): Map<String, Any?> =
+        SettingsBackupCodec.preferencesToMap(dataStore.data.first())
+
+    suspend fun restorePreferencesSnapshot(values: Map<String, Any?>) {
+        val current = preferencesSnapshot()
+        dataStore.edit { prefs -> prefs.applyImportedSettings(values, current) }
+    }
     private val pinEnabledMapKey = stringPreferencesKey("pin_enabled_map")
 
     val pinEnabled: Flow<Map<Int, Boolean>> = dataStore.data.map { prefs ->

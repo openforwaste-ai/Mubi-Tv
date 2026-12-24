@@ -292,6 +292,7 @@ private fun categoryHelp(category: SettingsCategory): String = stringResource(
         SettingsCategory.INTEGRATION -> R.string.settings_integrations_section_subtitle
         SettingsCategory.TRACKING -> R.string.settings_tracking_description
         SettingsCategory.ADVANCED -> R.string.settings_advanced_subtitle
+        SettingsCategory.BACKUP -> R.string.settings_backup_subtitle
         SettingsCategory.ABOUT -> R.string.about_subtitle
         SettingsCategory.DEBUG -> R.string.settings_debug
         SettingsCategory.EXPERIENCE -> R.string.experience_mode_choose_subtitle

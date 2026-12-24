@@ -3837,4 +3837,16 @@
     <string name="player_tray_no_cast">Cast details are unavailable for this title.</string>
     <string name="player_tray_empty">No other titles to resume.</string>
     <string name="cinema_press_up_hint">Press Up for Playback Controls</string>
+    <string name="settings_backup">Backup and Restore</string>
+    <string name="settings_backup_subtitle">Export or import all app settings as JSON</string>
+    <string name="settings_backup_description">Export all app settings — playback, TMDB, layout, theme, addons, plugins, accounts and more — to a single JSON file, or import a backup you exported earlier. Importing overwrites your current settings.</string>
+    <string name="settings_backup_export">Export settings to JSON</string>
+    <string name="settings_backup_import">Import settings from JSON</string>
+    <string name="settings_backup_exported">Settings exported successfully.</string>
+    <string name="settings_backup_imported">Settings imported (%1$d sections). Restart the app to apply everything.</string>
+    <string name="settings_backup_failed">Backup operation failed: %1$s</string>
+    <string name="settings_backup_import_confirm_title">Import settings?</string>
+    <string name="settings_backup_import_confirm_message">This will overwrite your current settings with the ones in the selected backup file. This cannot be undone.</string>
+    <string name="settings_backup_confirm">Import</string>
+    <string name="settings_backup_cancel">Cancel</string>
 </resources>

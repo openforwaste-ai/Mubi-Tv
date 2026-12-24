@@ -1,5 +1,7 @@
 package com.nuvio.tv.data.local
 
+import kotlinx.coroutines.flow.first
+
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -38,6 +40,14 @@ class DeviceLocalPlayerPreferences @Inject constructor(
         }
     ) {
         context.preferencesDataStoreFile("device_local_player_prefs")
+    }
+
+    suspend fun preferencesSnapshot(): Map<String, Any?> =
+        SettingsBackupCodec.preferencesToMap(store.data.first())
+
+    suspend fun restorePreferencesSnapshot(values: Map<String, Any?>) {
+        val current = preferencesSnapshot()
+        store.edit { prefs -> prefs.applyImportedSettings(values, current) }
     }
 
     private val aspectModeKey = stringPreferencesKey("aspect_mode")

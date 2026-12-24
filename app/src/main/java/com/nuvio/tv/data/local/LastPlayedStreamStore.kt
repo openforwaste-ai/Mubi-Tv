@@ -48,6 +48,14 @@ class LastPlayedStreamStore @Inject constructor(
 ) {
     private val appContext = context.applicationContext
 
+    suspend fun preferencesSnapshot(): Map<String, Any?> =
+        SettingsBackupCodec.preferencesToMap(appContext.lastPlayedStreamsDataStore.data.first())
+
+    suspend fun restorePreferencesSnapshot(values: Map<String, Any?>) {
+        val current = preferencesSnapshot()
+        appContext.lastPlayedStreamsDataStore.edit { prefs -> prefs.applyImportedSettings(values, current) }
+    }
+
     suspend fun save(contentId: String, videoId: String, stream: LastPlayedStream) {
         runCatching {
             val encoded = encode(stream)

@@ -1,5 +1,9 @@
 package com.nuvio.tv.core.torrent
 
+import kotlinx.coroutines.flow.first
+import com.nuvio.tv.data.local.SettingsBackupCodec
+import com.nuvio.tv.data.local.applyImportedSettings
+
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -56,6 +60,14 @@ class TorrentSettings @Inject constructor(
         val CACHE_SIZE = stringPreferencesKey("cache_size")
     }
 
+
+    suspend fun preferencesSnapshot(): Map<String, Any?> =
+        SettingsBackupCodec.preferencesToMap(context.torrentDataStore.data.first())
+
+    suspend fun restorePreferencesSnapshot(values: Map<String, Any?>) {
+        val current = preferencesSnapshot()
+        context.torrentDataStore.edit { prefs -> prefs.applyImportedSettings(values, current) }
+    }
     val settings: Flow<TorrentSettingsData> = context.torrentDataStore.data.map { prefs ->
         TorrentSettingsData(
             p2pEnabled = prefs[Keys.P2P_ENABLED] ?: false,
