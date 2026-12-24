@@ -1195,7 +1195,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 } ?: StreamAutoPlaySource.ALL_SOURCES,
                 streamAutoPlaySelectedAddons = prefs[streamAutoPlaySelectedAddonsKey] ?: emptySet(),
                 streamAutoPlaySelectedPlugins = prefs[streamAutoPlaySelectedPluginsKey] ?: emptySet(),
-                streamAutoPlayRegex = prefs[streamAutoPlayRegexKey] ?: DEFAULT_STREAM_AUTO_PLAY_REGEX,
+                streamAutoPlayRegex = prefs[streamAutoPlayRegexKey] ?: PlayerSettings.DEFAULT_STREAM_AUTO_PLAY_REGEX,
                 streamAutoPlayMaxQuality = prefs[streamAutoPlayMaxQualityKey] ?: "1080p",
                 streamAutoPlayMaxSizeMb = prefs[streamAutoPlayMaxSizeMbKey] ?: 3072L,
                 postPlayRecommendationsEnabled = prefs[postPlayRecommendationsEnabledKey] ?: true,
