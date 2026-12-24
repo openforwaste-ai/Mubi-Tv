@@ -83,6 +83,8 @@ import javax.inject.Inject
 
 private const val TAG = "StreamScreenViewModel"
 private const val DIRECT_AUTOPLAY_HARD_TIMEOUT_MS = 60_000L
+/** After the first regex match arrives, wait this long for a better one. */
+private const val BEST_MATCH_GRACE_MS = 7_000L
 private const val STREAM_FILTER_PAGE_SIZE = 100
 
 @HiltViewModel
@@ -890,6 +892,20 @@ class StreamScreenViewModel @Inject constructor(
                 contentId?.let { bingeGroupCacheDataStore.getInfoHash(it) }
             } else null
 
+            // Best-match grace window: when the first playable regex match
+            // arrives in a partial pool, direct autoplay waits
+            // BEST_MATCH_GRACE_MS beyond that point so a slower server can
+            // still deliver a better stream (e.g. 1080p seconds after a
+            // first 720p) before the best arrived is locked in. If all
+            // addons finish first, selection runs immediately on the
+            // complete pool. An explicit Instant timeout opts out.
+            var firstRegexMatchAtMs: Long? = null
+            fun isBestMatchGracePending(): Boolean {
+                if (playerSettings.streamAutoPlayMode != StreamAutoPlayMode.REGEX_MATCH) return false
+                val first = firstRegexMatchAtMs ?: return false
+                return android.os.SystemClock.elapsedRealtime() < first + BEST_MATCH_GRACE_MS
+            }
+
             fun applySuccess(addonStreamGroups: List<AddonStreams>, isAllLoaded: Boolean) {
                 if (!resolvedAutoPlayTarget) {
                     val rememberedStream = rememberedHolder.stream
@@ -1014,6 +1030,29 @@ class StreamScreenViewModel @Inject constructor(
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
                     )
                 }
+                if (!isAllLoaded && directFlowActive && firstRegexMatchAtMs == null &&
+                    earlyBingeGroupMatch == null && selectedAutoPlayStream == null &&
+                    playerSettings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH &&
+                    playerSettings.streamAutoPlayTimeoutSeconds != 0
+                ) {
+                    val probe = StreamAutoPlaySelector.selectAutoPlayStream(
+                        streams = allStreams,
+                        mode = playerSettings.streamAutoPlayMode,
+                        regexPattern = playerSettings.streamAutoPlayRegex,
+                        source = playerSettings.streamAutoPlaySource,
+                        installedAddonNames = installedAddonOrder.toSet(),
+                        selectedAddons = playerSettings.streamAutoPlaySelectedAddons,
+                        selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
+                        preferredBingeGroup = persistedBingeGroup,
+                        preferBingeGroupInSelection = persistedBingeGroup != null,
+                        maxQuality = playerSettings.streamAutoPlayMaxQuality,
+                        maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
+                    )
+                    if (probe != null) {
+                        firstRegexMatchAtMs = android.os.SystemClock.elapsedRealtime()
+                    }
+                }
+
                 if (selectedAutoPlayStream != null) {
                     resolvedAutoPlayTarget = true
                 }
@@ -1107,14 +1146,7 @@ class StreamScreenViewModel @Inject constructor(
             var timeoutElapsed = false
             var debridPreparationLaunched = false
             val isUnlimitedTimeout = playerSettings.streamAutoPlayTimeoutSeconds == PlayerSettings.STREAM_AUTOPLAY_TIMEOUT_UNLIMITED
-            // Best-match (regex) with an unlimited wait must not lock in
-            // the first partial pool: an early 480p can arrive seconds
-            // before a 1080p from a slower server. Selection then runs
-            // on flow completion, or at the hard timeout with whatever
-            // has arrived. (Bounded timeouts still select at the
-            // configured wait; Instant remains instant.)
-            val waitForCompletePoolForBestMatch = isUnlimitedTimeout &&
-                playerSettings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH
+            var bestMatchGraceLaunched = false
 
             fun launchDirectDebridPreparationIfNeeded(streamGroups: List<AddonStreams>) {
                 if (debridPreparationLaunched || streamGroups.none { group -> group.streams.any { it.isReadyForDebridPreparation() } }) {
@@ -1182,13 +1214,26 @@ class StreamScreenViewModel @Inject constructor(
                             lastSuccessData = result.data
                             applySuccess(result.data, isAllLoaded = false)
                             launchDirectDebridPreparationIfNeeded(result.data)
+                            if (directFlowActive && firstRegexMatchAtMs != null && !bestMatchGraceLaunched) {
+                                bestMatchGraceLaunched = true
+                                newScope.launch {
+                                    delay(BEST_MATCH_GRACE_MS)
+                                    if (!autoSelectTriggered && !resolvedAutoPlayTarget && !autoPlayHandledForSession) {
+                                        lastSuccessData?.let { data ->
+                                            applySuccess(data, isAllLoaded = true)
+                                            if (resolvedAutoPlayTarget) autoSelectTriggered = true
+                                        }
+                                    }
+                                }
+                            }
 
                             if (autoSelectTriggered || resolvedAutoPlayTarget || autoPlayHandledForSession) {
                                 // Already resolved — nothing more to do.
-                            } else if (timeoutElapsed && waitForCompletePoolForBestMatch) {
-                                // Unlimited best-match: keep collecting; the
-                                // partial list above was already refreshed
-                                // (binge-group matches still apply there).
+                            } else if (timeoutElapsed && isBestMatchGracePending()) {
+                                // Best-match grace: the first match just
+                                // arrived; the grace job (or flow
+                                // completion) runs final selection with
+                                // the best arrived by then.
                             } else if (timeoutElapsed) {
                                 // Timeout elapsed: run full auto-select (binge
                                 // group preferred, then fallback to mode).
@@ -1306,10 +1351,11 @@ class StreamScreenViewModel @Inject constructor(
             // - 0 (instant): timeoutElapsed immediately, first addon response
             //   triggers auto-select; if no match -> dismiss overlay at once.
             // - 1-30s (bounded): wait the configured delay, then auto-select
-            //   from whatever streams arrived; if no match -> dismiss overlay.
+            //   the best arrived; if no match -> dismiss overlay. Regex
+            //   best-match extends to first-match + grace when later.
             // - unlimited: first-stream mode checks each addon response as
-            //   it arrives; regex (best-match) waits for all addons (or the
-            //   hard timeout) so a later higher-quality match can win.
+            //   it arrives; regex (best-match) waits out the grace window
+            //   after the first match (or flow completion / hard timeout).
             val timeoutMs = playerSettings.streamAutoPlayTimeoutSeconds * 1_000L
             if (PlayerSettings.isBoundedTimeout(playerSettings.streamAutoPlayTimeoutSeconds)) {
                 delay(timeoutMs)
@@ -1317,7 +1363,7 @@ class StreamScreenViewModel @Inject constructor(
             timeoutElapsed = true
             val directDebridLoadedByTimeout = !directDebridAvailable ||
                 lastSuccessData?.any { it.addonName in directDebridSourceNames } == true
-            if (!autoSelectTriggered && !waitForCompletePoolForBestMatch &&
+            if (!autoSelectTriggered && !isBestMatchGracePending() &&
                 lastSuccessData != null && directDebridLoadedByTimeout
             ) {
                 applySuccess(lastSuccessData, isAllLoaded = true)
@@ -1331,7 +1377,9 @@ class StreamScreenViewModel @Inject constructor(
             // user sees the stream picker.
             // For unlimited: keep the overlay — we continue checking as more
             // addons respond until the hard timeout below.
-            if (directFlowActive && !resolvedAutoPlayTarget && lastSuccessData != null && !isUnlimitedTimeout) {
+            if (directFlowActive && !resolvedAutoPlayTarget && lastSuccessData != null &&
+                !isUnlimitedTimeout && !isBestMatchGracePending()
+            ) {
                 // If torrents are still pending cache check, the next emission
                 // will carry the result — don't tear down yet.
                 val hasCheckingTorrents = lastSuccessData?.any { group ->
