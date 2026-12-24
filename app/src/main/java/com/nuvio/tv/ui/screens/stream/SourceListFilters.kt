@@ -41,23 +41,24 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.streams.StreamReleaseQuality
 
 /**
- * Filter/sort state shared by the fullscreen sources panel and the
- * half-screen (cinema) manual stream list. Every dimension defaults to
- * "All"; quality/prefix/size sort high-to-low by default (arrow up) and
- * the dimension pill flips the arrow (and direction) when tapped.
+ * Filter/sort state shared by the fullscreen sources panel, the
+ * half-screen (cinema) manual stream list and the main stream selection
+ * page. Each dimension supports multiple selections; an empty selection
+ * means "All". Quality/prefix/size sort high-to-low by default (arrow
+ * up) and the white circle arrow flips the direction when tapped.
  * Language has no sorting.
  */
 internal data class SourceListFilters(
-    val quality: String = "All",
-    val prefix: StreamReleaseQuality? = null,
-    val sizeMb: Long? = null,
-    val language: String = "All",
+    val qualities: Set<String> = emptySet(),
+    val prefixes: Set<StreamReleaseQuality> = emptySet(),
+    val sizeMbs: Set<Long> = emptySet(),
+    val languages: Set<String> = emptySet(),
     val qualityDesc: Boolean = true,
     val prefixDesc: Boolean = true,
     val sizeDesc: Boolean = true
 ) {
     val isDefault: Boolean
-        get() = quality == "All" && prefix == null && sizeMb == null && language == "All"
+        get() = qualities.isEmpty() && prefixes.isEmpty() && sizeMbs.isEmpty() && languages.isEmpty()
 }
 
 /** Same stops as the Max size settings slider, in MB. */
@@ -159,17 +160,21 @@ private fun sourceComparator(filters: SourceListFilters): Comparator<CinemaSourc
 internal fun List<CinemaSource>.applySourceFilters(
     filters: SourceListFilters
 ): List<CinemaSource> {
+    // Size keeps its "up to" meaning: with several sizes picked, the
+    // largest picked size is the limit.
+    val maxSizeMb = filters.sizeMbs.maxOrNull()
     val kept = filter { source ->
-        qualityMatches(source.height, filters.quality) &&
-            (filters.prefix == null || source.release == filters.prefix) &&
-            (filters.sizeMb == null ||
-                (source.sizeBytes != null && source.sizeBytes <= filters.sizeMb * 1024L * 1024L)) &&
-            (filters.language == "All" ||
-                if (filters.language == "multi") {
+        (filters.qualities.isEmpty() || filters.qualities.any { qualityMatches(source.height, it) }) &&
+            (filters.prefixes.isEmpty() || source.release in filters.prefixes) &&
+            (maxSizeMb == null ||
+                (source.sizeBytes != null && source.sizeBytes <= maxSizeMb * 1024L * 1024L)) &&
+            (filters.languages.isEmpty() || filters.languages.any { language ->
+                if (language == "multi") {
                     "multi" in source.languages || "dual" in source.languages
                 } else {
-                    filters.language in source.languages
-                })
+                    language in source.languages
+                }
+            })
     }
     val sorted = kept.sortedWith(sourceComparator(filters))
     // An add-on's donation/chat invite is not a source, so it goes under all of them.
@@ -177,11 +182,16 @@ internal fun List<CinemaSource>.applySourceFilters(
     return if (asks.isEmpty()) sorted else rest + asks
 }
 
+private fun <T> Set<T>.toggled(item: T): Set<T> =
+    if (item in this) this - item else this + item
+
 /**
  * The four filter pills — Quality, Prefix, Size, Language — in a single
  * row directly below the server/plugin name chips, in both source lists
  * and on the main stream selection page. All four pills are the same
- * size; tapping one opens a popup with its options. The sort arrows sit
+ * size; tapping one opens a popup where multiple options can be toggled
+ * (the popup stays open while toggling; "All" clears the dimension).
+ * The sort arrows sit
  * outside the pills as separate white circles and flip only their own
  * dimension (language has no arrow).
  */
@@ -222,7 +232,7 @@ internal fun SourceFilterPills(
         ) {
             SourceFilterPillWithMenu(
                 label = stringResource(R.string.cinema_sources_quality),
-                selected = filters.quality != "All",
+                selected = filters.qualities.isNotEmpty(),
                 modifier = Modifier.weight(1f),
                 focusRequester = firstPillFocusRequester,
                 expanded = openMenu == "quality",
@@ -232,10 +242,15 @@ internal fun SourceFilterPills(
                 qualityOptions.forEach { option ->
                     SourceFilterMenuItem(
                         label = if (option == "All") all else option,
-                        selected = option == filters.quality
+                        selected = if (option == "All") filters.qualities.isEmpty()
+                        else option in filters.qualities
                     ) {
-                        onFilters(filters.copy(quality = option))
-                        openMenu = null
+                        onFilters(
+                            filters.copy(
+                                qualities = if (option == "All") emptySet()
+                                else filters.qualities.toggled(option)
+                            )
+                        )
                     }
                 }
             }
@@ -244,7 +259,7 @@ internal fun SourceFilterPills(
             }
             SourceFilterPillWithMenu(
                 label = stringResource(R.string.source_filter_prefix),
-                selected = filters.prefix != null,
+                selected = filters.prefixes.isNotEmpty(),
                 modifier = Modifier.weight(1f),
                 expanded = openMenu == "prefix",
                 onExpandedChange = { openMenu = if (it) "prefix" else null },
@@ -253,10 +268,15 @@ internal fun SourceFilterPills(
                 prefixOptions.forEach { option ->
                     SourceFilterMenuItem(
                         label = option?.let { prefix -> prefixLabel(prefix) } ?: all,
-                        selected = option == filters.prefix
+                        selected = if (option == null) filters.prefixes.isEmpty()
+                        else option in filters.prefixes
                     ) {
-                        onFilters(filters.copy(prefix = option))
-                        openMenu = null
+                        onFilters(
+                            filters.copy(
+                                prefixes = if (option == null) emptySet()
+                                else filters.prefixes.toggled(option)
+                            )
+                        )
                     }
                 }
             }
@@ -265,7 +285,7 @@ internal fun SourceFilterPills(
             }
             SourceFilterPillWithMenu(
                 label = stringResource(R.string.source_filter_size),
-                selected = filters.sizeMb != null,
+                selected = filters.sizeMbs.isNotEmpty(),
                 modifier = Modifier.weight(1f),
                 expanded = openMenu == "size",
                 onExpandedChange = { openMenu = if (it) "size" else null },
@@ -275,10 +295,15 @@ internal fun SourceFilterPills(
                     listOf<Long?>(null).plus(options).forEach { option ->
                         SourceFilterMenuItem(
                             label = option?.let { mb -> sourceSizeLabel(mb) } ?: all,
-                            selected = option == filters.sizeMb
+                            selected = if (option == null) filters.sizeMbs.isEmpty()
+                            else option in filters.sizeMbs
                         ) {
-                            onFilters(filters.copy(sizeMb = option))
-                            openMenu = null
+                            onFilters(
+                                filters.copy(
+                                    sizeMbs = if (option == null) emptySet()
+                                    else filters.sizeMbs.toggled(option)
+                                )
+                            )
                         }
                     }
                 }
@@ -288,7 +313,7 @@ internal fun SourceFilterPills(
             }
             SourceFilterPillWithMenu(
                 label = stringResource(R.string.stream_filter_language_short),
-                selected = filters.language != "All",
+                selected = filters.languages.isNotEmpty(),
                 modifier = Modifier.weight(1f),
                 expanded = openMenu == "language",
                 onExpandedChange = { openMenu = if (it) "language" else null },
@@ -301,10 +326,15 @@ internal fun SourceFilterPills(
                             "multi" -> multi
                             else -> languageName(option)
                         },
-                        selected = option == filters.language
+                        selected = if (option == "All") filters.languages.isEmpty()
+                        else option in filters.languages
                     ) {
-                        onFilters(filters.copy(language = option))
-                        openMenu = null
+                        onFilters(
+                            filters.copy(
+                                languages = if (option == "All") emptySet()
+                                else filters.languages.toggled(option)
+                            )
+                        )
                     }
                 }
             }
@@ -394,23 +424,53 @@ private fun SourceFilterArrow(descending: Boolean, onClick: () -> Unit) {
  */
 internal object SourceFilterPreferences {
     private const val PREFS = "source_list_filters"
-    private const val KEY_QUALITY = "quality"
-    private const val KEY_PREFIX = "prefix"
-    private const val KEY_SIZE_MB = "size_mb"
-    private const val KEY_LANGUAGE = "language"
+    private const val KEY_QUALITIES = "qualities"
+    private const val KEY_PREFIXES = "prefixes"
+    private const val KEY_SIZE_MBS = "size_mbs"
+    private const val KEY_LANGUAGES = "languages"
     private const val KEY_QUALITY_DESC = "quality_desc"
     private const val KEY_PREFIX_DESC = "prefix_desc"
     private const val KEY_SIZE_DESC = "size_desc"
+    // Legacy single-value keys, read once so existing picks migrate.
+    private const val LEGACY_KEY_QUALITY = "quality"
+    private const val LEGACY_KEY_PREFIX = "prefix"
+    private const val LEGACY_KEY_SIZE_MB = "size_mb"
+    private const val LEGACY_KEY_LANGUAGE = "language"
 
     fun load(context: Context): SourceListFilters {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        var qualities = prefs.getStringSet(KEY_QUALITIES, null).orEmpty().toSet()
+        if (qualities.isEmpty()) {
+            prefs.getString(LEGACY_KEY_QUALITY, null)
+                ?.takeIf { it != "All" }
+                ?.let { qualities = setOf(it) }
+        }
+        var prefixes = prefs.getStringSet(KEY_PREFIXES, null).orEmpty()
+            .mapNotNull { stored -> runCatching { StreamReleaseQuality.valueOf(stored) }.getOrNull() }
+            .toSet()
+        if (prefixes.isEmpty()) {
+            prefs.getString(LEGACY_KEY_PREFIX, null)
+                ?.let { stored -> runCatching { StreamReleaseQuality.valueOf(stored) }.getOrNull() }
+                ?.let { prefixes = setOf(it) }
+        }
+        var sizeMbs = prefs.getStringSet(KEY_SIZE_MBS, null).orEmpty()
+            .mapNotNull { it.toLongOrNull() }
+            .toSet()
+        if (sizeMbs.isEmpty()) {
+            val legacySizeMb = prefs.getLong(LEGACY_KEY_SIZE_MB, -1L)
+            if (legacySizeMb >= 0) sizeMbs = setOf(legacySizeMb)
+        }
+        var languages = prefs.getStringSet(KEY_LANGUAGES, null).orEmpty().toSet()
+        if (languages.isEmpty()) {
+            prefs.getString(LEGACY_KEY_LANGUAGE, null)
+                ?.takeIf { it != "All" }
+                ?.let { languages = setOf(it) }
+        }
         return SourceListFilters(
-            quality = prefs.getString(KEY_QUALITY, "All") ?: "All",
-            prefix = prefs.getString(KEY_PREFIX, null)?.let { stored ->
-                runCatching { StreamReleaseQuality.valueOf(stored) }.getOrNull()
-            },
-            sizeMb = prefs.getLong(KEY_SIZE_MB, -1L).takeIf { it >= 0 },
-            language = prefs.getString(KEY_LANGUAGE, "All") ?: "All",
+            qualities = qualities,
+            prefixes = prefixes,
+            sizeMbs = sizeMbs,
+            languages = languages,
             qualityDesc = prefs.getBoolean(KEY_QUALITY_DESC, true),
             prefixDesc = prefs.getBoolean(KEY_PREFIX_DESC, true),
             sizeDesc = prefs.getBoolean(KEY_SIZE_DESC, true)
@@ -419,13 +479,17 @@ internal object SourceFilterPreferences {
 
     fun save(context: Context, filters: SourceListFilters) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_QUALITY, filters.quality)
-            .putString(KEY_PREFIX, filters.prefix?.name)
-            .putLong(KEY_SIZE_MB, filters.sizeMb ?: -1L)
-            .putString(KEY_LANGUAGE, filters.language)
+            .putStringSet(KEY_QUALITIES, filters.qualities)
+            .putStringSet(KEY_PREFIXES, filters.prefixes.map { it.name }.toSet())
+            .putStringSet(KEY_SIZE_MBS, filters.sizeMbs.map { it.toString() }.toSet())
+            .putStringSet(KEY_LANGUAGES, filters.languages)
             .putBoolean(KEY_QUALITY_DESC, filters.qualityDesc)
             .putBoolean(KEY_PREFIX_DESC, filters.prefixDesc)
             .putBoolean(KEY_SIZE_DESC, filters.sizeDesc)
+            .remove(LEGACY_KEY_QUALITY)
+            .remove(LEGACY_KEY_PREFIX)
+            .remove(LEGACY_KEY_SIZE_MB)
+            .remove(LEGACY_KEY_LANGUAGE)
             .apply()
     }
 }
