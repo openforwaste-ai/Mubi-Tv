@@ -302,6 +302,11 @@ internal fun PlayerRuntimeController.handleMpvPlaybackError(
         if (retryCanHelp && attemptMpvAutoRetry(detailedError = detailedError, savedPosition = savedPosition)) return
         if (tryNextStream(detailedError)) return
 
+        // Last resort before the error screen: automatic source
+        // selection (any pick origin, any setting), skipping sources
+        // already tried in this session.
+        if (tryFallbackToNextSourceAfterError(detailedError, force = true)) return
+
         finishLoadingDiagnostics("mpv_error")
         cancelNextEpisodeAutoPlayOnFatalError()
         _uiState.update {

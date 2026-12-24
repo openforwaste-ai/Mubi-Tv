@@ -1012,6 +1012,9 @@ internal fun PlayerRuntimeController.handleVc1PlaybackFailure(errorMessage: Stri
     releasePlayer(flushPlaybackState = false)
     // An auto-selected source tries the next matching one before showing the VC-1 error.
     if (tryFallbackToNextSourceAfterError(displayMessage)) return
+    // Last resort for any other pick origin: automatic source selection
+    // first; the VC-1 error screen is only for when nothing else can play.
+    if (tryFallbackToNextSourceAfterError(displayMessage, force = true)) return
     cancelNextEpisodeAutoPlayOnFatalError()
     _uiState.update {
         it.copy(

@@ -2174,7 +2174,7 @@ fun PlayerRuntimeController.onEvent(
             showSourcesPanel()
         }
         PlayerEvent.OnForgetRememberedStream -> {
-            forgetRememberedStreamForCurrent()
+            skipCurrentSourceForSession()
         }
         PlayerEvent.OnDismissSourcesPanel -> {
             dismissSourcesPanel()

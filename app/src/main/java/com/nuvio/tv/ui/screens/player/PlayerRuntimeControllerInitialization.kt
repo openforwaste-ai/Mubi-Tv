@@ -1789,6 +1789,11 @@ internal fun PlayerRuntimeController.initializePlayer(
                         }
                         if (!audioDrmFailure && tryNextStream(detailedError)) return
 
+                        // Last resort before the error screen: automatic
+                        // source selection (any pick origin, any setting),
+                        // skipping sources already tried in this session.
+                        if (tryFallbackToNextSourceAfterError(detailedError, force = true)) return
+
                         if (rebufferStartedAtMs != 0L) {
                             val lastRebufferMs = (SystemClock.elapsedRealtime() - rebufferStartedAtMs).coerceAtLeast(0L)
                             rebufferTotalMs += lastRebufferMs

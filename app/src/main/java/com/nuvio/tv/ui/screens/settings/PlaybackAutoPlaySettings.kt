@@ -124,6 +124,20 @@ internal fun PlaybackStreamSelectionSection(
             valueText = streamMaxSizeLabel(settings.streamAutoPlayMaxSizeMb),
             onValueChange = { sizeMb -> onUpdate { setStreamAutoPlayMaxSizeMb(sizeMb.toLong()) } }
         )
+        if (settings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH) {
+            SettingsActionRow(
+                title = stringResource(R.string.autoplay_audio_language),
+                subtitle = null,
+                value = if (settings.streamAutoPlayAudioLanguages.isEmpty()) {
+                    stringResource(R.string.autoplay_audio_language_all)
+                } else {
+                    AUTO_PLAY_AUDIO_LANGUAGE_LABELS
+                        .filter { it in settings.streamAutoPlayAudioLanguages }
+                        .joinToString(", ")
+                },
+                onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_AUDIO_LANGUAGES) }
+            )
+        }
     }
 
     if (settings.streamAutoPlayMode != StreamAutoPlayMode.MANUAL) {
@@ -208,21 +222,6 @@ internal fun PlaybackStreamSelectionSection(
                     allLabel = stringResource(R.string.autoplay_all_plugins)
                 ),
                 onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_PLUGINS) }
-            )
-        }
-
-        if (settings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH) {
-            SettingsActionRow(
-                title = stringResource(R.string.autoplay_audio_language),
-                subtitle = null,
-                value = if (settings.streamAutoPlayAudioLanguages.isEmpty()) {
-                    stringResource(R.string.autoplay_audio_language_all)
-                } else {
-                    AUTO_PLAY_AUDIO_LANGUAGE_LABELS
-                        .filter { it in settings.streamAutoPlayAudioLanguages }
-                        .joinToString(", ")
-                },
-                onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_AUDIO_LANGUAGES) }
             )
         }
     }

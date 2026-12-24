@@ -1,9 +1,12 @@
 package com.nuvio.tv.ui.screens.player
 
 import android.util.Log
+import android.widget.Toast
+import com.nuvio.tv.R
 import com.nuvio.tv.data.local.LastPlayedStream
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.data.repository.parseContentIds
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,6 +22,37 @@ internal fun PlayerRuntimeController.forgetRememberedStreamForCurrent() {
     val videoKey = currentVideoId?.takeIf { it.isNotBlank() } ?: return
     scope.launch {
         lastPlayedStreamStore.clear(contentKey, videoKey)
+    }
+}
+
+/**
+ * Dustbin next to the source pill: forget the remembered stream AND
+ * skip the currently playing source for this session only — auto
+ * selection (regex/caps/ranking, servers included) picks the next
+ * best source, never this one again in this session. The source is
+ * not removed from the app. When no other source exists, playback
+ * of the current stream simply continues.
+ */
+internal fun PlayerRuntimeController.skipCurrentSourceForSession() {
+    forgetRememberedStreamForCurrent()
+    val failedUrl = currentStreamUrl
+    if (failedUrl.isBlank() || sourceFallbackJob?.isActive == true) return
+    val videoKey = (currentVideoId ?: contentId)?.takeIf { it.isNotBlank() } ?: return
+    sessionExcludedSourceKeys += "$videoKey|url:$failedUrl"
+    autoSelectedSourceUrl = failedUrl
+    sourceFallbackAttempts = 0
+    val started = tryFallbackToNextSourceAfterError(
+        errorMessage = context.getString(R.string.player_loading_buffering),
+        force = true,
+        onExhausted = {
+            _uiState.update {
+                it.copy(error = null, showLoadingOverlay = false, showPauseOverlay = false)
+            }
+            Toast.makeText(context, R.string.player_no_other_source_found, Toast.LENGTH_SHORT).show()
+        }
+    )
+    if (!started) {
+        Toast.makeText(context, R.string.player_no_other_source_found, Toast.LENGTH_SHORT).show()
     }
 }
 

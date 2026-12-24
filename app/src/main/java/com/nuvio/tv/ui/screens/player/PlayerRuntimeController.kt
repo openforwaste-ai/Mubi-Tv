@@ -286,6 +286,13 @@ class PlayerRuntimeController(
         ?.takeIf { autoSelectedSourceUrl != null }
     internal var sourceFallbackAttempts = sourcesTriedBeforePlayback?.attempts ?: 0
     internal val sourceFallbackTriedKeys = sourcesTriedBeforePlayback?.keys.orEmpty().toMutableSet()
+    /**
+     * Sources the user explicitly skipped with the pill dustbin, kept
+     * for this player session only (prefixed with the video id so the
+     * next episode starts clean). Never persisted; the source stays
+     * available everywhere else in the app.
+     */
+    internal val sessionExcludedSourceKeys = mutableSetOf<String>()
     internal var sourceFallbackJob: Job? = null
     internal var sourceStartupTimeoutJob: Job? = null
 

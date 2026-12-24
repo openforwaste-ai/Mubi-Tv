@@ -68,19 +68,41 @@ internal fun PlayerRuntimeController.showErrorUnlessSourceFallback(errorMessage:
     }
 }
 
+/** Session-scoped dustbin exclusions for the current video, without their video prefix. */
+internal fun PlayerRuntimeController.sessionExcludedKeysForCurrentVideo(): Set<String> {
+    val videoKey = (currentVideoId ?: contentId)?.takeIf { it.isNotBlank() } ?: return emptySet()
+    val prefix = "$videoKey|"
+    return sessionExcludedSourceKeys
+        .filter { it.startsWith(prefix) }
+        .map { it.removePrefix(prefix) }
+        .toSet()
+}
+
 /**
  * When the auto-selected source fails before playback starts, quietly plays the next source that
  * auto source selection would pick, up to the configured number of further sources. It never
  * applies to a source the user picked, and it excludes the engine switch on error.
  *
+ * With [force] (fatal-error last resort and the pill dustbin) the
+ * pick-origin, first-frame and setting gates are bypassed — the
+ * configured number of further sources still caps the attempts, and
+ * session-scoped dustbin exclusions are always honored. [onExhausted]
+ * replaces the error screen when no further source can be tried
+ * (dustbin taps keep the current stream playing instead).
+ *
  * Returns `true` when a fallback was started and the error must not be shown yet.
  */
-internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(errorMessage: String): Boolean {
+internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
+    errorMessage: String,
+    force: Boolean = false,
+    onExhausted: (() -> Unit)? = null
+): Boolean {
     if (sourceFallbackJob?.isActive == true) return true
-    if (!streamAutoPlayFallbackActive || autoSwitchInternalPlayerOnErrorEnabled) return false
-    if (hasRenderedFirstFrame && !tunneledFirstFrameAssumed) return false
+    if (!force && (!streamAutoPlayFallbackActive || autoSwitchInternalPlayerOnErrorEnabled)) return false
+    if (!force && hasRenderedFirstFrame && !tunneledFirstFrameAssumed) return false
     val failedUrl = currentStreamUrl
-    if (failedUrl.isBlank() || failedUrl != autoSelectedSourceUrl) return false
+    if (failedUrl.isBlank()) return false
+    if (!force && failedUrl != autoSelectedSourceUrl) return false
     if (sourceFallbackAttempts >= streamAutoPlayFallbackMaxSources) {
         // The last source tried was saved for reuse when it started playing, but it failed.
         streamCacheKey?.let { key -> scope.launch { streamLinkCacheDataStore.remove(key) } }
@@ -92,6 +114,7 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(errorMess
     val failedAddonName = currentAddonName
     val failedInfoHash = state.currentStreamInfoHash ?: navigationArgs.infoHash
     sourceFallbackTriedKeys += "url:$failedUrl"
+    sourceFallbackTriedKeys += sessionExcludedKeysForCurrentVideo()
     val season = currentSeason
     val episode = currentEpisode
 
@@ -143,13 +166,17 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(errorMess
 
         // The last source that failed may have been saved for reuse.
         streamCacheKey?.let { streamLinkCacheDataStore.remove(it) }
-        _uiState.update {
-            it.copy(
-                error = errorMessage,
-                isBuffering = false,
-                showLoadingOverlay = false,
-                showPauseOverlay = false
-            )
+        if (onExhausted != null) {
+            onExhausted()
+        } else {
+            _uiState.update {
+                it.copy(
+                    error = errorMessage,
+                    isBuffering = false,
+                    showLoadingOverlay = false,
+                    showPauseOverlay = false
+                )
+            }
         }
     }
     return true
