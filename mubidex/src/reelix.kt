@@ -198,14 +198,20 @@ class ReelixProvider : TmdbProvider() {
 
         // 2) Cross-check the Reelix catalogue for this exact
         //    TMDB ID (page title, or Reelix /api/search entry).
-        //    Reject only on a positive mismatch (0); an unverifiable
-        //    cross-check (-1: site unreachable / bot wall) proceeds on
-        //    the TMDB identity check alone -- backends are addressed by
-        //    the exact TMDB ID, never by search, so content stays exact.
+        //    On a positive mismatch (0) the site-native harvest below
+        //    is skipped (that page shows a different title); the TMDB
+        //    identity check alone still authorizes the ID-addressed
+        //    backends -- they resolve by exact TMDB ID, never by
+        //    search, so content stays exact.
         val verifyResult = verifyReelixCatalog(tmdbId, isTv, identity.first, identity.second)
         val siteState = verifyResult.first
-        val prefetchedTitleHtml = verifyResult.second
-        if (siteState == 0) return false
+        // Positive mismatch (0): the site's page for this ID shows a
+        // different title, so harvesting streams from that page could
+        // yield wrong content -- skip only the site-native harvest.
+        // The ID-addressed backends (VidLink/Vidy/VidBolt) resolve by
+        // the exact TMDB ID verified above and remain safe to try.
+        val nativePageUrl = if (siteState == 0) "" else buildPageUrl(tmdbId, isTv, s, e, identity.first, identity.second)
+        val nativeTitleHtml = if (siteState == 0) null else verifyResult.second
 
         // 3) Resolve streams for this exact TMDB ID from the play
         //    backends (no search involved). Order: VidLink first (fast,
@@ -225,7 +231,7 @@ class ReelixProvider : TmdbProvider() {
         }
         if (System.currentTimeMillis() < loadDeadline - 10_000) {
             try {
-                emitted += resolveEmbedLeg(tmdbId, isTv, s, e, buildPageUrl(tmdbId, isTv, s, e, identity.first, identity.second), prefetchedTitleHtml, loadDeadline, seen, callback)
+                emitted += resolveEmbedLeg(tmdbId, isTv, s, e, nativePageUrl, nativeTitleHtml, loadDeadline, seen, callback)
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Throwable) {
@@ -800,7 +806,7 @@ class ReelixProvider : TmdbProvider() {
             }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    if (cont.isActive) cont.resume(null)
+                    if (cont.isActive) cont.resume(null) {}
                 }
 
                 override fun onResponse(call: Call, response: Response) {
@@ -809,7 +815,7 @@ class ReelixProvider : TmdbProvider() {
                     } catch (ex: Throwable) {
                         null
                     }
-                    if (cont.isActive) cont.resume(result)
+                    if (cont.isActive) cont.resume(result) {}
                 }
             })
         }

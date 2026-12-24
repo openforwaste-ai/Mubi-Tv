@@ -286,14 +286,20 @@ class %%PREFIX%%Provider : TmdbProvider() {
 
         // 2) Cross-check the %%DISPLAY%% catalogue for this exact
         //    TMDB ID (page title, or Reelix /api/search entry).
-        //    Reject only on a positive mismatch (0); an unverifiable
-        //    cross-check (-1: site unreachable / bot wall) proceeds on
-        //    the TMDB identity check alone -- backends are addressed by
-        //    the exact TMDB ID, never by search, so content stays exact.
+        //    On a positive mismatch (0) the site-native harvest below
+        //    is skipped (that page shows a different title); the TMDB
+        //    identity check alone still authorizes the ID-addressed
+        //    backends -- they resolve by exact TMDB ID, never by
+        //    search, so content stays exact.
         val verifyResult = %%VERIFY_CALL%%
         val siteState = verifyResult.first
-        val prefetchedTitleHtml = verifyResult.second
-        if (siteState == 0) return false
+        // Positive mismatch (0): the site's page for this ID shows a
+        // different title, so harvesting streams from that page could
+        // yield wrong content -- skip only the site-native harvest.
+        // The ID-addressed backends (VidLink/Vidy/VidBolt) resolve by
+        // the exact TMDB ID verified above and remain safe to try.
+        val nativePageUrl = if (siteState == 0) "" else buildPageUrl(tmdbId, isTv, s, e, identity.first, identity.second)
+        val nativeTitleHtml = if (siteState == 0) null else verifyResult.second
 
         // 3) Resolve streams for this exact TMDB ID from the play
         //    backends (no search involved). Order: VidLink first (fast,
@@ -313,7 +319,7 @@ class %%PREFIX%%Provider : TmdbProvider() {
         }
         if (System.currentTimeMillis() < loadDeadline - 10_000) {
             try {
-                emitted += resolveEmbedLeg(tmdbId, isTv, s, e, buildPageUrl(tmdbId, isTv, s, e, identity.first, identity.second), prefetchedTitleHtml, loadDeadline, seen, callback)
+                emitted += resolveEmbedLeg(tmdbId, isTv, s, e, nativePageUrl, nativeTitleHtml, loadDeadline, seen, callback)
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Throwable) {
@@ -842,7 +848,7 @@ class %%PREFIX%%Provider : TmdbProvider() {
             }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    if (cont.isActive) cont.resume(null)
+                    if (cont.isActive) cont.resume(null) {}
                 }
 
                 override fun onResponse(call: Call, response: Response) {
@@ -851,7 +857,7 @@ class %%PREFIX%%Provider : TmdbProvider() {
                     } catch (ex: Throwable) {
                         null
                     }
-                    if (cont.isActive) cont.resume(result)
+                    if (cont.isActive) cont.resume(result) {}
                 }
             })
         }
@@ -981,6 +987,7 @@ VERIFY_STANDARD = r'''
         val lowerHtml = html.lowercase()
         if (lowerHtml.contains("challenge-platform") || lowerHtml.contains("/cdn-cgi/")) return Pair(-1, null)
         val candidates = mutableListOf<String>()
+        val jsonCandidates = mutableListOf<String>()
         Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE).find(html)
             ?.let { candidates.add(it.groupValues[1]) }
         val ogTitle = Regex("property=\"og:title\"\\s+content=\"([^\"]*)\"", RegexOption.IGNORE_CASE).find(html)
@@ -991,7 +998,7 @@ VERIFY_STANDARD = r'''
         // SPA shells often carry the real title only in embedded JSON
         // (JSON-LD / __NEXT_DATA__ "name":"..." fields).
         Regex("\"name\"\\s*:\\s*\"([^\"]+)\"").findAll(html).take(3)
-            .forEach { candidates.add(it.groupValues[1]) }
+            .forEach { jsonCandidates.add(it.groupValues[1]) }
         val want = normalizeTitle(tmdbTitle)
         if (want.isEmpty()) return Pair(-1, html)
         val generic = HashSet<String>()
@@ -1014,6 +1021,14 @@ VERIFY_STANDARD = r'''
             if (got.contains("watch movies") || got.contains("watch free") ||
                 got.contains("movies online") || got.contains("watch online")) continue
             sawSpecificMismatch = true
+        }
+        // JSON-LD / embedded-JSON names are noisy (navigation items,
+        // featured titles): a match confirms the page, a non-match
+        // proves nothing, so they never count as a positive mismatch.
+        for (candidate in jsonCandidates) {
+            val got = normalizeTitle(candidate)
+            if (got.isEmpty() || got.length < 3 || generic.contains(got)) continue
+            if (got.contains(want) || want.contains(got)) return Pair(1, html)
         }
         return Pair(if (sawSpecificMismatch) 0 else -1, html)
     }
