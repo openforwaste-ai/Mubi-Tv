@@ -111,15 +111,15 @@ class SettingsCatalogTest {
     }
 
     @Test
-    fun `watch party shows for every profile only while available`() {
+    fun `watch party section is removed from settings`() {
         listOf(true, false).forEach { primary ->
             val available = visibleSettingsCategories(primary, isEssentialMode = false, isDebugBuild = false, isWatchPartyAvailable = true)
             val unavailable = visibleSettingsCategories(primary, isEssentialMode = false, isDebugBuild = false, isWatchPartyAvailable = false)
-            assertTrue(SettingsCategory.WATCH_PARTY in available)
+            assertFalse(SettingsCategory.WATCH_PARTY in available)
             assertFalse(SettingsCategory.WATCH_PARTY in unavailable)
         }
         assertEquals(
-            listOf(SettingsCategory.PROFILES, SettingsCategory.WATCH_PARTY),
+            listOf(SettingsCategory.PROFILES, SettingsCategory.APPEARANCE),
             visibleSettingsCategories(true, isEssentialMode = false, isDebugBuild = false, isWatchPartyAvailable = true).take(2)
         )
     }
