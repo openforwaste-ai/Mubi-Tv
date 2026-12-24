@@ -100,7 +100,6 @@ private val ContentStart = 288.dp
 private val HomeSourceFocusCentre = 260.dp
 private val SourceRowHeight = 52.dp
 
-private enum class SourceMenu { ROOT, QUALITY, LANGUAGE, SORT }
 
 /**
  * Where a title can be played from. It shows what [StreamScreen] has found and reports choices back;
@@ -124,7 +123,6 @@ internal fun CinemaStreamPage(
     onSharedSelected: (Stream) -> Unit,
     onSelected: (Stream) -> Unit
 ) {
-    var height by rememberSaveable { mutableStateOf<Int?>(null) }
     // Portrait (tablet/phone): the TV absolute offsets (ContentStart)
     // shove the content column sideways. Use artwork on top and the
     // heading/chips/list centered below with symmetric margins.
@@ -132,13 +130,10 @@ internal fun CinemaStreamPage(
     val streamContentStart = if (portraitStreamPage) 16.dp else ContentStart
     val streamHeadingTop = if (portraitStreamPage) 330.dp else 38.dp
     val streamChipsTop = if (portraitStreamPage) 366.dp else 74.dp
-    val streamListTop = if (portraitStreamPage) 414.dp else SourceListTop
-    var language by rememberSaveable { mutableStateOf<String?>(null) }
-    var sort by rememberSaveable { mutableStateOf(CinemaSourceSort.RECOMMENDED) }
-    var menu by remember { mutableStateOf<SourceMenu?>(null) }
-    var menuRight by remember { mutableFloatStateOf(0f) }
-    var menuFrom by remember { mutableStateOf(SourceMenu.QUALITY) }
-    val filterRight = remember { floatArrayOf(0f) }
+    val streamListTop = if (portraitStreamPage) 566.dp else SourceListTop + 152.dp
+    val filterPrefsContext = LocalContext.current
+    var sourceFilters by remember { mutableStateOf(SourceFilterPreferences.load(filterPrefsContext)) }
+    LaunchedEffect(sourceFilters) { SourceFilterPreferences.save(filterPrefsContext, sourceFilters) }
     var current by remember { mutableStateOf<CinemaSource?>(null) }
     // Until a key is pressed the page keeps the best result under focus as better ones arrive.
     var steered by rememberSaveable { mutableStateOf(false) }
@@ -151,8 +146,8 @@ internal fun CinemaStreamPage(
         sources = withContext(Dispatchers.Default) { synchronized(known) { cinemaSources(streams, known) } }
         sourcesOf = streams
     }
-    val narrowed = height != null || language != null || sort != CinemaSourceSort.RECOMMENDED
-    val shown = remember(sources, height, language, sort) { sources.pick(height, language, sort) }
+    val narrowed = !sourceFilters.isDefault
+    val shown = remember(sources, sourceFilters) { sources.applySourceFilters(sourceFilters) }
     // Results come a page at a time; a filter or a sort has to see all of them.
     LaunchedEffect(narrowed, state.filteredStreams.size) { if (narrowed) onMoreNeeded() }
 
@@ -170,7 +165,7 @@ internal fun CinemaStreamPage(
     val firstRow = remember { FocusRequester() }
     val restoredRow = remember { FocusRequester() }
     val allTab = remember { FocusRequester() }
-    val filterPill = remember { FocusRequester() }
+    val firstFilterPill = remember { FocusRequester() }
     var restoreKey by remember { mutableStateOf<String?>(null) }
     val sharedRows = if (shared != null) 1 else 0
     val sourceCount = shown.size + sharedRows
@@ -250,8 +245,7 @@ internal fun CinemaStreamPage(
         if (direction < 0 && from <= 0) {
             // A held key stops at the first result; a fresh press goes on to the tabs.
             if (!held) sourceMoveScope.launch {
-                showSelectedTab()
-                selectedTab.requestFocusAfterFrames(frames = 1)
+                runCatching { firstFilterPill.requestFocus() }
             }
         } else if (sourceCount > 0) {
             val target = (from + direction).coerceIn(0, sourceCount - 1)
@@ -318,13 +312,6 @@ internal fun CinemaStreamPage(
         }
     }
 
-    // The menu has to stop holding focus before the pill can take it back.
-    val closeMenu = {
-        menu = null
-        sourceMoveScope.launch { filterPill.requestFocusAfterFrames(frames = 1) }
-        Unit
-    }
-    BackHandler(enabled = menu != null) { if (menu == SourceMenu.ROOT) closeMenu() else menu = SourceMenu.ROOT }
 
     Box(
         Modifier
@@ -395,13 +382,13 @@ internal fun CinemaStreamPage(
                 )
                 .fillMaxWidth()
                 .focusGroup()
-                // Down goes back to the result that was left, not whichever is nearest the pill.
+                // Down goes to the filter pills directly below these chips.
                 .onPreviewKeyEvent { event ->
                     val native = event.nativeKeyEvent
                     if (native.keyCode != KeyEvent.KEYCODE_DPAD_DOWN || sourceCount == 0 || menu != null) false
                     else {
                         if (native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0) {
-                            focusSource(focusedSourceIndex.coerceIn(0, sourceCount - 1))
+                            runCatching { firstFilterPill.requestFocus() }
                         }
                         true
                     }
@@ -473,20 +460,29 @@ internal fun CinemaStreamPage(
                     }
                 }
             }
-            SourcePill(
-                onClick = {
-                    menuRight = filterRight[0]
-                    menuFrom = SourceMenu.QUALITY
-                    menu = SourceMenu.ROOT
-                },
-                selected = narrowed,
-                modifier = Modifier
-                    .focusRequester(filterPill)
-                    .onGloballyPositioned { filterRight[0] = it.boundsInRoot().right }
-            ) { ink ->
-                Icon(CinemaIcons.Filter, null, tint = ink, modifier = Modifier.padding(end = 6.dp).size(13.dp))
-                Text(stringResource(R.string.cinema_sources_filter), style = SourceText.Pill, color = ink, maxLines = 1)
-            }
+        }
+
+        Box(
+            Modifier
+                .padding(
+                    start = if (portraitStreamPage) streamContentStart else ContentStart - 18.dp,
+                    top = streamChipsTop + 46.dp
+                )
+                .fillMaxWidth()
+        ) {
+            SourceFilterPills(
+                filters = sourceFilters,
+                onFilters = { sourceFilters = it; startOver() },
+                sources = sources,
+                maxSizeMb = state.maxSizeMb,
+                firstPillFocusRequester = firstFilterPill,
+                onUpKey = {
+                    sourceMoveScope.launch {
+                        showSelectedTab()
+                        selectedTab.requestFocusAfterFrames(frames = 1)
+                    }
+                }
+            )
         }
 
         val focusCentreInListPx = with(density) {
@@ -556,7 +552,7 @@ internal fun CinemaStreamPage(
                     }
                 } else if (shown.isEmpty() && shared == null && sourcesOf === state.filteredStreams) {
                     item(key = "\u0000empty") {
-                        val filtered = height != null || language != null
+                        val filtered = !sourceFilters.isDefault
                         LaunchedEffect(Unit) { current = null }
                         NoSources(
                             text = when {
@@ -569,8 +565,7 @@ internal fun CinemaStreamPage(
                             ),
                             onClick = {
                                 if (filtered) {
-                                    height = null
-                                    language = null
+                                    sourceFilters = SourceListFilters()
                                     toTop = true
                                 } else {
                                     onRetry()
@@ -581,113 +576,6 @@ internal fun CinemaStreamPage(
                 }
             }
         }
-
-        SourceMenuPanel(menu, menuRight, menuFrom) { which ->
-            val all = stringResource(R.string.stream_filter_all)
-            when (which) {
-                SourceMenu.ROOT -> listOf(SourceMenu.QUALITY, SourceMenu.LANGUAGE, SourceMenu.SORT).map { page ->
-                    val value = when (page) {
-                        SourceMenu.QUALITY -> height?.let { heightName(it) } ?: all
-                        SourceMenu.LANGUAGE -> language?.let { languageName(it) } ?: all
-                        else -> sortName(sort)
-                    }
-                    CinemaMenuRow.Open(page.name, menuName(page), value) {
-                        menuFrom = page
-                        menu = page
-                    }
-                }
-                SourceMenu.QUALITY -> {
-                    val options = remember(sources) { sources.map { it.height }.distinct().sortedDescending() }
-                    listOf(CinemaMenuRow.Choice("all", all, height == null) { height = null; startOver(); closeMenu() }) +
-                        options.map { option ->
-                            CinemaMenuRow.Choice("$option", heightName(option), height == option) {
-                                height = option
-                                startOver()
-                                closeMenu()
-                            }
-                        }
-                }
-                SourceMenu.LANGUAGE -> {
-                    val options = remember(sources) {
-                        sources.flatMap { it.languages }.groupingBy { it }.eachCount().entries
-                            .sortedByDescending { it.value }.map { it.key }
-                    }
-                    listOf(CinemaMenuRow.Choice("all", all, language == null) { language = null; startOver(); closeMenu() }) +
-                        options.map { option ->
-                            CinemaMenuRow.Choice(option, languageName(option), language == option) {
-                                language = option
-                                startOver()
-                                closeMenu()
-                            }
-                        }
-                }
-                SourceMenu.SORT -> CinemaSourceSort.entries.map { option ->
-                    CinemaMenuRow.Choice(option.name, sortName(option), sort == option) {
-                        sort = option
-                        startOver()
-                        closeMenu()
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SourceMenuPanel(
-    menu: SourceMenu?,
-    right: Float,
-    from: SourceMenu,
-    rows: @Composable (SourceMenu) -> List<CinemaMenuRow>
-) {
-    var last by remember { mutableStateOf<SourceMenu?>(null) }
-    LaunchedEffect(menu) { if (menu != null) last = menu }
-    val which = menu ?: last ?: return
-    val open = animateFloatAsState(
-        if (menu != null && last != null) 1f else 0f,
-        tween(if (menu != null) 220 else 140),
-        label = "sourceMenu",
-        finishedListener = { if (it == 0f) last = null }
-    )
-    val width = with(LocalDensity.current) { 226.dp.toPx() }
-    CinemaPlayerMenu(
-        title = menuName(which),
-        startKey = if (which == SourceMenu.ROOT) from.name else null,
-        page = which,
-        rows = rows(which),
-        open = menu != null,
-        modifier = Modifier
-            .padding(top = 118.dp)
-            .offset { IntOffset((right - width).roundToInt(), 0) }
-            .graphicsLayer {
-                alpha = open.value
-                val scale = 0.94f + 0.06f * open.value
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = TransformOrigin(0.8f, 0f)
-            }
-    )
-}
-
-@Composable
-private fun menuName(menu: SourceMenu): String = stringResource(
-    when (menu) {
-        SourceMenu.ROOT -> R.string.cinema_sources_filter
-        SourceMenu.QUALITY -> R.string.cinema_sources_quality
-        SourceMenu.LANGUAGE -> R.string.cinema_player_language
-        SourceMenu.SORT -> R.string.cinema_sources_sort
-    }
-)
-
-@Composable
-private fun sortName(sort: CinemaSourceSort): String = stringResource(
-    when (sort) {
-        CinemaSourceSort.RECOMMENDED -> R.string.cinema_sources_recommended
-        CinemaSourceSort.QUALITY -> R.string.cinema_sources_quality
-        CinemaSourceSort.LARGEST -> R.string.cinema_sources_largest
-        CinemaSourceSort.SMALLEST -> R.string.cinema_sources_smallest
-    }
-)
 
 /** Fades the last 36 dp while there is more to scroll to. */
 private fun Modifier.fadeEnd(more: () -> Boolean): Modifier = this

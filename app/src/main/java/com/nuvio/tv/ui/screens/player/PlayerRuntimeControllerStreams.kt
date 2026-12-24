@@ -74,6 +74,7 @@ internal fun PlayerRuntimeController.scheduleSourceBadgeApplication() {
                 val pageEnd = current.sourceFilteredStreams.size.coerceAtMost(fullFiltered.size)
                     .coerceAtLeast(SOURCE_FILTER_PAGE_SIZE.coerceAtMost(fullFiltered.size))
                 current.copy(
+                    sourceMaxSizeMb = currentPlayerSettingsForReport.streamAutoPlayMaxSizeMb,
                     sourceAllStreams = updatedAll,
                     sourceFilteredStreams = if (pageEnd >= fullFiltered.size) fullFiltered
                         else fullFiltered.subList(0, pageEnd)
@@ -306,6 +307,7 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
                         }
                         it.copy(
                             isLoadingSourceStreams = true,
+                            sourceMaxSizeMb = currentPlayerSettingsForReport.streamAutoPlayMaxSizeMb,
                             sourceAllStreams = badgePreserved,
                             sourceFilteredStreams = paginatedStreams,
                             sourceSelectedAddonFilter = selectedAddon,

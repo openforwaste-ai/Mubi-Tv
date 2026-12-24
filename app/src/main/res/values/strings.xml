@@ -3801,6 +3801,8 @@
     <string name="cinema_search_retry">Try Again</string>
     <string name="cinema_sources_title">Choose a Source</string>
     <string name="cinema_sources_quality">Quality</string>
+    <string name="source_filter_prefix">Prefix</string>
+    <string name="source_filter_size">Size</string>
     <string name="cinema_sources_sort">Sort</string>
     <string name="cinema_sources_recommended">Recommended</string>
     <string name="cinema_sources_largest">Largest First</string>
