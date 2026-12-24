@@ -17,9 +17,14 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
+import okhttp3.Response
+import java.io.IOException
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
@@ -66,6 +71,14 @@ private const val VIDY_LABEL = "Atlantic Vidy"
 private const val BOLT_LABEL = "Atlantic VidBolt"
 private const val VIDLINK_LABEL = "Atlantic VidLink"
 private const val USE_VIDLINK = true
+
+// Hard time budgets (ms): a single loadLinks() call must never stall
+// the diagnostics/playback spinner for minutes. Every network fetch
+// is individually capped, and loadLinks stops starting new legs once
+// LOADLINKS_BUDGET_MS has elapsed.
+private const val LOADLINKS_BUDGET_MS = 85_000L
+private const val FETCH_APP_TIMEOUT_MS = 12_000L
+private const val FETCH_OKHTTP_TIMEOUT_MS = 16_000L
 private val FALLBACK_SERVERS = listOf("orion", "callisto", "vega", "quantum", "quasar")
 
 private val JSON_HEADERS = mapOf("Accept" to "application/json")
@@ -74,6 +87,7 @@ private val HTTP_CLIENT: OkHttpClient by lazy {
     OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(18, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -175,6 +189,9 @@ class AtlanticProvider : TmdbProvider() {
             return false
         }
 
+        val loadStart = System.currentTimeMillis()
+        val loadDeadline = loadStart + LOADLINKS_BUDGET_MS
+
         // 1) Verify identity against TMDB (exists, type match, exact
         //    season/episode exists). Fail closed on any doubt.
         val identity = verifyIdentity(tmdbId, isTv, s, e) ?: return false
@@ -185,7 +202,9 @@ class AtlanticProvider : TmdbProvider() {
         //    cross-check (-1: site unreachable / bot wall) proceeds on
         //    the TMDB identity check alone -- backends are addressed by
         //    the exact TMDB ID, never by search, so content stays exact.
-        val siteState = verifySiteTitle(buildPageUrl(tmdbId, isTv, s, e, identity.first, identity.second), identity.first)
+        val verifyResult = verifySiteTitle(buildPageUrl(tmdbId, isTv, s, e, identity.first, identity.second), identity.first)
+        val siteState = verifyResult.first
+        val prefetchedTitleHtml = verifyResult.second
         if (siteState == 0) return false
 
         // 3) Resolve streams for this exact TMDB ID from the play
@@ -195,28 +214,40 @@ class AtlanticProvider : TmdbProvider() {
         //    the other legs), then VidBolt (best-effort, budgeted).
         val seen = mutableSetOf<String>()
         var emitted = 0
-        if (USE_VIDLINK) {
+        if (USE_VIDLINK && System.currentTimeMillis() < loadDeadline - 15_000) {
             try {
-                emitted += resolveVidLinkLeg(tmdbId, isTv, s, e, seen, subtitleCallback, callback)
+                emitted += resolveVidLinkLeg(tmdbId, isTv, s, e, loadDeadline, seen, subtitleCallback, callback)
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Throwable) {
                 // Fall through to the next leg.
             }
         }
-        try {
-            emitted += resolveEmbedLeg(tmdbId, isTv, s, e, buildPageUrl(tmdbId, isTv, s, e, identity.first, identity.second), seen, callback)
-        } catch (ex: CancellationException) {
-            throw ex
-        } catch (ex: Throwable) {
-            // Fall through to the next leg.
+        if (System.currentTimeMillis() < loadDeadline - 10_000) {
+            try {
+                emitted += resolveEmbedLeg(tmdbId, isTv, s, e, buildPageUrl(tmdbId, isTv, s, e, identity.first, identity.second), prefetchedTitleHtml, loadDeadline, seen, callback)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Throwable) {
+                // Fall through to the next leg.
+            }
         }
-        try {
-            emitted += resolveVidBoltLeg(tmdbId, isTv, s, e, seen, callback)
-        } catch (ex: CancellationException) {
-            throw ex
-        } catch (ex: Throwable) {
-            // Keep whatever was already emitted.
+        // VidBolt only when nothing was emitted yet, or when plenty of
+        // budget remains -- it is best-effort and must not drag the
+        // test out once playable links already exist.
+        val boltAllowed = if (emitted == 0) {
+            System.currentTimeMillis() < loadDeadline - 8_000
+        } else {
+            loadDeadline - System.currentTimeMillis() > 35_000
+        }
+        if (boltAllowed) {
+            try {
+                emitted += resolveVidBoltLeg(tmdbId, isTv, s, e, loadDeadline, seen, callback)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Throwable) {
+                // Keep whatever was already emitted.
+            }
         }
         return emitted > 0
     }
@@ -245,15 +276,15 @@ class AtlanticProvider : TmdbProvider() {
     // against TMDB by exact ID and the play backends are addressed by
     // that same ID, so an unverifiable site check cannot yield wrong
     // content.
-    private suspend fun verifySiteTitle(pageUrl: String, tmdbTitle: String): Int {
+    private suspend fun verifySiteTitle(pageUrl: String, tmdbTitle: String): Pair<Int, String?> {
         val (siteCode, html) = fetchText(
             pageUrl,
             mapOf("Accept" to "text/html", "Referer" to "$SITE/", "User-Agent" to UA)
-        ) ?: return -1
-        if (siteCode !in 200..299) return -1
-        if (html.isEmpty()) return -1
+        ) ?: return Pair(-1, null)
+        if (siteCode !in 200..299) return Pair(-1, null)
+        if (html.isEmpty()) return Pair(-1, null)
         val lowerHtml = html.lowercase()
-        if (lowerHtml.contains("challenge-platform") || lowerHtml.contains("/cdn-cgi/")) return -1
+        if (lowerHtml.contains("challenge-platform") || lowerHtml.contains("/cdn-cgi/")) return Pair(-1, null)
         val candidates = mutableListOf<String>()
         Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE).find(html)
             ?.let { candidates.add(it.groupValues[1]) }
@@ -267,7 +298,7 @@ class AtlanticProvider : TmdbProvider() {
         Regex("\"name\"\\s*:\\s*\"([^\"]+)\"").findAll(html).take(3)
             .forEach { candidates.add(it.groupValues[1]) }
         val want = normalizeTitle(tmdbTitle)
-        if (want.isEmpty()) return -1
+        if (want.isEmpty()) return Pair(-1, html)
         val generic = HashSet<String>()
         generic.add(normalizeTitle(name))
         generic.addAll(listOf("home", "just a moment", "attention required", "checking your browser", "please wait"))
@@ -279,7 +310,7 @@ class AtlanticProvider : TmdbProvider() {
             // Generic/homepage/bot-wall titles are not evidence of a
             // mismatch: treat the cross-check as unverifiable.
             if (got.length < 3 || generic.contains(got)) continue
-            if (got.contains(want) || want.contains(got)) return 1
+            if (got.contains(want) || want.contains(got)) return Pair(1, html)
             // Landing/boilerplate titles (site name present as a word,
             // or "watch movies online" phrasing, without this title)
             // are what SPA shells/redirects serve instead of the title
@@ -289,7 +320,7 @@ class AtlanticProvider : TmdbProvider() {
                 got.contains("movies online") || got.contains("watch online")) continue
             sawSpecificMismatch = true
         }
-        return if (sawSpecificMismatch) 0 else -1
+        return Pair(if (sawSpecificMismatch) 0 else -1, html)
     }
 
 
@@ -302,10 +333,12 @@ class AtlanticProvider : TmdbProvider() {
         try {
             val typePath = if (isTv) "tv" else "movie"
             val key = tmdbApiKey()
-            val main = fetchText(
-                "https://api.themoviedb.org/3/$typePath/$tmdbId?api_key=$key",
-                JSON_HEADERS
-            )
+            val main = withTimeoutOrNull(12_000) {
+                fetchText(
+                    "https://api.themoviedb.org/3/$typePath/$tmdbId?api_key=$key",
+                    JSON_HEADERS
+                )
+            }
             if (main != null && main.first in 200..299) {
                 val j = JSONObject(main.second)
                 if (j.optInt("id", 0) != tmdbId) return null
@@ -316,10 +349,12 @@ class AtlanticProvider : TmdbProvider() {
                 if (isTv) {
                     val seasonNum = season ?: return null
                     val episodeNum = episode ?: return null
-                    val sres = fetchText(
-                        "https://api.themoviedb.org/3/tv/$tmdbId/season/$seasonNum?api_key=$key",
-                        JSON_HEADERS
-                    )
+                    val sres = withTimeoutOrNull(12_000) {
+                        fetchText(
+                            "https://api.themoviedb.org/3/tv/$tmdbId/season/$seasonNum?api_key=$key",
+                            JSON_HEADERS
+                        )
+                    }
                     if (sres != null && sres.first in 200..299) {
                         val sj = JSONObject(sres.second)
                         val eps = sj.optJSONArray("episodes")
@@ -355,10 +390,12 @@ class AtlanticProvider : TmdbProvider() {
     private suspend fun fetchTmdbWebsiteTitle(tmdbId: Int, isTv: Boolean): Pair<String, String>? {
         try {
             val path = if (isTv) "tv" else "movie"
-            val res = fetchText(
-                "https://www.themoviedb.org/$path/$tmdbId",
-                mapOf("Accept" to "text/html", "User-Agent" to UA)
-            ) ?: return null
+            val res = withTimeoutOrNull(12_000) {
+                fetchText(
+                    "https://www.themoviedb.org/$path/$tmdbId",
+                    mapOf("Accept" to "text/html", "User-Agent" to UA)
+                )
+            } ?: return null
             if (res.first !in 200..299) return null
             val rawTitle = Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE)
                 .find(res.second)?.groupValues?.get(1)?.trim() ?: return null
@@ -402,51 +439,61 @@ class AtlanticProvider : TmdbProvider() {
         season: Int?,
         episode: Int?,
         pageUrl: String,
+        prefetchedTitleHtml: String?,
+        deadlineMs: Long,
         seen: MutableSet<String>,
         callback: (ExtractorLink) -> Unit
     ): Int {
         val legStart = System.currentTimeMillis()
         var emitted = 0
         if (pageUrl.isNotEmpty()) {
-            val titleHtml = withTimeoutOrNull(15_000) { fetchEmbedHtml(pageUrl, SITE) }
+            // Reuse the title page already fetched by the site
+            // cross-check instead of downloading it a second time.
+            val titleHtml = prefetchedTitleHtml
+                ?: withTimeoutOrNull(12_000) { fetchEmbedHtml(pageUrl, SITE) }
             if (titleHtml != null) {
                 emitted += emitHarvested(
-                    harvestWithIframe(titleHtml, SITE), SITE_LABEL, SITE, seen, callback
+                    harvestWithIframe(titleHtml, SITE, deadlineMs), SITE_LABEL, SITE, seen, callback
                 )
-                val watchLinks = findWatchLinks(titleHtml, tmdbId, isTv, season, episode)
-                for (w in watchLinks.take(2)) {
-                    if (System.currentTimeMillis() - legStart > 30_000) break
-                    val wHtml = withTimeoutOrNull(15_000) { fetchEmbedHtml(w, SITE) } ?: continue
-                    emitted += emitHarvested(
-                        harvestWithIframe(wHtml, SITE), SITE_LABEL, SITE, seen, callback
-                    )
+                if (System.currentTimeMillis() < deadlineMs) {
+                    val watchLinks = findWatchLinks(titleHtml, tmdbId, isTv, season, episode)
+                    for (w in watchLinks.take(2)) {
+                        if (System.currentTimeMillis() - legStart > 30_000) break
+                        if (System.currentTimeMillis() > deadlineMs) break
+                        val wHtml = withTimeoutOrNull(12_000) { fetchEmbedHtml(w, SITE) } ?: continue
+                        emitted += emitHarvested(
+                            harvestWithIframe(wHtml, SITE, deadlineMs), SITE_LABEL, SITE, seen, callback
+                        )
+                    }
                 }
             }
         }
-        if (emitted == 0 && System.currentTimeMillis() - legStart < 30_000) {
+        if (emitted == 0 && System.currentTimeMillis() - legStart < 30_000 &&
+            System.currentTimeMillis() < deadlineMs - 5_000) {
             val vidyUrl = if (isTv) {
                 "$VIDY_BASE/tv/$tmdbId/$season/$episode?color=DC2626"
             } else {
                 "$VIDY_BASE/movie/$tmdbId?color=DC2626"
             }
-            val vHtml = withTimeoutOrNull(20_000) { fetchEmbedHtml(vidyUrl, VIDY_BASE) }
+            val vHtml = withTimeoutOrNull(15_000) { fetchEmbedHtml(vidyUrl, VIDY_BASE) }
             if (vHtml != null) {
                 emitted += emitHarvested(
-                    harvestWithIframe(vHtml, VIDY_BASE), VIDY_LABEL, VIDY_BASE, seen, callback
+                    harvestWithIframe(vHtml, VIDY_BASE, deadlineMs), VIDY_LABEL, VIDY_BASE, seen, callback
                 )
             }
         }
         return emitted
     }
 
-    private suspend fun harvestWithIframe(html: String, base: String): List<String> {
+    private suspend fun harvestWithIframe(html: String, base: String, deadlineMs: Long): List<String> {
         val direct = harvestMediaUrls(html)
         if (direct.isNotEmpty()) return direct
+        if (System.currentTimeMillis() > deadlineMs) return direct
         val frame = Regex("<iframe[^>]*\\bsrc\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
             .find(html)?.groupValues?.get(1) ?: return direct
         val frameUrl = resolveAgainst(base, frame)
         if (frameUrl.isEmpty()) return direct
-        val frameHtml = withTimeoutOrNull(15_000) { fetchEmbedHtml(frameUrl, base) } ?: return direct
+        val frameHtml = withTimeoutOrNull(12_000) { fetchEmbedHtml(frameUrl, base) } ?: return direct
         return harvestMediaUrls(frameHtml)
     }
 
@@ -537,19 +584,26 @@ class AtlanticProvider : TmdbProvider() {
         isTv: Boolean,
         season: Int?,
         episode: Int?,
+        deadlineMs: Long,
         seen: MutableSet<String>,
         callback: (ExtractorLink) -> Unit
     ): Int {
         var base = "$VIDBOLT_BASE/api/resolve?type=" + (if (isTv) "tv" else "movie") + "&id=$tmdbId"
         if (isTv) base += "&season=$season&episode=$episode"
         val legStart = System.currentTimeMillis()
-        var count = parseVidBolt(fetchJson(base, VIDBOLT_BASE), seen, callback)
+        var count = parseVidBolt(
+            withTimeoutOrNull(15_000) { fetchJson(base, VIDBOLT_BASE) }, seen, callback
+        )
         if (count > 0) return count
         // Best-effort only: don't let a dead VidBolt server burn the
         // whole playback budget retrying every fallback upstream.
         for (server in FALLBACK_SERVERS) {
             if (System.currentTimeMillis() - legStart > 20_000) break
-            count = parseVidBolt(fetchJson("$base&only=$server", VIDBOLT_BASE), seen, callback)
+            if (System.currentTimeMillis() > deadlineMs - 5_000) break
+            count = parseVidBolt(
+                withTimeoutOrNull(15_000) { fetchJson("$base&only=$server", VIDBOLT_BASE) },
+                seen, callback
+            )
             if (count > 0) return count
         }
         return 0
@@ -599,14 +653,18 @@ class AtlanticProvider : TmdbProvider() {
         isTv: Boolean,
         season: Int?,
         episode: Int?,
+        deadlineMs: Long,
         seen: MutableSet<String>,
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Int {
-        val encRes = fetchText(
-            "$ENC_BASE/api/enc-vidlink?text=$tmdbId",
-            mapOf("Accept" to "application/json", "User-Agent" to UA)
-        ) ?: return 0
+        if (System.currentTimeMillis() > deadlineMs - 5_000) return 0
+        val encRes = withTimeoutOrNull(12_000) {
+            fetchText(
+                "$ENC_BASE/api/enc-vidlink?text=$tmdbId",
+                mapOf("Accept" to "application/json", "User-Agent" to UA)
+            )
+        } ?: return 0
         if (encRes.first !in 200..299) return 0
         val encId = try {
             optStr(JSONObject(encRes.second), "result")
@@ -619,7 +677,8 @@ class AtlanticProvider : TmdbProvider() {
         } else {
             "$VIDLINK_BASE/api/b/movie/$encId?multiLang=1"
         }
-        val json = fetchJson(url, VIDLINK_BASE) ?: return 0
+        if (System.currentTimeMillis() > deadlineMs - 5_000) return 0
+        val json = withTimeoutOrNull(15_000) { fetchJson(url, VIDLINK_BASE) } ?: return 0
         return parseVidLink(json, seen, subtitleCallback, callback)
     }
 
@@ -720,26 +779,65 @@ class AtlanticProvider : TmdbProvider() {
     // HTTP GET returning (status, body). Primary transport is
     // CloudStream's app client (DoH DNS, Cloudflare handling); on any
     // transport exception, fall back to a plain OkHttp request.
+    // HTTP GET returning (status, body). Primary transport is
+    // CloudStream's app client (DoH DNS, Cloudflare handling); on any
+    // transport failure/timeout, fall back to a plain OkHttp request.
+    // Every attempt is hard-capped: a hanging host must never stall
+    // loadLinks for minutes (previously most fetches had no timeout
+    // at all, and the blocking OkHttp execute() could not be
+    // cancelled by withTimeoutOrNull).
     private suspend fun fetchText(url: String, headers: Map<String, String>): Pair<Int, String>? {
-        try {
-            val res = app.get(url, headers = headers)
-            return Pair(res.code, res.text)
-        } catch (ex: CancellationException) {
-            throw ex
-        } catch (ex: Throwable) {
-            // Fall through to the direct OkHttp attempt below.
-        }
-        return try {
-            val builder = Request.Builder().url(url)
-            for ((k, v) in headers) {
-                builder.header(k, v)
+        val appRes = withTimeoutOrNull(FETCH_APP_TIMEOUT_MS) {
+            try {
+                val res = app.get(url, headers = headers)
+                Pair(res.code, res.text)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Throwable) {
+                null
             }
-            val resp = HTTP_CLIENT.newCall(builder.build()).execute()
-            resp.use { r -> Pair(r.code, r.body?.string() ?: "") }
-        } catch (ex: CancellationException) {
-            throw ex
-        } catch (ex: Throwable) {
-            null
+        }
+        if (appRes != null) return appRes
+        return withTimeoutOrNull(FETCH_OKHTTP_TIMEOUT_MS) {
+            fetchTextOkHttp(url, headers)
+        }
+    }
+
+    // Cancellable OkHttp GET (enqueue + suspendCancellableCoroutine);
+    // cancelling the coroutine cancels the call, so timeouts and the
+    // loadLinks budget actually stop the request. The client's
+    // callTimeout additionally bounds trickling responses.
+    private suspend fun fetchTextOkHttp(
+        url: String,
+        headers: Map<String, String>
+    ): Pair<Int, String>? {
+        val builder = Request.Builder().url(url)
+        for ((k, v) in headers) {
+            builder.header(k, v)
+        }
+        val call = HTTP_CLIENT.newCall(builder.build())
+        return suspendCancellableCoroutine<Pair<Int, String>?> { cont ->
+            cont.invokeOnCancellation {
+                try {
+                    call.cancel()
+                } catch (ex: Throwable) {
+                    // Already finished; nothing to cancel.
+                }
+            }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resume(null)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = try {
+                        response.use { r -> Pair(r.code, r.body?.string() ?: "") }
+                    } catch (ex: Throwable) {
+                        null
+                    }
+                    if (cont.isActive) cont.resume(result)
+                }
+            })
         }
     }
 
