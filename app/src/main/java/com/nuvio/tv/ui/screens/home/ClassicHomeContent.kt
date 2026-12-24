@@ -93,8 +93,6 @@ private class FocusSnapshot(
     var rowKey: String? = null
 )
 
-private const val CLASSIC_CATALOG_POSTER_SCALE = 1.35f
-private const val CLASSIC_SECONDARY_ROW_POSTER_SCALE = 1.2f
 private val CLASSIC_ROW_HEADER_FOCUS_INSET = 85.dp
 private val CLASSIC_IMMERSIVE_FADE_DISTANCE = 180.dp
 /** How much of the screen below the hero shows the first row. */
@@ -143,18 +141,10 @@ fun ClassicHomeContent(
     val leanHome = cinema && com.nuvio.tv.ui.theme.CinemaDevice.isLowEnd(androidx.compose.ui.platform.LocalContext.current)
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
     val density = LocalDensity.current
-    val classicCatalogPosterCardStyle = remember(posterCardStyle, cinema) {
-        if (cinema) posterCardStyle else posterCardStyle.copy(
-            width = posterCardStyle.width * CLASSIC_CATALOG_POSTER_SCALE,
-            height = posterCardStyle.height * CLASSIC_CATALOG_POSTER_SCALE
-        )
-    }
-    val classicSecondaryPosterCardStyle = remember(posterCardStyle) {
-        posterCardStyle.copy(
-            width = posterCardStyle.width * CLASSIC_SECONDARY_ROW_POSTER_SCALE,
-            height = posterCardStyle.height * CLASSIC_SECONDARY_ROW_POSTER_SCALE
-        )
-    }
+    // Classic uses the shared poster size exactly as-is (settings-driven,
+    // same as Modern/Grid) — no layout-specific upscaling.
+    val classicCatalogPosterCardStyle = posterCardStyle
+    val classicSecondaryPosterCardStyle = posterCardStyle
     val classicLandscapeCatalogWidth = classicCatalogPosterCardStyle.height
     val classicLandscapeCatalogHeight = classicLandscapeCatalogWidth / (16f / 9f)
     val globalLandscape = LocalLandscapePosterMode.current
