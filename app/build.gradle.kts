@@ -283,7 +283,8 @@ android {
             applicationId = "com.mubi.tv.bs32"
             resValue("string", "app_name", "Mubi TV BS 32")
             ndk {
-                abiFilters.set(listOf("armeabi-v7a"))
+                abiFilters.clear()
+                abiFilters += listOf("armeabi-v7a")
             }
             buildConfigField("boolean", "FEATURE_PLUGINS_ENABLED", "true")
             buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")
