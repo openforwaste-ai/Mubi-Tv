@@ -39,6 +39,8 @@ import com.nuvio.tv.core.network.imageConnectivityChecker
 import com.nuvio.tv.data.local.AddonPreferences
 import com.nuvio.tv.data.local.ImagePerformancePreferences
 import com.nuvio.tv.data.local.SentrySettingsDataStore
+import com.nuvio.tv.data.mediaserver.DefaultServerSeed
+import com.nuvio.tv.data.mediaserver.ServerRepository
 import com.nuvio.tv.data.mediaserver.ServerUserStateProjection
 import com.nuvio.tv.data.mediaserver.plex.PlexArtworkInterceptor
 import com.nuvio.tv.data.mediaserver.plex.PlexArtworkSigner
@@ -70,6 +72,43 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var homeCatalogPrefetcher: Lazy<HomeCatalogPrefetcher>
     @Inject lateinit var pluginManager: com.nuvio.tv.core.plugin.PluginManager
     @Inject lateinit var addonPreferences: AddonPreferences
+    @Inject lateinit var serverRepository: ServerRepository
+
+    /**
+     * One-time first-launch sign-in to the personal default Jellyfin
+     * server (see [DefaultServerSeed]) so it is connected and preferred
+     * out of the box. Runs at most once per install: the done-flag is
+     * persisted after the attempt, an already-connected server for the
+     * address is left untouched, and removing the server later in
+     * settings is never undone by re-seeding.
+     */
+    private suspend fun seedDefaultServerIfNeeded() {
+        val prefs = getSharedPreferences("server_seed", MODE_PRIVATE)
+        if (prefs.getBoolean("default_server_seeded_v1", false)) return
+        try {
+            val provider = serverRepository.providers
+                .firstOrNull { it.id == DefaultServerSeed.PROVIDER_ID } ?: return
+            val alreadyConnected = serverRepository.uiState.value.connections.any { connection ->
+                connection.providerId == DefaultServerSeed.PROVIDER_ID &&
+                    connection.address.trimEnd('/').equals(
+                        DefaultServerSeed.ADDRESS.trimEnd('/'), ignoreCase = true
+                    )
+            }
+            if (!alreadyConnected) {
+                val connection = serverRepository.connect(
+                    provider = provider,
+                    address = DefaultServerSeed.ADDRESS,
+                    username = DefaultServerSeed.USERNAME,
+                    password = DefaultServerSeed.PASSWORD
+                )
+                serverRepository.setCatalogMetadata(connection.id, enabled = true)
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("NuvioApplication", "Default server seed failed: ${e.message}")
+        } finally {
+            prefs.edit().putBoolean("default_server_seeded_v1", true).apply()
+        }
+    }
 
     private val appStartupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val deferredServicesStarted = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -142,6 +181,9 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             // addons seeded by earlier builds.
             runCatching { addonPreferences.removeCustomStreamAddonsIfNeeded() }
                 .onFailure { android.util.Log.w("NuvioApplication", "Custom stream addon removal failed: ${it.message}") }
+            // One-time sign-in to the personal default Jellyfin server.
+            runCatching { seedDefaultServerIfNeeded() }
+                .onFailure { android.util.Log.w("NuvioApplication", "Default server seed failed: ${it.message}") }
         }
         // Load locale synchronously so it's available before Activity.attachBaseContext.
         // SharedPreferences reads are fast (cached in memory after first access).
