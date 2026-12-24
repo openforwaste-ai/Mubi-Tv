@@ -4,7 +4,6 @@ import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.streams.StreamRankingFacts
 import com.nuvio.tv.core.streams.StreamReleaseQuality
 import com.nuvio.tv.core.usenet.BuiltInUsenetService
-import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
 import com.nuvio.tv.domain.model.AddonStreams
@@ -242,6 +241,7 @@ object StreamAutoPlaySelector {
         val stream: Stream,
         val originalIndex: Int,
         val tier: Int,
+        val codecRank: Int,
         val effectiveResolution: Int,
         val releaseRank: Int,
         val visualRank: Int,
@@ -257,12 +257,17 @@ object StreamAutoPlaySelector {
      * before resolution (Remux > Blu-ray > WEB-DL > WEBRip > HDRip >
      * HDTV > DVD > Unknown), so a 720p Blu-ray beats a 1080p WEBRip;
      * below 720p every stream ranks under all HD streams regardless of
-     * prefix, so a 480p Blu-ray never wins. Then resolution, HDR/DV
+     * prefix, so a 480p Blu-ray never wins. Within a tier, decoder-safe
+     * codecs rank first (AVC, then unlabelled, then HEVC, then AV1):
+     * an HEVC-labelled stream a device may fail to decode must never
+     * beat a playable AVC one on prefix or resolution alone — it is
+     * not excluded, just tried last. Then resolution, HDR/DV
      * labelling, lossless/immersive audio, larger file (bitrate proxy
      * at equal quality), and finally the presented server order.
      */
     private val bestMatchComparator: Comparator<BestMatchCandidate> =
         compareByDescending<BestMatchCandidate> { it.tier }
+            .thenByDescending { it.codecRank }
             .thenByDescending { it.releaseRank }
             .thenByDescending { it.effectiveResolution }
             .thenByDescending { it.visualRank }
@@ -334,10 +339,18 @@ object StreamAutoPlaySelector {
             "AAC" in facts.audio -> 2
             else -> 0
         }
+        val codecRank = when (facts.codec) {
+            "AVC" -> 4
+            "UNKNOWN" -> 3
+            "HEVC" -> 2
+            "AV1" -> 1
+            else -> 0
+        }
         return BestMatchCandidate(
             stream = this,
             originalIndex = originalIndex,
             tier = tier,
+            codecRank = codecRank,
             effectiveResolution = effectiveResolution,
             releaseRank = releaseRank,
             visualRank = visualRank,
@@ -489,38 +502,27 @@ object StreamAutoPlaySelector {
                 // are filtered by their real quality) live in
                 // matchesAutoPlayRegex, shared with the other
                 // auto-selection paths.
-
-                // 1. Build list of ALL regex‑matching streams
-                val matchingStreams = selectionPool.filter { stream ->
-                    isPlayable(stream) && matchesAutoPlayRegex(stream, regexPattern)
-                }
-
-                if (matchingStreams.isEmpty()) {
-                    // The default pattern only excludes 4K/1440p mentions.
-                    // When filename text alone trips it (mislabelled server
-                    // files whose declared stream fits the caps), fall back
-                    // to the best caps-fitting playable stream instead of
-                    // dumping the user on the picker. Custom patterns stay
-                    // strict.
-                    if (regexPattern.trim() == PlayerSettings.DEFAULT_STREAM_AUTO_PLAY_REGEX) {
-                        val fallbackPool = selectionPool.filter { stream ->
-                            isPlayable(stream) &&
-                                stream.matchesStreamConstraints(maxQuality, maxSizeMb)
-                        }
-                        return fallbackPool
-                            .mapIndexed { index, stream -> stream.toBestMatchCandidate(index) }
-                            .minWithOrNull(bestMatchComparatorFor(audioLanguages))?.stream
+                //
+                // The pattern (preset or custom) orders the pool instead
+                // of filtering it: preset-matching streams rank first,
+                // everything else stays behind them in the same best-match
+                // order — still ahead of opening the picker. Caps, source
+                // and playability remain the hard gates (selectionPool
+                // above); the codec tier in bestMatchComparator pushes
+                // decoder-risky codecs (HEVC/AV1) to the end of their
+                // group, so an off-preset HEVC stream is a last resort,
+                // never an early pick, while a preset asking for HEVC
+                // still puts HEVC first.
+                val rankedMatches = selectionPool
+                    .filter { isPlayable(it) }
+                    .mapIndexed { index, stream ->
+                        stream.toBestMatchCandidate(index) to
+                            matchesAutoPlayRegex(stream, regexPattern)
                     }
-                    return null
-                }
-                // Best match, not first match: the regex filters, then
-                // quality ranking decides (see bestMatchComparator), so a
-                // higher-quality stream from a later-arriving server wins
-                // over an early lower-quality one.
-                matchingStreams
-                    .mapIndexed { index, stream -> stream.toBestMatchCandidate(index) }
+                (rankedMatches.filter { it.second }
                     .minWithOrNull(bestMatchComparatorFor(audioLanguages))
-                    ?.stream
+                    ?: rankedMatches.minWithOrNull(bestMatchComparatorFor(audioLanguages))
+                )?.first?.stream
             }
 
         }

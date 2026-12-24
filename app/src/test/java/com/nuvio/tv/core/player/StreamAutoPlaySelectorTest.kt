@@ -978,7 +978,7 @@ class StreamAutoPlaySelectorTest {
     }
 
     @Test
-    fun `custom regex stays strict when nothing matches`() {
+    fun `custom regex picks best non-matching stream when nothing matches`() {
         val server = stream(
             addonName = "Jellyfin · PenguPlay",
             name = "1080p MKV",
@@ -999,7 +999,71 @@ class StreamAutoPlaySelectorTest {
             maxSizeMb = 3072L
         )
 
-        assertNull(selected)
+        // The pattern orders the pool instead of filtering it: with no
+        // match anywhere, the best remaining stream is still played
+        // (everything else sits at the end, ahead of the picker).
+        assertEquals(server, selected)
+    }
+
+    @Test
+    fun `regex mode prefers AVC over HEVC within the HD tier`() {
+        // Decoder-safe codec beats a higher-ranked HEVC release: an
+        // HEVC-labelled stream a device may fail to decode is tried
+        // last in its tier, not excluded.
+        val hevcRemux = stream(
+            addonName = "AddonA",
+            url = "https://example.com/hevc.m3u8",
+            name = "Movie 2026 1080p REMUX HEVC"
+        )
+        val avcWeb = stream(
+            addonName = "AddonB",
+            url = "https://example.com/avc.m3u8",
+            name = "Movie 2026 720p WEB-DL AVC"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(hevcRemux, avcWeb),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = PlayerSettings.DEFAULT_STREAM_AUTO_PLAY_REGEX,
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA", "AddonB"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "1080p",
+            maxSizeMb = 3072L
+        )
+
+        assertEquals(avcWeb, selected)
+    }
+
+    @Test
+    fun `selected codec preset outranks codec tier`() {
+        // With an HEVC preset selected, HEVC matches rank first even
+        // though the codec tier would otherwise demote them.
+        val avc1080 = stream(
+            addonName = "AddonA",
+            url = "https://example.com/avc1080.m3u8",
+            name = "Movie 2026 1080p WEB-DL AVC"
+        )
+        val hevc720 = stream(
+            addonName = "AddonB",
+            url = "https://example.com/hevc720.m3u8",
+            name = "Movie 2026 720p WEB-DL HEVC"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(avc1080, hevc720),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "(hevc|x265|h\\.265)",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA", "AddonB"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "1080p",
+            maxSizeMb = 3072L
+        )
+
+        assertEquals(hevc720, selected)
     }
 
     @Test
