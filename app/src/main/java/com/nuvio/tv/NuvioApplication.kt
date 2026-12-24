@@ -84,7 +84,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
      */
     private suspend fun seedDefaultServerIfNeeded() {
         val prefs = getSharedPreferences("server_seed", MODE_PRIVATE)
-        if (prefs.getBoolean("default_server_seeded_v1", false)) return
+        if (prefs.getBoolean("default_server_seeded_v2", false)) return
         try {
             val provider = serverRepository.providers
                 .firstOrNull { it.id == DefaultServerSeed.PROVIDER_ID } ?: return
@@ -103,10 +103,16 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
                 )
                 serverRepository.setCatalogMetadata(connection.id, enabled = true)
             }
+            // Only a completed attempt sticks (v2: v1 burned its flag on
+            // a failed first attempt). Sign-in failures — offline first
+            // launch, profile lookup racing startup, wrong password —
+            // retry on the next launch instead of never.
+            prefs.edit().putBoolean("default_server_seeded_v2", true).apply()
         } catch (e: Exception) {
-            android.util.Log.w("NuvioApplication", "Default server seed failed: ${e.message}")
-        } finally {
-            prefs.edit().putBoolean("default_server_seeded_v1", true).apply()
+            android.util.Log.w(
+                "NuvioApplication",
+                "Default server seed failed (will retry next launch): ${e.message}"
+            )
         }
     }
 
