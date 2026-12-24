@@ -287,6 +287,12 @@ class WatchProgressPreferences @Inject constructor(
                 )
             }
         }
+        // A completed entry leaves continue watching, so its cached segments go too.
+        if (progress.isCompleted()) {
+            runCatching {
+                VodCacheKeyRegistry.queueEvictionForContent(factory.context, progress.contentId, progress.season, progress.episode)
+            }
+        }
     }
 
     suspend fun saveProgressBatch(
@@ -300,6 +306,12 @@ class WatchProgressPreferences @Inject constructor(
             val entries = mergeWatchProgressBuckets(current.recent, current.archive)
             upsertProgressEntries(entries, progressList)
             writeBucketsLocked(profileId, current, splitWatchProgressEntries(entries))
+        }
+        // Completed entries leave continue watching; drop their cached segments too.
+        progressList.filter { it.isCompleted() }.forEach { completed ->
+            runCatching {
+                VodCacheKeyRegistry.queueEvictionForContent(factory.context, completed.contentId, completed.season, completed.episode)
+            }
         }
     }
 
