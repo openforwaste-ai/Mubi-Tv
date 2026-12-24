@@ -1097,7 +1097,7 @@
     <string name="autoplay_no_items">No items available</string>
     <string name="autoplay_mode_manual_desc">Always show source list and let me choose.</string>
     <string name="autoplay_mode_first_desc">Play the first available source automatically.</string>
-    <string name="autoplay_mode_regex_desc">Play first source whose text matches your regex pattern.</string>
+    <string name="autoplay_mode_regex_desc">Play the best source whose text matches your regex pattern (highest quality within your limits).</string>
     <string name="autoplay_scope_all_desc">Auto-play can use both installed addons and enabled plugins.</string>
     <string name="autoplay_scope_addons_desc">Auto-play only considers streams coming from your installed addons.</string>
     <string name="autoplay_scope_plugins_desc">Auto-play only considers streams coming from enabled plugins.</string>

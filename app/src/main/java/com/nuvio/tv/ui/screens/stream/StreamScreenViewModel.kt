@@ -1107,6 +1107,14 @@ class StreamScreenViewModel @Inject constructor(
             var timeoutElapsed = false
             var debridPreparationLaunched = false
             val isUnlimitedTimeout = playerSettings.streamAutoPlayTimeoutSeconds == PlayerSettings.STREAM_AUTOPLAY_TIMEOUT_UNLIMITED
+            // Best-match (regex) with an unlimited wait must not lock in
+            // the first partial pool: an early 480p can arrive seconds
+            // before a 1080p from a slower server. Selection then runs
+            // on flow completion, or at the hard timeout with whatever
+            // has arrived. (Bounded timeouts still select at the
+            // configured wait; Instant remains instant.)
+            val waitForCompletePoolForBestMatch = isUnlimitedTimeout &&
+                playerSettings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH
 
             fun launchDirectDebridPreparationIfNeeded(streamGroups: List<AddonStreams>) {
                 if (debridPreparationLaunched || streamGroups.none { group -> group.streams.any { it.isReadyForDebridPreparation() } }) {
@@ -1177,6 +1185,10 @@ class StreamScreenViewModel @Inject constructor(
 
                             if (autoSelectTriggered || resolvedAutoPlayTarget || autoPlayHandledForSession) {
                                 // Already resolved — nothing more to do.
+                            } else if (timeoutElapsed && waitForCompletePoolForBestMatch) {
+                                // Unlimited best-match: keep collecting; the
+                                // partial list above was already refreshed
+                                // (binge-group matches still apply there).
                             } else if (timeoutElapsed) {
                                 // Timeout elapsed: run full auto-select (binge
                                 // group preferred, then fallback to mode).
@@ -1295,9 +1307,9 @@ class StreamScreenViewModel @Inject constructor(
             //   triggers auto-select; if no match -> dismiss overlay at once.
             // - 1-30s (bounded): wait the configured delay, then auto-select
             //   from whatever streams arrived; if no match -> dismiss overlay.
-            // - unlimited: check each addon response as it arrives; if a match
-            //   is found use it immediately; otherwise keep waiting until all
-            //   addons finish or the hard timeout (60s) forces a fallback.
+            // - unlimited: first-stream mode checks each addon response as
+            //   it arrives; regex (best-match) waits for all addons (or the
+            //   hard timeout) so a later higher-quality match can win.
             val timeoutMs = playerSettings.streamAutoPlayTimeoutSeconds * 1_000L
             if (PlayerSettings.isBoundedTimeout(playerSettings.streamAutoPlayTimeoutSeconds)) {
                 delay(timeoutMs)
@@ -1305,7 +1317,9 @@ class StreamScreenViewModel @Inject constructor(
             timeoutElapsed = true
             val directDebridLoadedByTimeout = !directDebridAvailable ||
                 lastSuccessData?.any { it.addonName in directDebridSourceNames } == true
-            if (!autoSelectTriggered && lastSuccessData != null && directDebridLoadedByTimeout) {
+            if (!autoSelectTriggered && !waitForCompletePoolForBestMatch &&
+                lastSuccessData != null && directDebridLoadedByTimeout
+            ) {
                 applySuccess(lastSuccessData, isAllLoaded = true)
                 if (resolvedAutoPlayTarget) {
                     autoSelectTriggered = true

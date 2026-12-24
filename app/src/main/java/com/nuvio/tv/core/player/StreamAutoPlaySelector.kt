@@ -1,6 +1,8 @@
 package com.nuvio.tv.core.player
 
 import com.nuvio.tv.core.build.AppFeaturePolicy
+import com.nuvio.tv.core.streams.StreamRankingFacts
+import com.nuvio.tv.core.streams.StreamReleaseQuality
 import com.nuvio.tv.core.usenet.BuiltInUsenetService
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
@@ -121,6 +123,85 @@ object StreamAutoPlaySelector {
             (AppFeaturePolicy.youTubeTrailerPlaybackEnabled && stream.youTubeIdToResolve() != null)
     }
 
+    private data class BestMatchCandidate(
+        val stream: Stream,
+        val originalIndex: Int,
+        val effectiveResolution: Int,
+        val releaseRank: Int,
+        val visualRank: Int,
+        val audioRank: Int,
+        val sizeBytes: Long
+    )
+
+    /**
+     * Best-match ordering for regex mode: highest effective resolution
+     * first (CAM claims are demoted below known-quality HD, DVD capped
+     * at SD), then release type (Remux > Blu-ray > WEB-DL > WEBRip >
+     * HDTV), HDR/DV labelling, lossless/immersive audio, larger file
+     * (bitrate proxy at equal quality), and finally the presented
+     * server order. Server ranking therefore breaks ties but no longer
+     * makes an early 480p beat a later-arriving 1080p.
+     */
+    private val bestMatchComparator: Comparator<BestMatchCandidate> =
+        compareByDescending<BestMatchCandidate> { it.effectiveResolution }
+            .thenByDescending { it.releaseRank }
+            .thenByDescending { it.visualRank }
+            .thenByDescending { it.audioRank }
+            .thenByDescending { it.sizeBytes }
+            .thenBy { it.originalIndex }
+
+    private fun Stream.toBestMatchCandidate(originalIndex: Int): BestMatchCandidate {
+        val text = listOfNotNull(
+            behaviorHints?.filename,
+            clientResolve?.filename,
+            name,
+            title,
+            description,
+            quality
+        ).joinToString(" ")
+        val facts = StreamRankingFacts.parse(text)
+        val declaredResolution = maxOf(streamQualityValueOrNull() ?: 0, facts.resolution)
+        val effectiveResolution = when (facts.quality) {
+            StreamReleaseQuality.CAM -> 0
+            StreamReleaseQuality.DVD ->
+                if (declaredResolution == 0) 480 else minOf(declaredResolution, 480)
+            else -> declaredResolution
+        }
+        val releaseRank = when (facts.quality) {
+            StreamReleaseQuality.REMUX -> 70
+            StreamReleaseQuality.BLURAY -> 60
+            StreamReleaseQuality.WEB_DL -> 50
+            StreamReleaseQuality.WEBRIP -> 40
+            StreamReleaseQuality.HDTV -> 30
+            StreamReleaseQuality.DVD -> 20
+            StreamReleaseQuality.CAM -> 10
+            StreamReleaseQuality.UNKNOWN -> 0
+        }
+        val visualRank = when {
+            "HDR_DV" in facts.visual -> 5
+            "DV" in facts.visual -> 4
+            "HDR10_PLUS" in facts.visual -> 4
+            "HDR" in facts.visual -> 3
+            "SDR" in facts.visual -> 1
+            else -> 0
+        }
+        val audioRank = when {
+            facts.audio.any { it == "ATMOS" || it == "TRUEHD" || it == "DTS_HD" } -> 4
+            "DDP" in facts.audio -> 3
+            "AAC" in facts.audio -> 2
+            else -> 0
+        }
+        return BestMatchCandidate(
+            stream = this,
+            originalIndex = originalIndex,
+            effectiveResolution = effectiveResolution,
+            releaseRank = releaseRank,
+            visualRank = visualRank,
+            audioRank = audioRank,
+            sizeBytes = streamSizeBytesOrNull() ?: -1L
+        )
+    }
+
     /**
      * Exact binge group for addons. For a local plugin, the stream whose identity tokens
      * still match after the next episode's own shared words are removed.
@@ -219,7 +300,7 @@ object StreamAutoPlaySelector {
 
         if (mode == StreamAutoPlayMode.MANUAL) return null
 
-        // Quality/size caps (defaults 1080p / 4 GB): prefer streams that
+        // Quality/size caps (defaults 1080p / 3 GB): prefer streams that
         // fit; fall back to the full candidate list when none do, so a
         // playable stream is still chosen over opening the picker.
         val selectionPool = if (maxQuality != "ANY" || maxSizeMb > 0L) {
@@ -279,7 +360,14 @@ object StreamAutoPlaySelector {
                 }
 
                 if (matchingStreams.isEmpty()) return null
-                matchingStreams.firstOrNull { isPlayable(it) }
+                // Best match, not first match: the regex filters, then
+                // quality ranking decides (see bestMatchComparator), so a
+                // higher-quality stream from a later-arriving server wins
+                // over an early lower-quality one.
+                matchingStreams
+                    .mapIndexed { index, stream -> stream.toBestMatchCandidate(index) }
+                    .minWithOrNull(bestMatchComparator)
+                    ?.stream
             }
 
         }

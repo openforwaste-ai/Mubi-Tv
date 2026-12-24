@@ -147,6 +147,112 @@ class StreamAutoPlaySelectorTest {
     }
 
     @Test
+    fun `regex mode picks later 1080p over earlier 480p`() {
+        val lowFirst = stream(
+            addonName = "AddonA",
+            url = "https://example.com/low.m3u8",
+            name = "Movie 480p WEB-DL"
+        )
+        val highLater = stream(
+            addonName = "AddonB",
+            url = "https://example.com/high.m3u8",
+            name = "Movie 1080p WEB-DL"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(lowFirst, highLater),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "480p|1080p",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA", "AddonB"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "1080p",
+            maxSizeMb = 3072L
+        )
+
+        assertEquals(highLater, selected)
+    }
+
+    @Test
+    fun `regex mode prefers better release type over larger lower release at same resolution`() {
+        val webRipLarge = stream(
+            addonName = "AddonA",
+            url = "https://example.com/webrip.m3u8",
+            name = "Movie 1080p WEBRip 2.9GB"
+        )
+        val remuxSmaller = stream(
+            addonName = "AddonB",
+            url = "https://example.com/remux.m3u8",
+            name = "Movie 1080p REMUX 1.0GB"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(webRipLarge, remuxSmaller),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "1080p",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA", "AddonB"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet()
+        )
+
+        assertEquals(remuxSmaller, selected)
+    }
+
+    @Test
+    fun `regex mode does not let a claimed 1080p CAM beat a 720p Blu-ray`() {
+        val cam = stream(
+            addonName = "AddonA",
+            url = "https://example.com/cam.m3u8",
+            name = "Movie 1080p CAM"
+        )
+        val bluray = stream(
+            addonName = "AddonB",
+            url = "https://example.com/bluray.m3u8",
+            name = "Movie 720p BluRay"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(cam, bluray),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "1080p|720p",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA", "AddonB"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet()
+        )
+
+        assertEquals(bluray, selected)
+    }
+
+    @Test
+    fun `regex mode keeps server order for identical quality matches`() {
+        val first = stream(
+            addonName = "AddonA",
+            url = "https://example.com/first.m3u8",
+            name = "Movie 1080p WEB-DL"
+        )
+        val second = stream(
+            addonName = "AddonB",
+            url = "https://example.com/second.m3u8",
+            name = "Movie 1080p WEB-DL"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(first, second),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "1080p",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA", "AddonB"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet()
+        )
+
+        assertEquals(first, selected)
+    }
+
+    @Test
     fun `blank preferredBingeGroup behaves as disabled`() {
         val first = stream(
             addonName = "AddonA",
