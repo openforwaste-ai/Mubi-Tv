@@ -2,6 +2,10 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
+
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.util.isRtlLayout
@@ -276,6 +280,45 @@ private fun SliderSettingsItemLayout(
                         .height(NuvioTheme.spacing.sm)
                         .clip(RoundedCornerShape(NuvioTheme.radii.xs))
                         .background(NuvioTheme.colors.BackgroundElevated)
+                        .then(
+                            if (enabled) {
+                                Modifier.pointerInput(enabled, sliderRange, isRtl) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val down = awaitPointerEvent(PointerEventPass.Initial)
+                                                .changes.firstOrNull { it.changedToDown() } ?: continue
+                                            fun applyAt(x: Float) {
+                                                val fraction = if (size.width > 0) {
+                                                    (x / size.width).coerceIn(0f, 1f)
+                                                } else {
+                                                    0f
+                                                }
+                                                val rtlFraction = if (isRtl) 1f - fraction else fraction
+                                                onSliderProgressChange(
+                                                    sliderRange.start +
+                                                        rtlFraction * (sliderRange.endInclusive - sliderRange.start)
+                                                )
+                                            }
+                                            applyAt(down.position.x)
+                                            down.consume()
+                                            var dragging = true
+                                            while (dragging) {
+                                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                if (change == null || !change.pressed) {
+                                                    dragging = false
+                                                } else {
+                                                    applyAt(change.position.x)
+                                                    change.consume()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     Box(
                         modifier = Modifier

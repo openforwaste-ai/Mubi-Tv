@@ -1,5 +1,9 @@
 package com.nuvio.tv.ui.screens.settings
 
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
+
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -208,6 +212,35 @@ private fun ColorChannelSlider(
                     }
                     .clip(CircleShape)
                     .background(brush)
+                    .pointerInput(maximum, step) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val down = awaitPointerEvent(PointerEventPass.Initial)
+                                    .changes.firstOrNull { it.changedToDown() } ?: continue
+                                fun applyAt(x: Float) {
+                                    val radius = 6.dp.toPx()
+                                    val span = (size.width - radius * 2).coerceAtLeast(1f)
+                                    val fraction = ((x - radius) / span).coerceIn(0f, 1f)
+                                    val rawValue = (fraction * maximum).roundToInt()
+                                    val stepped = ((rawValue + step / 2) / step * step).coerceIn(0, maximum)
+                                    onValueChange(stepped)
+                                }
+                                applyAt(down.position.x)
+                                down.consume()
+                                var dragging = true
+                                while (dragging) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                    if (change == null || !change.pressed) {
+                                        dragging = false
+                                    } else {
+                                        applyAt(change.position.x)
+                                        change.consume()
+                                    }
+                                }
+                            }
+                        }
+                    }
             )
         }
     }
