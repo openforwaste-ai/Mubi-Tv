@@ -1006,7 +1006,7 @@ class StreamAutoPlaySelectorTest {
     }
 
     @Test
-    fun `regex mode prefers AVC over HEVC within the HD tier`() {
+    fun `regex mode prefers AVC over everything else within the HD tier`() {
         // Decoder-safe codec beats a higher-ranked HEVC release: an
         // HEVC-labelled stream a device may fail to decode is tried
         // last in its tier, not excluded.

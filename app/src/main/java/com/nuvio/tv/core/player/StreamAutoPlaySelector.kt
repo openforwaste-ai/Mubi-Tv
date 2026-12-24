@@ -257,11 +257,12 @@ object StreamAutoPlaySelector {
      * before resolution (Remux > Blu-ray > WEB-DL > WEBRip > HDRip >
      * HDTV > DVD > Unknown), so a 720p Blu-ray beats a 1080p WEBRip;
      * below 720p every stream ranks under all HD streams regardless of
-     * prefix, so a 480p Blu-ray never wins. Within a tier, decoder-safe
-     * codecs rank first (AVC, then unlabelled, then HEVC, then AV1):
-     * an HEVC-labelled stream a device may fail to decode must never
-     * beat a playable AVC one on prefix or resolution alone — it is
-     * not excluded, just tried last. Then resolution, HDR/DV
+     * prefix, so a 480p Blu-ray never wins. Within a tier, only the
+     * defined preferred codec (AVC) ranks first; everything else the
+     * ranking does not define sits at the bottom of its tier — never
+     * excluded, just tried after the defined ones, so a stream a
+     * device may fail to decode never beats a preferred-codec one on
+     * prefix or resolution alone. Then resolution, HDR/DV
      * labelling, lossless/immersive audio, larger file (bitrate proxy
      * at equal quality), and finally the presented server order.
      */
@@ -339,13 +340,9 @@ object StreamAutoPlaySelector {
             "AAC" in facts.audio -> 2
             else -> 0
         }
-        val codecRank = when (facts.codec) {
-            "AVC" -> 4
-            "UNKNOWN" -> 3
-            "HEVC" -> 2
-            "AV1" -> 1
-            else -> 0
-        }
+        // Only the defined preferred codec (AVC) ranks first; everything
+        // else the ranking does not define sits at the bottom of its tier.
+        val codecRank = if (facts.codec == "AVC") 1 else 0
         return BestMatchCandidate(
             stream = this,
             originalIndex = originalIndex,
@@ -508,11 +505,11 @@ object StreamAutoPlaySelector {
                 // everything else stays behind them in the same best-match
                 // order — still ahead of opening the picker. Caps, source
                 // and playability remain the hard gates (selectionPool
-                // above); the codec tier in bestMatchComparator pushes
-                // decoder-risky codecs (HEVC/AV1) to the end of their
-                // group, so an off-preset HEVC stream is a last resort,
-                // never an early pick, while a preset asking for HEVC
-                // still puts HEVC first.
+                // above); the codec tier in bestMatchComparator puts
+                // only the defined preferred codec first and leaves
+                // everything else at the end of its group, while streams
+                // matching the selected preset still rank ahead of all
+                // of them.
                 val rankedMatches = selectionPool
                     .filter { isPlayable(it) }
                     .mapIndexed { index, stream ->
