@@ -17,6 +17,7 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -187,11 +188,21 @@ class FilmexProvider : TmdbProvider() {
         if (siteState == 0) return false
 
         // 3) Resolve streams for this exact TMDB ID from the play
-        //    backends (no search involved). Order: embed harvest
-        //    (Vidy) first, then VidBolt, then VidLink -- so links from
-        //    currently-healthy backends surface first in playback.
+        //    backends (no search involved). Order: VidLink first (fast,
+        //    also carries subtitles), then embed harvest (Vidy,
+        //    deadline-bounded so a slow embed page cannot starve the
+        //    other legs), then VidBolt (best-effort, time-budgeted).
         val seen = mutableSetOf<String>()
         var emitted = 0
+        if (USE_VIDLINK) {
+            try {
+                emitted += resolveVidLinkLeg(tmdbId, isTv, s, e, seen, subtitleCallback, callback)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Throwable) {
+                // Fall through to the next leg.
+            }
+        }
         try {
             emitted += resolveEmbedLeg(tmdbId, isTv, s, e, seen, callback)
         } catch (ex: CancellationException) {
@@ -204,16 +215,7 @@ class FilmexProvider : TmdbProvider() {
         } catch (ex: CancellationException) {
             throw ex
         } catch (ex: Throwable) {
-            // Fall through to the next leg.
-        }
-        if (USE_VIDLINK) {
-            try {
-                emitted += resolveVidLinkLeg(tmdbId, isTv, s, e, seen, subtitleCallback, callback)
-            } catch (ex: CancellationException) {
-                throw ex
-            } catch (ex: Throwable) {
-                // Keep whatever was already emitted.
-            }
+            // Keep whatever was already emitted.
         }
         return emitted > 0
     }
@@ -402,14 +404,14 @@ class FilmexProvider : TmdbProvider() {
         } else {
             "$VIDY_BASE/movie/$tmdbId?color=DC2626"
         }
-        val html = fetchEmbedHtml(pageUrl) ?: return 0
+        val html = withTimeoutOrNull(25_000) { fetchEmbedHtml(pageUrl) } ?: return 0
         var urls = harvestMediaUrls(html)
         if (urls.isEmpty()) {
             val frame = Regex("<iframe[^>]*\\bsrc\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
                 .find(html)?.groupValues?.get(1)
             val frameUrl = resolveAgainst(VIDY_BASE, frame)
             if (frameUrl.isNotEmpty()) {
-                val frameHtml = fetchEmbedHtml(frameUrl)
+                val frameHtml = withTimeoutOrNull(15_000) { fetchEmbedHtml(frameUrl) }
                 if (frameHtml != null) urls = harvestMediaUrls(frameHtml)
             }
         }
