@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Arena AI launcher foreground (108x108 adaptive-icon canvas).
+  A bold arena arch / "A" in white with a teal spark — change the path/colours
+  here to rebrand the icon.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Arch / letter A -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M54,20 L84,88 L71,88 L54,52 L37,88 L24,88 Z" />
+
+    <!-- Crossbar -->
+    <path
+        android:fillColor="#818CF8"
+        android:pathData="M41,69 L67,69 L71,79 L37,79 Z" />
+
+    <!-- Spark -->
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M78,18 L81,25 L78,32 L75,25 Z" />
+</vector>
