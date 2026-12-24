@@ -718,7 +718,7 @@ class CineJoyProvider : TmdbProvider() {
         return emitted
     }
 
-    private fun emitDriftStream(
+    private suspend fun emitDriftStream(
         rawUrl: String,
         streamName: String,
         height: Int,
