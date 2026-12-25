@@ -430,6 +430,34 @@ internal class ParallelRangeDataSource(
             }
         }
 
+        /**
+         * Manual wake-up from the player tray. Clears any rate-limit
+         * depth clamp and drops failed/cancelled chunk futures so the
+         * scheduler re-issues them on the next read. Healthy in-flight
+         * downloads and completed chunks are left untouched; nothing
+         * is stopped or deleted from the disk cache.
+         */
+        internal fun wakeCurrentSession() {
+            synchronized(sessionLock) {
+                val s = currentChunkSession ?: return
+                s.rateLimitDepthCap.set(Int.MAX_VALUE)
+                s.rateLimitEscalation.set(0)
+                hudClampLatched = false
+                hudClampTrips = 0
+                hudDepthCap = 0
+                hudNextStepAtMs = 0L
+                hudHedgeRestarts = 0
+                hudHedgeExhausted = false
+                val failed = s.futures.entries
+                    .filter { it.value.isCancelled || it.value.isCompletedExceptionally }
+                    .map { it.key }
+                failed.forEach { evictFuture(s, it, poolCap = 0) }
+                if (failed.isNotEmpty()) {
+                    Log.i(TAG, "Wake: dropped ${'$'}{failed.size} failed chunk(s) for re-download")
+                }
+            }
+        }
+
         internal fun releaseRetainedSession() {
             synchronized(sessionLock) {
                 currentChunkSession?.let { teardownSessionLocked(it, poolCap = 0) }

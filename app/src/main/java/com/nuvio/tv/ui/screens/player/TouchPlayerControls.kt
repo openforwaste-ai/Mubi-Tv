@@ -29,7 +29,8 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Delete
@@ -46,6 +47,8 @@ import com.nuvio.tv.data.repository.SkipInterval
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.runtime.*
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -517,6 +520,42 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // 0 = idle (lock icon), 3/2/1 while held, then controls unlock.
     // Releasing early cancels back to the lock icon.
     var unlockRemaining by remember { mutableIntStateOf(0) }
+    // Download-ahead monitor for the tray icon: dims (very subtly, with
+    // a slow fade) only when the buffered position has not advanced for
+    // a while although little is buffered ahead. Tapping the icon sends
+    // a wake-up only (OnWakeDownloadAhead) -- it never stops/deletes.
+    var lastBufferedSeenMs by remember { mutableLongStateOf(0L) }
+    var lastBufferedAdvanceUptime by remember { mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
+    var downloadStalled by remember { mutableStateOf(false) }
+    LaunchedEffect(timeline.bufferedPosition) {
+        val now = android.os.SystemClock.uptimeMillis()
+        val buffered = timeline.bufferedPosition
+        if (buffered > lastBufferedSeenMs) {
+            lastBufferedSeenMs = buffered
+            lastBufferedAdvanceUptime = now
+            downloadStalled = false
+        } else if (buffered < lastBufferedSeenMs - 5_000L) {
+            // Seeked backwards: start watching from the new buffer edge.
+            lastBufferedSeenMs = buffered
+            lastBufferedAdvanceUptime = now
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000)
+            val tl = timeline
+            val aheadMs = tl.bufferedPosition - tl.currentPosition
+            val nearEnd = tl.duration > 0L && tl.bufferedPosition >= tl.duration - 1_000L
+            val recentlyAdvanced = android.os.SystemClock.uptimeMillis() - lastBufferedAdvanceUptime < 8_000L
+            val activePlayback = state.isPlaying || state.isBuffering
+            downloadStalled = activePlayback && !nearEnd && aheadMs < 45_000L && !recentlyAdvanced
+        }
+    }
+    val downloadTint by animateColorAsState(
+        targetValue = if (downloadStalled) Color.White.copy(alpha = 0.38f) else Color.White,
+        animationSpec = tween(durationMillis = 1_200),
+        label = "downloadAheadTint"
+    )
     val unlockScope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(lockFlashTick) {
         if (lockFlashTick > 0) {
@@ -957,9 +996,27 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                    // Audio symbol, not a gear: this button only opens
-                    // the audio settings panel.
-                    BarIcon(Icons.Filled.VolumeUp, "Audio") { send(PlayerEvent.OnShowAudioOverlay) }
+                    // Audio-track symbol (not volume, not a gear): this
+                    // button only opens the audio settings panel.
+                    BarIcon(Icons.Filled.Audiotrack, "Audio") { send(PlayerEvent.OnShowAudioOverlay) }
+                    // Download-ahead wake-up: same 24dp tray glyph, full
+                    // white while downloading, dimming to a faint
+                    // transparent white (slow 1.2s fade) only when the
+                    // buffered position has stopped advancing with
+                    // little buffered ahead. Tapping only wakes the
+                    // loader -- it never stops, deletes or restarts
+                    // the stream, and healthy downloads keep running.
+                    Box(
+                        Modifier.size(48.dp)
+                            .clickable { send(PlayerEvent.OnWakeDownloadAhead) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.Download, "Wake download ahead",
+                            tint = downloadTint,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                     // Sources/servers button: opens the same source panel
                     // as the portrait pill, so the source can be changed
                     // from fullscreen too. Hidden in the windowed portrait

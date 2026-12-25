@@ -660,6 +660,25 @@ internal fun PlayerRuntimeController.hasActivePlayIntent(): Boolean {
  * [exact] makes the mpv seek exact even when the file was loaded with `hr-seek=no`, where a plain
  * seek lands on a keyframe; ExoPlayer takes its precision from [seekParameters] alone.
  */
+/**
+ * Manual download wake-up (tray icon tap): never pauses, stops,
+ * deletes or switches anything. Clears the parallel downloader's
+ * rate-limit clamp/stale futures and re-seeks to the current
+ * position so the loader reopens there and resumes fetching ahead
+ * (disk-cache spans and healthy in-flight chunks are kept). If
+ * downloading is merely slow, this changes nothing except a
+ * same-position loader restart.
+ */
+internal fun PlayerRuntimeController.wakeDownloadAhead() {
+    if (isUsingMpvEngine()) {
+        seekPlaybackTo(_playbackTimeline.value.currentPosition)
+    } else {
+        val player = _exoPlayer ?: return
+        ParallelRangeDataSource.wakeCurrentSession()
+        seekPlaybackTo(player.currentPosition)
+    }
+}
+
 internal fun PlayerRuntimeController.seekPlaybackTo(
     positionMs: Long,
     seekParameters: SeekParameters = SeekParameters.CLOSEST_SYNC,

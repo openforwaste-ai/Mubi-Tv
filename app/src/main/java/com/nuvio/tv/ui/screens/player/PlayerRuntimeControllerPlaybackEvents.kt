@@ -2031,6 +2031,7 @@ fun PlayerRuntimeController.onEvent(
                 scheduleHideControls()
             }
         }
+        PlayerEvent.OnWakeDownloadAhead -> wakeDownloadAhead()
         PlayerEvent.OnShowAudioOverlay -> {
             _uiState.update {
                 it.copy(
