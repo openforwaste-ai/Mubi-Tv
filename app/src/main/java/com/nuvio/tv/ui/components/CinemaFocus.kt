@@ -5,9 +5,11 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
@@ -19,6 +21,7 @@ import androidx.compose.ui.node.invalidatePlacement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 import com.nuvio.tv.ui.theme.CinemaTokens
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -174,6 +177,14 @@ internal class CinemaCardVisualNode(
             }
         }
         drawContent()
+        // TV builds: bold white outline that rises and falls with the focus lift.
+        if (isTvFlavorBuild) {
+            val alpha = (motion?.lift?.value ?: if (focused) 1f else 0f).coerceIn(0f, 1f)
+            if (alpha > 0.01f) {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                drawOutline(outline, Color.White.copy(alpha = alpha), style = Stroke(3.5.dp.toPx()))
+            }
+        }
     }
 
     private val layerBlock: GraphicsLayerScope.() -> Unit = {

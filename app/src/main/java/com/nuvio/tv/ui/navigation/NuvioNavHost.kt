@@ -205,6 +205,7 @@ private fun PlaybackNavHost(
         return cinema && root(from) && root(to) && (from in libraryPages || to in libraryPages)
     }
     val cardExpand = rememberCardExpand(navController, cinema)
+    val tvSmooth = com.nuvio.tv.ui.mobile.isTvFlavorBuild
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -220,6 +221,10 @@ private fun PlaybackNavHost(
                 EnterTransition.None
             } else if (sidebarSwap(from, to)) {
                 fadeIn(CinemaTokens.libraryFade)
+            } else if (tvSmooth && (from.startsWith("player/") || to.startsWith("player/"))) {
+                fadeIn(tween(350)) + androidx.compose.animation.scaleIn(tween(350), initialScale = 0.985f)
+            } else if (tvSmooth) {
+                fadeIn(tween(320, delayMillis = 40)) + androidx.compose.animation.scaleIn(tween(320, delayMillis = 40), initialScale = 0.99f)
             } else if (cinema && (from.startsWith("player/") || to.startsWith("player/"))) {
                 fadeIn(CinemaTokens.playerFade)
             } else {
@@ -239,6 +244,10 @@ private fun PlaybackNavHost(
                 fadeOut(tween(durationMillis = 1, delayMillis = 360))
             } else if (sidebarSwap(from, to)) {
                 fadeOut(CinemaTokens.libraryFade)
+            } else if (tvSmooth && (from.startsWith("player/") || to.startsWith("player/"))) {
+                fadeOut(tween(260))
+            } else if (tvSmooth) {
+                fadeOut(tween(190))
             } else if (cinema && (from.startsWith("player/") || to.startsWith("player/"))) {
                 fadeOut(CinemaTokens.playerFade)
             } else if (isLeavingFramedHeroTrailer()) {
@@ -259,6 +268,10 @@ private fun PlaybackNavHost(
                 EnterTransition.None
             } else if (sidebarSwap(from, to)) {
                 fadeIn(CinemaTokens.libraryFade)
+            } else if (tvSmooth && (from.startsWith("player/") || to.startsWith("player/"))) {
+                fadeIn(tween(350)) + androidx.compose.animation.scaleIn(tween(350), initialScale = 0.985f)
+            } else if (tvSmooth) {
+                fadeIn(tween(320, delayMillis = 40)) + androidx.compose.animation.scaleIn(tween(320, delayMillis = 40), initialScale = 0.99f)
             } else if (cinema && (from.startsWith("player/") || to.startsWith("player/"))) {
                 fadeIn(CinemaTokens.playerFade)
             } else {
@@ -276,6 +289,8 @@ private fun PlaybackNavHost(
             } else {
                 when {
                     cardExpand.path?.connects(initialState, targetState) == true -> fadeOut(tween(450), targetAlpha = 1f)
+                    tvSmooth && (from.startsWith("player/") || to.startsWith("player/")) -> fadeOut(tween(260))
+                    tvSmooth -> fadeOut(tween(190))
                     cinema && (from.startsWith("player/") || to.startsWith("player/")) -> fadeOut(CinemaTokens.playerFade)
                     sidebarSwap(from, to) -> fadeOut(CinemaTokens.libraryFade)
                     else -> pageExit(cinema)

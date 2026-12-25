@@ -62,6 +62,7 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.contentColorFor
 import androidx.tv.material3.surfaceColorAtElevation
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import kotlinx.coroutines.Job
@@ -233,8 +234,8 @@ private fun buildLightweightCardModifier(
 
 private const val FOCUSED_Z_INDEX = 0.5f
 private val Z_INDEX_SPRING = spring(visibilityThreshold = 0.01f)
-private const val FOCUS_SCALE_DURATION_MS = 300
-private const val UNFOCUS_SCALE_DURATION_MS = 150
+private val FOCUS_SCALE_DURATION_MS = if (isTvFlavorBuild) 200 else 300
+private val UNFOCUS_SCALE_DURATION_MS = if (isTvFlavorBuild) 200 else 150
 private val SCALE_EASING = CubicBezierEasing(0f, 0f, 0.2f, 1f)
 private const val NON_FOCUSED_Z_INDEX = 0f
 
@@ -711,8 +712,10 @@ private class LightweightCardVisualNode(
         val border = focusedBorder
         val borderShape = if (border.shape == DefaultBorderShape) shape else border.shape
         val strokeWidthPx = border.border.width.toPx()
-        val outlineStroke = borderStroke?.takeIf { it.width == strokeWidthPx }
-            ?: Stroke(width = strokeWidthPx, cap = StrokeCap.Round).also { borderStroke = it }
+        // TV builds get a bold outline so the focused poster reads from across the room.
+        val effectiveWidthPx = if (isTvFlavorBuild) maxOf(strokeWidthPx, 3.5.dp.toPx()) else strokeWidthPx
+        val outlineStroke = borderStroke?.takeIf { it.width == effectiveWidthPx }
+            ?: Stroke(width = effectiveWidthPx, cap = StrokeCap.Round).also { borderStroke = it }
         inset(inset = -border.inset.toPx()) {
             drawOutline(
                 outline = borderOutlineCache.get(borderShape, size, layoutDirection, this),

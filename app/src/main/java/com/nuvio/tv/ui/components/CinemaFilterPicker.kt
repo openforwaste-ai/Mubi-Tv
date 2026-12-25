@@ -41,6 +41,7 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.ui.screens.ambient.AmbientDialogEffect
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.theme.CinemaGlyphs
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.util.contentTextDirection
 import kotlinx.coroutines.delay
@@ -174,14 +175,16 @@ private fun FilterChoices(
             Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 0.36f * progress.value) }
                 .onPreviewKeyEvent { closing }
         ) {
-            val width = with(density) { anchor.width.toDp() }.coerceIn(160.dp, maxWidth)
-            val cap = minOf(300.dp, maxHeight - 32.dp)
-            val x = anchor.center.x.roundToInt() - constraints.maxWidth / 2
-            val y = anchor.top.roundToInt().coerceIn(0, constraints.maxHeight - with(density) { cap.roundToPx() })
+            // TV builds open the choices full-screen so D-pad scrolling feels like YouTube.
+            val tvFull = isTvFlavorBuild
+            val width = if (tvFull) maxWidth else with(density) { anchor.width.toDp() }.coerceIn(160.dp, maxWidth)
+            val cap = if (tvFull) maxHeight else minOf(300.dp, maxHeight - 32.dp)
+            val x = if (tvFull) 0 else anchor.center.x.roundToInt() - constraints.maxWidth / 2
+            val y = if (tvFull) 0 else anchor.top.roundToInt().coerceIn(0, constraints.maxHeight - with(density) { cap.roundToPx() })
             LazyColumn(
                 state = state,
                 modifier = Modifier.align(Alignment.TopCenter).absoluteOffset { IntOffset(x, y) }
-                    .width(width).heightIn(max = cap)
+                    .then(if (tvFull) Modifier.fillMaxSize() else Modifier.width(width).heightIn(max = cap))
                     .semantics { paneTitle = title }
                     .graphicsLayer {
                         val t = progress.value.coerceIn(0f, 1f)
@@ -191,7 +194,7 @@ private fun FilterChoices(
                         scaleY = 0.68f + 0.32f * t
                     }
                     .glassPanel(glass, RoundedCornerShape(27.dp)),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = if (tvFull) 28.dp else 10.dp, vertical = if (tvFull) 22.dp else 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 itemsIndexed(options, key = { index, item -> "$index-${item.value}" }) { index, option ->

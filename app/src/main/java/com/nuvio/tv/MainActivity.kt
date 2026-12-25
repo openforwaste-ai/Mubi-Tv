@@ -1258,6 +1258,8 @@ open class MainActivity : ComponentActivity() {
                         // and player instead of the wide TV sidebar.
                         val touch = com.nuvio.tv.ui.mobile.isTouchCapableDevice()
                         val isTvDevice = com.nuvio.tv.ui.mobile.isTelevisionDevice()
+                        // Dedicated TV builds get the bottom-bar/sidebar choice too.
+                        val navTouch = touch || com.nuvio.tv.ui.mobile.isTvFlavorBuild
                         var pillNav by remember { mutableStateOf(sidebarPrefs.getBoolean("pill_nav", true)) }
                         // Bottom bar <-> sidebar toggle: the pill bar's last
                         // button switches to the sidebar, and the sidebar's
@@ -1277,11 +1279,11 @@ open class MainActivity : ComponentActivity() {
                             }
                         }
                         androidx.compose.runtime.SideEffect {
-                            com.nuvio.tv.ui.mobile.TouchUiBridge.pillActive.value = touch && pillOn
+                            com.nuvio.tv.ui.mobile.TouchUiBridge.pillActive.value = navTouch && pillOn
                             com.nuvio.tv.ui.mobile.TouchUiBridge.playerRoute.value = currentRoute?.startsWith("player/") == true
                         }
                         Box(modifier = Modifier.fillMaxSize()) {
-                            if (touch && (currentRoute in rootRoutes && currentRoute != Screen.Settings.route || currentRoute == Screen.Detail.route)) {
+                            if (navTouch && (currentRoute in rootRoutes && currentRoute != Screen.Settings.route || currentRoute == Screen.Detail.route)) {
                                 com.nuvio.tv.ui.mobile.IconPillNav(
                                     items = drawerItems,
                                     selected = selectedDrawerRoute,
@@ -1310,8 +1312,8 @@ open class MainActivity : ComponentActivity() {
                                         navController = navController,
                                         startDestination = startDestination,
                                         currentRoute = currentRoute,
-                                        rootRoutes = if (touch && pillOn) emptySet() else rootRoutes,
-                                        drawerItems = if (touch && !pillOn) com.nuvio.tv.ui.mobile.withBottomBarToggle(drawerItems) else drawerItems,
+                                        rootRoutes = if (navTouch && pillOn) emptySet() else rootRoutes,
+                                        drawerItems = if (navTouch && !pillOn) com.nuvio.tv.ui.mobile.withBottomBarToggle(drawerItems) else drawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         selectedDrawerItem = selectedDrawerItem,
                                         sidebarCollapsed = sidebarCollapsed,
@@ -1332,8 +1334,8 @@ open class MainActivity : ComponentActivity() {
                                         navController = navController,
                                         startDestination = startDestination,
                                         currentRoute = currentRoute,
-                                        rootRoutes = if (touch && pillOn) emptySet() else rootRoutes,
-                                        drawerItems = if (touch && !pillOn) com.nuvio.tv.ui.mobile.withBottomBarToggle(drawerItems) else drawerItems,
+                                        rootRoutes = if (navTouch && pillOn) emptySet() else rootRoutes,
+                                        drawerItems = if (navTouch && !pillOn) com.nuvio.tv.ui.mobile.withBottomBarToggle(drawerItems) else drawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         sidebarCollapsed = sidebarCollapsed,
                                         hideBuiltInHeaders = false,

@@ -3304,7 +3304,7 @@ private fun PlayerControlsOverlay(
         progressBarFocusRequester
     }
 
-    val cinema = LocalCinemaStyle.current
+    val cinema = LocalCinemaStyle.current || com.nuvio.tv.ui.mobile.isTvFlavorBuild
     Box(modifier = Modifier.fillMaxSize()) {
         // Top gradient
         if (!cinema) Box(
@@ -3953,7 +3953,7 @@ private fun ProgressBar(
     /** Each chapter after the first gets a mark where it starts. */
     chapters: List<PlayerChapter> = emptyList()
 ) {
-    val cinema = LocalCinemaStyle.current
+    val cinema = LocalCinemaStyle.current || com.nuvio.tv.ui.mobile.isTvFlavorBuild
     val accentBrush = if (cinema) SolidColor(Color.White) else NuvioTheme.palette.accentBrush()
     val seekBarLabel = stringResource(R.string.cd_seek_bar)
     val progress = if (duration > 0) {

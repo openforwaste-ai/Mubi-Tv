@@ -198,6 +198,7 @@ android {
         buildConfigField("String", "DEVICE_LOGIN_WEB_BASE_URL", "\"${localProperties.getProperty("DEVICE_LOGIN_WEB_BASE_URL", "https://nuvio.tv/link")}\"")
         buildConfigField("boolean", "DOVI_NATIVE_ENABLED", enableDoviNative.toString())
         buildConfigField("boolean", "DOVI_EXTRACTOR_HOOK_READY", doviExtractorHookReady.toString())
+        buildConfigField("boolean", "IS_TV_BUILD", "false")
         if (enableDoviNative) {
             externalNativeBuild {
                 cmake {
@@ -268,6 +269,7 @@ android {
             dimension = "distribution"
             applicationId = "com.mubi.tv.bs"
             resValue("string", "app_name", "mubi tv")
+            buildConfigField("boolean", "IS_TV_BUILD", "true")
             buildConfigField("boolean", "FEATURE_PLUGINS_ENABLED", "true")
             buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")
             buildConfigField("boolean", "FEATURE_IN_APP_TRAILERS_ENABLED", "true")
@@ -282,6 +284,7 @@ android {
             dimension = "distribution"
             applicationId = "com.mubi.tv.bs32"
             resValue("string", "app_name", "mubi tv")
+            buildConfigField("boolean", "IS_TV_BUILD", "true")
             ndk {
                 abiFilters.clear()
                 abiFilters += listOf("armeabi-v7a")

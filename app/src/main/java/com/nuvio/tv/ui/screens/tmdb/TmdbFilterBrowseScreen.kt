@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +44,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
@@ -56,6 +58,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -68,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil3.compose.AsyncImage
 import com.nuvio.tv.R
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 import com.nuvio.tv.ui.theme.NuvioTheme
 import java.time.LocalDate
 import java.util.Locale
@@ -305,17 +311,23 @@ fun TmdbFilterBrowseScreen(
 
 @Composable
 private fun TmdbFilterTabItem(label: String, selected: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    // TV builds invert the focused tab (black on white) so D-pad position is obvious.
+    val inverted = isTvFlavorBuild && focused
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            .onFocusChanged { focused = it.isFocused }
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (inverted) Color.White else Color.Transparent)
             .clickable { onClick() }
-            .padding(vertical = 8.dp)
+            .padding(horizontal = if (inverted) 12.dp else 0.dp, vertical = 8.dp)
     ) {
         Text(
             text = label,
-            color = if (selected) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary,
+            color = if (inverted) Color.Black else if (selected) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary,
             fontSize = 16.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+            fontWeight = if (selected || inverted) FontWeight.Bold else FontWeight.Normal
         )
         Spacer(modifier = Modifier.height(6.dp))
         Box(
@@ -323,24 +335,29 @@ private fun TmdbFilterTabItem(label: String, selected: Boolean, onClick: () -> U
                 .width(30.dp)
                 .height(3.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(if (selected) NuvioTheme.colors.TextPrimary else Color.Transparent)
+                .background(if (inverted) Color.Black else if (selected) NuvioTheme.colors.TextPrimary else Color.Transparent)
         )
     }
 }
 
 @Composable
 private fun TmdbFilterChip(label: String, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    // TV builds invert the focused chip (black on white) so D-pad position is obvious.
+    val inverted = isTvFlavorBuild && focused
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
+            .onFocusChanged { focused = it.isFocused }
             .clip(RoundedCornerShape(20.dp))
-            .border(1.dp, NuvioTheme.colors.Border, RoundedCornerShape(20.dp))
+            .background(if (inverted) Color.White else Color.Transparent)
+            .border(1.dp, if (inverted) Color.Transparent else NuvioTheme.colors.Border, RoundedCornerShape(20.dp))
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
         Text(
             text = label,
-            color = NuvioTheme.colors.TextPrimary,
+            color = if (inverted) Color.Black else NuvioTheme.colors.TextPrimary,
             fontSize = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -349,7 +366,7 @@ private fun TmdbFilterChip(label: String, onClick: () -> Unit) {
         Icon(
             imageVector = Icons.Filled.KeyboardArrowDown,
             contentDescription = null,
-            tint = NuvioTheme.colors.TextSecondary,
+            tint = if (inverted) Color.Black else NuvioTheme.colors.TextSecondary,
             modifier = Modifier.size(16.dp)
         )
     }
@@ -357,13 +374,22 @@ private fun TmdbFilterChip(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun TmdbFilterGridItem(item: TmdbFilterItem, onClick: (TmdbFilterItem) -> Unit) {
-    Column(modifier = Modifier.clickable { onClick(item) }) {
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick(item) }
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color(0xFF232324))
+                .then(
+                    if (isTvFlavorBuild && focused) Modifier.border(3.5.dp, Color.White, RoundedCornerShape(8.dp))
+                    else Modifier
+                )
         ) {
             if (!item.posterUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -430,6 +456,7 @@ private fun TmdbOptionSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = isTvFlavorBuild),
         containerColor = Color(0xFF1C1C1F)
     ) {
         Column(
@@ -462,25 +489,31 @@ private fun TmdbOptionSheet(
 
 @Composable
 private fun TmdbOptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    // TV builds invert the focused row (black on white) so D-pad position is obvious.
+    val inverted = isTvFlavorBuild && focused
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (inverted) Color.White else Color.Transparent)
             .clickable { onClick() }
-            .padding(vertical = 13.dp)
+            .padding(horizontal = if (inverted) 12.dp else 0.dp, vertical = 13.dp)
     ) {
         Text(
             text = label,
-            color = if (selected) Color.White else Color(0xFFB8B8BC),
+            color = if (inverted) Color.Black else if (selected) Color.White else Color(0xFFB8B8BC),
             fontSize = 15.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (selected || inverted) FontWeight.SemiBold else FontWeight.Normal,
             modifier = Modifier.weight(1f)
         )
         if (selected) {
             Icon(
                 imageVector = Icons.Filled.Check,
                 contentDescription = null,
-                tint = Color.White,
+                tint = if (inverted) Color.Black else Color.White,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -619,13 +652,18 @@ private fun TmdbMoreFiltersSheet(
         TmdbFilterSort.MOST_VOTED to stringResource(R.string.tmdb_filter_sort_most_voted)
     )
 
+    val sortFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (isTvFlavorBuild) sortFocus.requestFocus() }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = isTvFlavorBuild),
         containerColor = Color(0xFF1C1C1F)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (isTvFlavorBuild) Modifier.fillMaxHeight() else Modifier)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
@@ -655,16 +693,21 @@ private fun TmdbMoreFiltersSheet(
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(modifier = Modifier.height(12.dp))
-            sortOptions.chunked(2).forEach { pair ->
+            sortOptions.chunked(2).forEachIndexed { rowIndex, pair ->
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    pair.forEach { (sort, label) ->
+                    pair.forEachIndexed { colIndex, (sort, label) ->
                         TmdbFilterPill(
                             text = label,
                             selected = draftSort == sort,
                             modifier = Modifier.weight(1f)
+                                .then(
+                                    if (isTvFlavorBuild && rowIndex == 0 && colIndex == 0)
+                                        Modifier.focusRequester(sortFocus)
+                                    else Modifier
+                                )
                         ) { draftSort = sort }
                     }
                     if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
@@ -785,15 +828,19 @@ private fun TmdbFilterPill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    var focused by remember { mutableStateOf(false) }
+    // TV builds invert the focused pill so D-pad position is obvious.
+    val inverted = isTvFlavorBuild && focused
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
             .height(46.dp)
             .clip(RoundedCornerShape(23.dp))
-            .background(if (selected) Color(0xFFE8E8EA) else Color.Transparent)
+            .background(if (inverted) Color.White else if (selected) Color(0xFFE8E8EA) else Color.Transparent)
             .border(
                 width = 1.dp,
-                color = if (selected) Color.Transparent else Color(0xFF5A5A5E),
+                color = if (selected || inverted) Color.Transparent else Color(0xFF5A5A5E),
                 shape = RoundedCornerShape(23.dp)
             )
             .clickable { onClick() }
@@ -801,7 +848,7 @@ private fun TmdbFilterPill(
     ) {
         Text(
             text = text,
-            color = if (selected) Color.Black else Color.White,
+            color = if (selected || inverted) Color.Black else Color.White,
             fontSize = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
