@@ -1218,7 +1218,7 @@ internal fun PlayerRuntimeController.initializePlayer(
 
                 setLoadingStatus(
                     phase = "starting_stream",
-                    message = context.getString(R.string.player_loading_starting)
+                    message = context.getString(R.string.player_loading_starting_stream, sourceFallbackAttempts + 1)
                 )
                 val isTunneledPlayback = tunnelingActive
                 // Hold playWhenReady=false through prepare() so audio does not race ahead

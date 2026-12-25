@@ -26,7 +26,17 @@ internal fun PlayerRuntimeController.showRecoveryOverlay() {
             error = null,
             isBuffering = true,
             showLoadingOverlay = true,
-            loadingMessage = context.getString(R.string.player_loading_buffering),
+            // During the fallback chain, say how many streams already
+            // failed so the wait reads as progress, not a stall.
+            loadingMessage = if (sourceFallbackAttempts > 0) {
+                context.getString(
+                    R.string.player_loading_stream_failed,
+                    sourceFallbackAttempts,
+                    sourceFallbackAttempts + 1
+                )
+            } else {
+                context.getString(R.string.player_loading_buffering)
+            },
             showPauseOverlay = false
         )
     }

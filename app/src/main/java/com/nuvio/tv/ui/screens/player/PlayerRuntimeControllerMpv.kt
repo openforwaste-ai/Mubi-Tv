@@ -128,7 +128,7 @@ internal fun PlayerRuntimeController.initializeMpvPlayer(
     runCatching {
         setLoadingStatus(
             phase = "mpv_starting",
-            message = context.getString(com.nuvio.tv.R.string.player_loading_starting),
+            message = context.getString(com.nuvio.tv.R.string.player_loading_starting_stream, sourceFallbackAttempts + 1),
             showOverlay = true
         )
         performPendingMpvHardRestartIfNeeded(view)
