@@ -670,11 +670,21 @@ internal fun PlayerRuntimeController.hasActivePlayIntent(): Boolean {
  * same-position loader restart.
  */
 internal fun PlayerRuntimeController.wakeDownloadAhead() {
+    // Second tap within 20s (download still stalled after the gentle
+    // wake) escalates: stuck in-flight chunks ahead are also cancelled
+    // and re-issued, and the reseek becomes exact. Still never pauses,
+    // deletes cache, or switches source.
+    val now = android.os.SystemClock.uptimeMillis()
+    val escalate = lastWakeDownloadUptimeMs > 0L && now - lastWakeDownloadUptimeMs < 20_000L
+    lastWakeDownloadUptimeMs = now
     if (isUsingMpvEngine()) {
-        seekPlaybackTo(_playbackTimeline.value.currentPosition)
+        seekPlaybackTo(_playbackTimeline.value.currentPosition, exact = escalate)
     } else {
         val player = _exoPlayer ?: return
-        ParallelRangeDataSource.wakeCurrentSession()
+        ParallelRangeDataSource.wakeCurrentSession(escalate = escalate)
+        if (player.playbackState == androidx.media3.common.Player.STATE_IDLE) {
+            player.prepare()
+        }
         seekPlaybackTo(player.currentPosition)
     }
 }

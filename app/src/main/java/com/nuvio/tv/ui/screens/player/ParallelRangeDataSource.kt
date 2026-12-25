@@ -437,7 +437,7 @@ internal class ParallelRangeDataSource(
          * downloads and completed chunks are left untouched; nothing
          * is stopped or deleted from the disk cache.
          */
-        internal fun wakeCurrentSession() {
+        internal fun wakeCurrentSession(escalate: Boolean = false) {
             synchronized(sessionLock) {
                 val s = currentChunkSession ?: return
                 s.rateLimitDepthCap.set(Int.MAX_VALUE)
@@ -454,6 +454,21 @@ internal class ParallelRangeDataSource(
                 failed.forEach { evictFuture(s, it, poolCap = 0) }
                 if (failed.isNotEmpty()) {
                     Log.i(TAG, "Wake: dropped ${'$'}{failed.size} failed chunk(s) for re-download")
+                }
+                if (escalate) {
+                    // Second wake within 20s: the gentle wake did not
+                    // restart downloading, so also cancel in-flight
+                    // chunks ahead of the reader (hung sockets that
+                    // never progressed). Completed chunks and the disk
+                    // cache are kept; cancelled chunks are re-issued.
+                    val readerIdx = s.lastReadChunkIndex
+                    val stuck = s.futures.entries
+                        .filter { !it.value.isDone && (readerIdx < 0L || it.key > readerIdx) }
+                        .map { it.key }
+                    stuck.forEach { evictFuture(s, it, poolCap = 0) }
+                    if (stuck.isNotEmpty()) {
+                        Log.i(TAG, "Wake(escalated): cancelled ${'$'}{stuck.size} stuck in-flight chunk(s) ahead of reader $readerIdx")
+                    }
                 }
             }
         }

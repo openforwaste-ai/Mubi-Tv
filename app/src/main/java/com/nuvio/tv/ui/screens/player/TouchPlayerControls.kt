@@ -1015,6 +1015,11 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                 val now = android.os.SystemClock.uptimeMillis()
                                 if (now - lastWakeTapUptime > 1_500L) {
                                     lastWakeTapUptime = now
+                                    // Optimistic undim + grace: give the wake
+                                    // a few seconds to show buffered advance
+                                    // before the dim can return.
+                                    lastBufferedAdvanceUptime = now
+                                    downloadStalled = false
                                     send(PlayerEvent.OnWakeDownloadAhead)
                                 }
                             },
