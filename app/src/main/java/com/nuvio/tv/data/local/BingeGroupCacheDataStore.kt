@@ -92,6 +92,9 @@ class BingeGroupCacheDataStore @Inject constructor(
     suspend fun remove(contentId: String) {
         store().edit { prefs ->
             prefs.remove(prefKey(contentId))
+            prefs.remove(filenamePrefKey(contentId))
+            prefs.remove(infoHashPrefKey(contentId))
+            prefs.remove(addonPrefKey(contentId))
         }
     }
 }

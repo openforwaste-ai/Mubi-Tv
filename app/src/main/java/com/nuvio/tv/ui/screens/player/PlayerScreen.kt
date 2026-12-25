@@ -9,6 +9,7 @@ import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.SolidColor
@@ -65,6 +66,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
@@ -196,6 +198,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.media3.exoplayer.ExoPlayer
 import com.nuvio.tv.libass.media.widget.AssSubtitleSurfaceView
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
@@ -1229,6 +1232,11 @@ fun PlayerScreen(
         } else {
             Modifier.fillMaxSize()
         }
+        // Large settings panels (audio/subtitles/style) are far taller and
+        // wider than the windowed video box on a phone: confining them to
+        // it clips most controls off-screen. On touch they present
+        // full-screen instead; the panels themselves scroll/adapt.
+        val panelOverlayBox = if (isTouchUi) Modifier.fillMaxSize() else windowedOverlayBox
         val playerSurfaceModifier = if (touchWindowed) {
             Modifier.align(Alignment.TopCenter)
                 .width(windowedBoxWidthDp)
@@ -2087,6 +2095,9 @@ fun PlayerScreen(
                 syncLineFocusRequester = subtitleDelaySyncLineFocusRequester,
                 onResetFocused = { subtitleDelayFocusTarget = SubtitleDelayFocusTarget.RESET },
                 onSyncLineFocused = { subtitleDelayFocusTarget = SubtitleDelayFocusTarget.SYNC_LINE },
+                onDelayChange = { targetMs ->
+                    viewModel.onEvent(PlayerEvent.OnAdjustSubtitleDelay(targetMs - uiState.subtitleDelayMs))
+                },
                 onResetDelay = {
                     viewModel.onEvent(PlayerEvent.OnResetSubtitleDelay())
                     subtitleDelayFocusTarget = SubtitleDelayFocusTarget.SLIDER
@@ -2127,7 +2138,7 @@ fun PlayerScreen(
             exit = fadeOut(animationSpec = tween(120))
         ) {
             Box(
-                modifier = windowedOverlayBox
+                modifier = panelOverlayBox
                     .background(Color.Black.copy(alpha = 0.45f))
             )
         }
@@ -2138,7 +2149,7 @@ fun PlayerScreen(
             modifier = playerControlsDim
         ) {
             val chaptersTimeline by viewModel.playbackTimeline.collectAsState()
-            Box(modifier = windowedOverlayBox) {
+            Box(modifier = panelOverlayBox) {
                 ChaptersSidePanel(
                     chapters = uiState.chapters,
                     positionMs = chaptersTimeline.currentPosition,
@@ -2260,7 +2271,7 @@ fun PlayerScreen(
             exit = fadeOut(animationSpec = tween(120))
         ) {
             Box(
-                modifier = windowedOverlayBox
+                modifier = panelOverlayBox
                     .background(Color.Black.copy(alpha = 0.45f))
             )
         }
@@ -2277,7 +2288,7 @@ fun PlayerScreen(
             ),
             modifier = playerControlsDim
         ) {
-            Box(modifier = windowedOverlayBox) {
+            Box(modifier = panelOverlayBox) {
                 PartyPanel(
                     state = partyState,
                     profile = partyProfile,
@@ -2323,7 +2334,7 @@ fun PlayerScreen(
             exit = fadeOut(animationSpec = tween(120))
         ) {
             Box(
-                modifier = windowedOverlayBox
+                modifier = panelOverlayBox
                     .background(Color.Black.copy(alpha = 0.35f))
             )
         }
@@ -2342,7 +2353,7 @@ fun PlayerScreen(
             modifier = playerControlsDim
         ) {
             Box(
-                modifier = windowedOverlayBox
+                modifier = panelOverlayBox
             ) {
                 val isUsingMpv = uiState.internalPlayerEngine == InternalPlayerEngine.MVP_PLAYER
                 val supportsAssStyleCustomization = uiState.isAssSubtitleSelected && isUsingMpv
@@ -2368,7 +2379,7 @@ fun PlayerScreen(
 
         // Audio track dialog
         if (cinemaStyle) {
-            val menuPlacement = windowedOverlayBox
+            val menuPlacement = panelOverlayBox
                 .zIndex(2.6f)
                 .then(playerControlsDim)
             CinemaAudioMenu(uiState, { viewModel.onEvent(it) }, menuPlacement)
@@ -2399,7 +2410,7 @@ fun PlayerScreen(
                 currentSpeed = uiState.playbackSpeed,
                 onSpeedClick = { viewModel.onEvent(PlayerEvent.OnShowSpeedDialog) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                modifier = windowedOverlayBox
+                modifier = panelOverlayBox
                     .zIndex(2.6f)
                     .then(playerControlsDim)
             )
@@ -2428,7 +2439,7 @@ fun PlayerScreen(
                 onOpenSyncPanel = { viewModel.onEvent(PlayerEvent.OnOpenSubtitleSyncPanel) },
                 onEvent = { viewModel.onEvent(it) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                modifier = windowedOverlayBox
+                modifier = panelOverlayBox
                     .zIndex(2.6f)
                     .then(playerControlsDim)
             )
@@ -2445,7 +2456,7 @@ fun PlayerScreen(
                 .then(playerControlsDim)
         ) {
             val subtitleSyncTimeline by viewModel.playbackTimeline.collectAsState()
-            Box(modifier = windowedOverlayBox) {
+            Box(modifier = panelOverlayBox) {
                 lastSubtitleSyncPanel?.let { panel ->
                     SubtitleSyncSidePanel(
                         panel = panel,
@@ -2476,7 +2487,7 @@ fun PlayerScreen(
                 !(uiState.showSpeedDialog || uiState.showDiscTitlesDialog) &&
                 !uiState.showMoreDialog,
             onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissSubtitleTimingDialog) },
-            modifier = windowedOverlayBox
+            modifier = panelOverlayBox
                 .zIndex(2.35f)
                 .then(playerControlsDim),
             captureKeys = false,
@@ -2505,9 +2516,9 @@ fun PlayerScreen(
                 currentTitle = uiState.currentDiscTitle,
                 onTitleSelected = { viewModel.onEvent(PlayerEvent.OnSelectDiscTitle(it)) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                windowedOverlayModifier = if (touchWindowed) windowedOverlayBox else null,
-                windowedMaxWidth = windowedBoxWidthDp,
-                windowedMaxHeight = windowedBoxHeightDp
+                windowedOverlayModifier = if (touchWindowed) panelOverlayBox else null,
+                windowedMaxWidth = if (touchWindowed) windowedConfig.screenWidthDp.dp else windowedBoxWidthDp,
+                windowedMaxHeight = if (touchWindowed) windowedConfig.screenHeightDp.dp else windowedBoxHeightDp
             )
         }
 
@@ -2517,9 +2528,9 @@ fun PlayerScreen(
                 onSpeedSelected = { viewModel.onEvent(PlayerEvent.OnSetPlaybackSpeed(it)) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
                 brightness = uiState.playerControlsBrightness,
-                windowedOverlayModifier = if (touchWindowed) windowedOverlayBox else null,
-                windowedMaxWidth = windowedBoxWidthDp,
-                windowedMaxHeight = windowedBoxHeightDp
+                windowedOverlayModifier = if (touchWindowed) panelOverlayBox else null,
+                windowedMaxWidth = if (touchWindowed) windowedConfig.screenWidthDp.dp else windowedBoxWidthDp,
+                windowedMaxHeight = if (touchWindowed) windowedConfig.screenHeightDp.dp else windowedBoxHeightDp
             )
         }
     }
@@ -4312,6 +4323,7 @@ private fun SubtitleDelayOverlay(
     isSyncLineButtonFocused: Boolean,
     isSliderFocused: Boolean,
     onResetDelay: () -> Unit,
+    onDelayChange: (Int) -> Unit = {},
     onOpenSyncByLine: () -> Unit,
     resetFocusRequester: FocusRequester,
     syncLineFocusRequester: FocusRequester,
@@ -4321,6 +4333,7 @@ private fun SubtitleDelayOverlay(
     val fraction = ((subtitleDelayMs - SUBTITLE_DELAY_MIN_MS).toFloat() /
         (SUBTITLE_DELAY_MAX_MS - SUBTITLE_DELAY_MIN_MS).toFloat()).coerceIn(0f, 1f)
     val sliderAccent = if (isSliderFocused) Color(0xFF4AA3FF) else Color.White
+    val latestOnDelayChange by rememberUpdatedState(onDelayChange)
 
     Column(
         modifier = Modifier
@@ -4352,6 +4365,30 @@ private fun SubtitleDelayOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(NuvioTheme.spacing.xl)
+                // Touch: tap or drag anywhere on the track to scrub the
+                // delay (the slider was D-pad-only before). Snapped to the
+                // same 100ms step the remote uses.
+                .pointerInput(Unit) {
+                    fun targetFromX(x: Float): Int {
+                        val f = if (size.width > 0) (x / size.width).coerceIn(0f, 1f) else 0f
+                        val raw = SUBTITLE_DELAY_MIN_MS + f * (SUBTITLE_DELAY_MAX_MS - SUBTITLE_DELAY_MIN_MS)
+                        return ((raw / SUBTITLE_DELAY_STEP_MS).roundToInt() * SUBTITLE_DELAY_STEP_MS)
+                            .coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS)
+                    }
+                    detectTapGestures { offset -> latestOnDelayChange(targetFromX(offset.x)) }
+                }
+                .pointerInput(Unit) {
+                    fun targetFromX(x: Float): Int {
+                        val f = if (size.width > 0) (x / size.width).coerceIn(0f, 1f) else 0f
+                        val raw = SUBTITLE_DELAY_MIN_MS + f * (SUBTITLE_DELAY_MAX_MS - SUBTITLE_DELAY_MIN_MS)
+                        return ((raw / SUBTITLE_DELAY_STEP_MS).roundToInt() * SUBTITLE_DELAY_STEP_MS)
+                            .coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS)
+                    }
+                    detectHorizontalDragGestures { change, _ ->
+                        change.consume()
+                        latestOnDelayChange(targetFromX(change.position.x))
+                    }
+                }
         ) {
             val thumbWidth = 22.dp
             val thumbOffset = (maxWidth - thumbWidth) * fraction
@@ -4799,7 +4836,8 @@ private fun SpeedSelectionDialog(
         Box(
             modifier = Modifier
                 .playerControlsBrightness(brightness)
-                .width(300.dp)
+                .widthIn(max = 300.dp)
+                .fillMaxWidth()
                 .cinemaPopIn()
                 .clip(RoundedCornerShape(NuvioTheme.radii.xl))
                 .overVideoPanel(NuvioTheme.colors.BackgroundElevated, RoundedCornerShape(NuvioTheme.radii.xl))
@@ -4861,7 +4899,8 @@ private fun DiscTitlesDialog(
     ) {
         Box(
             modifier = Modifier
-                .width(460.dp)
+                .widthIn(max = 460.dp)
+                .fillMaxWidth()
                 .cinemaPopIn()
                 .clip(RoundedCornerShape(NuvioTheme.radii.xl))
                 .overVideoPanel(NuvioTheme.colors.BackgroundElevated, RoundedCornerShape(NuvioTheme.radii.xl))

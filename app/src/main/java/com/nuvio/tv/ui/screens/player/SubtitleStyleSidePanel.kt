@@ -8,6 +8,9 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.util.keepLtr
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,7 +73,6 @@ import com.nuvio.tv.R
 private val StyleCardWidth = 220.dp
 private val StyleCardHeight = 102.dp
 private val StyleCardGap = NuvioTheme.spacing.md
-private val StyleGridWidth = (StyleCardWidth * 3) + (StyleCardGap * 2)
 
 @Composable
 internal fun SubtitleStyleSidePanel(
@@ -108,10 +111,12 @@ internal fun SubtitleStyleSidePanel(
 
     Column(
         modifier = modifier
-            .width(760.dp)
-            .height(330.dp)
+            .widthIn(max = 760.dp)
+            .fillMaxWidth()
+            .heightIn(max = 330.dp)
             .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
             .background(Color(0xFF101010))
+            .verticalScroll(rememberScrollState())
             .padding(start = NuvioTheme.spacing.lg, end = NuvioTheme.spacing.lg, top = 22.dp, bottom = 10.dp)
     ) {
         Box(
@@ -119,7 +124,7 @@ internal fun SubtitleStyleSidePanel(
             contentAlignment = Alignment.TopCenter
         ) {
             Row(
-                modifier = Modifier.width(StyleGridWidth),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -150,7 +155,9 @@ internal fun SubtitleStyleSidePanel(
         Spacer(modifier = Modifier.height(6.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(StyleCardGap, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.Top
         ) {
@@ -435,7 +442,7 @@ private fun SubtitleStyleStepperButton(
 ) {
     IconButton(
         onClick = onClick,
-        modifier = modifier.size(NuvioTheme.spacing.xxl),
+        modifier = modifier.size(40.dp),
         colors = IconButtonDefaults.colors(
             containerColor = Color.White.copy(alpha = 0.16f),
             focusedContainerColor = Color.White.copy(alpha = 0.28f),
@@ -530,7 +537,7 @@ private fun SubtitleStyleToggleButton(
             text = if (isEnabled) stringResource(R.string.subtitle_style_on) else stringResource(R.string.subtitle_style_off),
             style = MaterialTheme.typography.bodySmall,
             color = if (isEnabled) Color.White else Color.White.copy(alpha = 0.55f),
-            modifier = Modifier.padding(horizontal = NuvioTheme.spacing.md, vertical = 6.dp)
+            modifier = Modifier.padding(horizontal = NuvioTheme.spacing.md, vertical = 9.dp)
         )
     }
 }

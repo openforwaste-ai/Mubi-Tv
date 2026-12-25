@@ -15,6 +15,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -507,7 +509,14 @@ internal fun SubtitleSelectionOverlay(
                 modifier = Modifier.padding(bottom = NuvioTheme.spacing.md)
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            // Rails side by side on TV; on a narrow phone screen the row
+            // scrolls sideways so every rail stays reachable by touch.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+            ) {
                 SubtitleLanguageRail(
                     items = languageItems,
                     selectedLanguageKey = selectedLanguageKey,

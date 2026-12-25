@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -124,7 +125,7 @@ internal fun CinemaSettingsShell(
         CinemaSettingsPicture(
             section = sections.firstOrNull { it.category == (openCategory ?: focusedCategory) },
             help = if (openCategory == null) categoryHelp(focusedCategory) else help.value,
-            modifier = Modifier.padding(start = 40.dp).width(450.dp).fillMaxHeight()
+            modifier = Modifier.padding(start = 40.dp).widthIn(max = 450.dp).fillMaxWidth().fillMaxHeight()
         )
         AnimatedContent(
             targetState = openCategory,
@@ -151,7 +152,8 @@ internal fun CinemaSettingsShell(
                             .align(Alignment.TopEnd)
                             .then(slide)
                             .padding(end = 32.dp)
-                            .width(396.dp)
+                            .widthIn(max = 396.dp)
+                            .fillMaxWidth()
                             .fillMaxHeight(),
                         contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = ListTop, bottom = 40.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -186,7 +188,8 @@ internal fun CinemaSettingsShell(
                             .align(Alignment.TopEnd)
                             .then(slide)
                             .padding(top = ListTop - 8.dp, end = 24.dp)
-                            .width(436.dp)
+                            .widthIn(max = 436.dp)
+                            .fillMaxWidth()
                             .fillMaxHeight()
                     ) {
                         CompositionLocalProvider(LocalSettingsHelp provides help) { detail(category) }

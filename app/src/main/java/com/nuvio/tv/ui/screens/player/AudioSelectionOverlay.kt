@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -181,7 +182,8 @@ internal fun AudioSelectionOverlay(
     ) {
         Column(
             modifier = Modifier
-                .width(724.dp)
+                .widthIn(max = 724.dp)
+                .fillMaxWidth()
                 .align(Alignment.BottomStart)
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.Bottom
@@ -198,7 +200,7 @@ internal fun AudioSelectionOverlay(
                 verticalAlignment = Alignment.Top,
                 modifier = Modifier.padding(bottom = NuvioTheme.spacing.sm)
             ) {
-                Column(modifier = Modifier.width(444.dp)) {
+                Column(modifier = Modifier.weight(1.55f)) {
                     AudioTracksContent(
                         tracks = tracks,
                         selectedIndex = selectedIndex,
@@ -217,7 +219,7 @@ internal fun AudioSelectionOverlay(
                         onTrackSelected = onTrackSelected
                     )
                 }
-                Column(modifier = Modifier.width(268.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
                     AudioControlsContent(
                         audioDelayMs = audioDelayMs,
                         audioAmplificationDb = audioAmplificationDb,
@@ -252,7 +254,7 @@ internal fun AudioSelectionOverlay(
                 Card(
                     onClick = onSpeedClick,
                     modifier = Modifier
-                        .width(444.dp + 268.dp + NuvioTheme.spacing.md)
+                        .fillMaxWidth()
                         .padding(top = NuvioTheme.spacing.md),
                     colors = CardDefaults.colors(
                         containerColor = Color.Transparent,

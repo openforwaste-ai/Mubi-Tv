@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import com.nuvio.tv.ui.components.overVideoPanel
 import com.nuvio.tv.ui.theme.NuvioTheme
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -39,6 +41,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -103,7 +106,7 @@ internal fun Modifier.playerSideSheet(): Modifier {
     val shape = if (cinema) RoundedCornerShape(CinemaTokens.PanelRadius)
         else RoundedCornerShape(topStart = NuvioTheme.spacing.lg, bottomStart = NuvioTheme.spacing.lg)
     return this.then(if (cinema) Modifier.padding(vertical = 18.dp).padding(end = 22.dp) else Modifier)
-        .fillMaxHeight().width(520.dp).clip(shape)
+        .fillMaxHeight().widthIn(max = 520.dp).fillMaxWidth().clip(shape)
         .overVideoPanel(NuvioTheme.colors.BackgroundElevated, shape)
 }
 
@@ -127,6 +130,10 @@ internal fun CinemaPlayerMenu(
     startKey: String? = null
 ) {
     val isOpen by rememberUpdatedState(open)
+    // The menu grows upward from the lift line; on short screens (phones
+    // in landscape) cap the list to what actually fits above it.
+    val maxListHeight = (LocalConfiguration.current.screenHeightDp - CinemaMenuLift.value.toInt() - 48)
+        .coerceIn(150, 330).dp
     Column(
         modifier = modifier
             .width(226.dp)
@@ -174,7 +181,7 @@ internal fun CinemaPlayerMenu(
             CinemaMenuScroll {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.heightIn(max = 330.dp).graphicsLayer {
+                    modifier = Modifier.heightIn(max = maxListHeight).graphicsLayer {
                         alpha = reveal.value
                         translationY = (1f - reveal.value) * 8.dp.toPx()
                     }
@@ -316,9 +323,27 @@ private fun MenuLine(
             }
         }
         if (onSide != null) {
-            SideIcon(CinemaGlyphs.ChevronLeft, Modifier.align(Alignment.CenterEnd).padding(end = 30.dp).size(11.dp))
-        }
-        if (chevron || onSide != null) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .width(40.dp)
+                    .clickable { onSide(-1, 0) },
+                contentAlignment = Alignment.Center
+            ) {
+                SideIcon(CinemaGlyphs.Minus, Modifier.size(16.dp))
+            }
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .width(40.dp)
+                    .clickable { onSide(1, 0) },
+                contentAlignment = Alignment.Center
+            ) {
+                SideIcon(CinemaGlyphs.Plus, Modifier.size(16.dp))
+            }
+        } else if (chevron) {
             SideIcon(CinemaGlyphs.ChevronRight, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).size(12.dp))
         }
     }
