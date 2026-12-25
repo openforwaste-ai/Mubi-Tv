@@ -1259,6 +1259,11 @@ open class MainActivity : ComponentActivity() {
                         val touch = com.nuvio.tv.ui.mobile.isTouchCapableDevice()
                         var pillNav by remember { mutableStateOf(sidebarPrefs.getBoolean("pill_nav", true)) }
                         val pillOn = pillNav || mainUiPrefs.cinemaLayout
+                        // Touch devices (phones and touchscreen TVs) always
+                        // use the bottom pill bar -- the same navigation on
+                        // both -- instead of the wide TV sidebar, whose
+                        // look and logo header differ from the phone app.
+                        // Remote-only TVs keep the sidebar (no touch bar).
                         val switchRequest = com.nuvio.tv.ui.mobile.TouchUiBridge.switchRequest.intValue
                         LaunchedEffect(switchRequest) {
                             if (switchRequest > 0) {
@@ -1267,7 +1272,7 @@ open class MainActivity : ComponentActivity() {
                             }
                         }
                         androidx.compose.runtime.SideEffect {
-                            com.nuvio.tv.ui.mobile.TouchUiBridge.pillActive.value = touch && pillOn
+                            com.nuvio.tv.ui.mobile.TouchUiBridge.pillActive.value = touch
                             com.nuvio.tv.ui.mobile.TouchUiBridge.playerRoute.value = currentRoute?.startsWith("player/") == true
                         }
                         Box(modifier = Modifier.fillMaxSize()) {
@@ -1275,8 +1280,8 @@ open class MainActivity : ComponentActivity() {
                                 com.nuvio.tv.ui.mobile.IconPillNav(
                                     items = drawerItems,
                                     selected = selectedDrawerRoute,
-                                    expanded = pillOn,
-                                    showToggle = !mainUiPrefs.cinemaLayout,
+                                    expanded = pillOn || touch,
+                                    showToggle = false,
                                     onToggle = {
                                         pillNav = !pillNav
                                         sidebarPrefs.edit().putBoolean("pill_nav", pillNav).apply()
@@ -1287,7 +1292,7 @@ open class MainActivity : ComponentActivity() {
                                             launchSingleTop = true
                                         }
                                     },
-                                    modifier = Modifier.align(if (pillOn) androidx.compose.ui.Alignment.BottomCenter else androidx.compose.ui.Alignment.BottomStart).zIndex(10f)
+                                    modifier = Modifier.align(if (pillOn || touch) androidx.compose.ui.Alignment.BottomCenter else androidx.compose.ui.Alignment.BottomStart).zIndex(10f)
                                 )
                             }
                             CompositionLocalProvider(
@@ -1300,7 +1305,7 @@ open class MainActivity : ComponentActivity() {
                                         navController = navController,
                                         startDestination = startDestination,
                                         currentRoute = currentRoute,
-                                        rootRoutes = if (touch && pillOn) emptySet() else rootRoutes,
+                                        rootRoutes = if (touch) emptySet() else rootRoutes,
                                         drawerItems = if (touch && !pillOn) com.nuvio.tv.ui.mobile.withBottomBarToggle(drawerItems) else drawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         selectedDrawerItem = selectedDrawerItem,
@@ -1321,7 +1326,7 @@ open class MainActivity : ComponentActivity() {
                                         navController = navController,
                                         startDestination = startDestination,
                                         currentRoute = currentRoute,
-                                        rootRoutes = if (touch && pillOn) emptySet() else rootRoutes,
+                                        rootRoutes = if (touch) emptySet() else rootRoutes,
                                         drawerItems = if (touch && !pillOn) com.nuvio.tv.ui.mobile.withBottomBarToggle(drawerItems) else drawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         sidebarCollapsed = sidebarCollapsed,
