@@ -807,7 +807,10 @@ private fun ActionIconButtonPainter(
         border = if (isTvFlavorBuild) {
             IconButtonDefaults.border(
                 border = if (cinema) cinemaGlassBorder(CircleShape) else Border.None,
-                focusedBorder = Border(BorderStroke(3.dp, Color.White), CircleShape)
+                focusedBorder = Border(
+                    border = BorderStroke(3.dp, Color.White),
+                    shape = CircleShape
+                )
             )
         } else if (cinema) {
             IconButtonDefaults.border(border = cinemaGlassBorder(CircleShape), focusedBorder = Border.None)
@@ -928,7 +931,10 @@ private fun ActionIconButton(
         border = if (isTvFlavorBuild) {
             IconButtonDefaults.border(
                 border = if (cinema) cinemaGlassBorder(CircleShape) else Border.None,
-                focusedBorder = Border(BorderStroke(3.dp, Color.White), CircleShape)
+                focusedBorder = Border(
+                    border = BorderStroke(3.dp, Color.White),
+                    shape = CircleShape
+                )
             )
         } else if (cinema) {
             IconButtonDefaults.border(border = cinemaGlassBorder(CircleShape), focusedBorder = Border.None)
