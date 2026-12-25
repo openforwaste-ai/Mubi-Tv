@@ -2764,6 +2764,9 @@
     <!-- Home errors -->
     <string name="home_error_no_addons">No addons installed</string>
     <string name="home_error_no_catalog_addons">No catalog addons installed</string>
+    <string name="home_offline_no_connection">No internet connection. Connect to a network to load your catalogs.</string>
+    <string name="network_offline_title">No internet connection</string>
+    <string name="network_offline_message">You\'re offline. Connect to the network to keep streaming. Anything already buffered will play to the end.</string>
 
     <!-- Player errors -->
     <string name="player_error_failed_start_torrent">Failed to start torrent: %1$s</string>

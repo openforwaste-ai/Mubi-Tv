@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.R
 import com.nuvio.tv.core.network.NetworkResult
+import com.nuvio.tv.core.network.isNetworkOnline
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.CatalogDescriptor
 import com.nuvio.tv.domain.model.CatalogRow
@@ -585,6 +586,30 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
     forceReload: Boolean = false,
     installedAddonsLoaded: Boolean = addonRepository.installedAddonsLoaded.value
 ) {
+    if (!appContext.isNetworkOnline()) {
+        // Offline: never blank the home. Show the last loaded catalog
+        // snapshot (plus local CW/collections); with nothing at all to
+        // show, surface a connect-to-network error instead of spinning.
+        restoreHomeSnapshotIfNeeded()
+        val state = _uiState.value
+        val hasLocalContent = state.catalogRows.isNotEmpty() ||
+            state.heroItems.isNotEmpty() ||
+            state.continueWatchingItems.isNotEmpty() ||
+            collectionsCache.isNotEmpty()
+        catalogsLoadInProgress = false
+        lastHomeCatalogRefreshAtMs = android.os.SystemClock.elapsedRealtime()
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                error = if (hasLocalContent) null
+                else appContext.getString(R.string.home_offline_no_connection)
+            )
+        }
+        return
+    }
+    // Show the last loaded snapshot immediately while fresh catalogs load.
+    restoreHomeSnapshotIfNeeded()
+
     val signature = buildHomeCatalogLoadSignature(addons)
     val hasActiveLoads = synchronized(activeCatalogLoadJobs) { activeCatalogLoadJobs.any { it.isActive } }
     if (!forceReload &&
@@ -848,6 +873,67 @@ internal fun HomeViewModel.releaseStartupFlushHoldAndFlush(
     if (pendingCatalogLoads > 0 && wasHolding) {
         Log.d(HomeViewModel.TAG, "Startup flush ($reason): pending=$pendingCatalogLoads — forcing UI update")
         scheduleUpdateCatalogRows(immediate = true)
+    }
+}
+
+internal suspend fun HomeViewModel.restoreHomeSnapshotIfNeeded() {
+    if (_uiState.value.catalogRows.isNotEmpty()) return
+    val snapshot = withContext(Dispatchers.IO) {
+        runCatching {
+            loadHomeSnapshot(appContext, profileManager.activeProfileId.value)
+        }.getOrNull()
+    } ?: return
+    if (snapshot.rows.isEmpty()) return
+    _uiState.update { state ->
+        if (state.catalogRows.isNotEmpty()) {
+            state
+        } else {
+            state.copy(
+                catalogRows = snapshot.rows,
+                heroItems = snapshot.heroItems,
+                gridItems = buildRestoredHomeGridItems(snapshot.rows, snapshot.heroItems)
+            )
+        }
+    }
+}
+
+private fun buildRestoredHomeGridItems(
+    rows: List<com.nuvio.tv.domain.model.CatalogRow>,
+    heroItems: List<com.nuvio.tv.domain.model.MetaPreview>
+): List<GridItem> = buildList {
+    if (heroItems.isNotEmpty()) {
+        add(GridItem.Hero(heroItems))
+    }
+    rows.forEach { row ->
+        if (row.items.isEmpty()) return@forEach
+        add(
+            GridItem.SectionDivider(
+                catalogName = row.catalogName,
+                catalogId = row.catalogId,
+                addonBaseUrl = row.addonBaseUrl,
+                addonId = row.addonId,
+                type = row.apiType
+            )
+        )
+        row.items.forEach { item ->
+            add(
+                GridItem.Content(
+                    item = item,
+                    addonBaseUrl = row.addonBaseUrl,
+                    catalogId = row.catalogId,
+                    catalogName = row.catalogName,
+                    addonId = row.addonId
+                )
+            )
+        }
+        add(
+            GridItem.SeeAll(
+                catalogId = row.catalogId,
+                addonId = row.addonId,
+                addonBaseUrl = row.addonBaseUrl,
+                type = row.apiType
+            )
+        )
     }
 }
 
@@ -1507,6 +1593,19 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
             isLoading = if (catalogsLoadInProgress && pendingCatalogLoads == 0) state.isLoading else false,
             error = if (hasContent) null else state.error
         )
+    }
+
+    if (hasContent && !catalogsLoadInProgress) {
+        // Persist the last good home so a cold start without network
+        // still shows what was already loaded.
+        val rowsToPersist = displayRows.filter { it.items.isNotEmpty() }
+        val heroToPersist = resolvedHeroItems
+        val persistProfileId = profileManager.activeProfileId.value
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                saveHomeSnapshot(appContext, persistProfileId, rowsToPersist, heroToPersist)
+            }
+        }
     }
 
     if (enrichmentSignature != null) {

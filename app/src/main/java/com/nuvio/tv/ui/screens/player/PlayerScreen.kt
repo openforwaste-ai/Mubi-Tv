@@ -170,6 +170,8 @@ import com.nuvio.tv.core.party.PartyAction
 import com.nuvio.tv.core.party.PartyMedia
 import com.nuvio.tv.core.party.PartyNotice
 import com.nuvio.tv.core.party.PartySync
+import com.nuvio.tv.core.network.isNetworkOnline
+import com.nuvio.tv.core.network.observeNetworkOnline
 import com.nuvio.tv.ui.screens.party.ConfirmDialog
 import com.nuvio.tv.ui.screens.party.PartyPanel
 import com.nuvio.tv.ui.screens.party.PartyStatusPill
@@ -258,6 +260,26 @@ fun PlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val isRtl = isRtlLayout()
+    // Offline playback: cached/buffered playback keeps going without a
+    // network; once it stalls (or errors) with no connectivity, the
+    // player shows a connect-to-network popup instead of a dead buffer.
+    var isNetworkOnline by remember { mutableStateOf(context.isNetworkOnline()) }
+    LaunchedEffect(context) {
+        context.observeNetworkOnline().collect { isNetworkOnline = it }
+    }
+    var hasReachedPlayback by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.currentPosition) {
+        if (uiState.currentPosition > 0L) hasReachedPlayback = true
+    }
+    var showOfflineStallDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.isBuffering, isNetworkOnline, uiState.error, hasReachedPlayback) {
+        if (uiState.isBuffering && !isNetworkOnline && uiState.error == null && hasReachedPlayback) {
+            delay(8_000L)
+            showOfflineStallDialog = true
+        } else {
+            showOfflineStallDialog = false
+        }
+    }
     val containerFocusRequester = remember { FocusRequester() }
     val playPauseFocusRequester = remember { FocusRequester() }
     val progressBarFocusRequester = remember { FocusRequester() }
@@ -1692,6 +1714,7 @@ fun PlayerScreen(
         if (uiState.error != null) {
             ErrorOverlay(
                 message = uiState.error!!,
+                offline = !isNetworkOnline,
                 showPlayWithoutAudioAction = uiState.canPlayWithoutAudio,
                 onPlayWithoutAudio = { viewModel.onEvent(PlayerEvent.OnPlayWithoutAudio) },
                 showSwitchToMpvAction = uiState.showSwitchToMpvErrorAction &&
@@ -1702,6 +1725,16 @@ fun PlayerScreen(
                 reportId = uiState.playbackIssueReportId,
                 reportError = uiState.playbackIssueReportError,
                 onReport = { viewModel.onEvent(PlayerEvent.OnReportPlaybackIssue) },
+                onBack = exitPlayerFromError
+            )
+        } else if (showOfflineStallDialog) {
+            ErrorOverlay(
+                message = "",
+                offline = true,
+                showReportAction = false,
+                reportStatus = PlaybackIssueReportStatus.Idle,
+                reportId = null,
+                reportError = null,
                 onBack = exitPlayerFromError
             )
         }
@@ -4578,6 +4611,7 @@ private fun ErrorOverlay(
     reportStatus: PlaybackIssueReportStatus,
     reportId: String?,
     reportError: String?,
+    offline: Boolean = false,
     onReport: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -4585,8 +4619,8 @@ private fun ErrorOverlay(
     val reportFocusRequester = remember { FocusRequester() }
     val mpvFocusRequester = remember { FocusRequester() }
     val playWithoutAudioFocusRequester = remember { FocusRequester() }
-    val onSwitchMpvAction = onSwitchToMpv.takeIf { showSwitchToMpvAction }
-    val onPlayWithoutAudioAction = onPlayWithoutAudio.takeIf { showPlayWithoutAudioAction }
+    val onSwitchMpvAction = onSwitchToMpv.takeIf { showSwitchToMpvAction && !offline }
+    val onPlayWithoutAudioAction = onPlayWithoutAudio.takeIf { showPlayWithoutAudioAction && !offline }
     val targetFocusRequester = when {
         onPlayWithoutAudioAction != null -> playWithoutAudioFocusRequester
         onSwitchMpvAction != null -> mpvFocusRequester
@@ -4635,13 +4669,13 @@ private fun ErrorOverlay(
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
         ) {
             Text(
-                text = stringResource(R.string.player_error_title),
+                text = stringResource(if (offline) R.string.network_offline_title else R.string.player_error_title),
                 style = MaterialTheme.typography.headlineMedium,
                 color = Color.White
             )
 
             Text(
-                text = message,
+                text = if (offline) stringResource(R.string.network_offline_message) else message,
                 style = MaterialTheme.typography.bodyLarge,
                 color = Color.White.copy(alpha = 0.7f),
                 textAlign = TextAlign.Center,
@@ -4689,7 +4723,7 @@ private fun ErrorOverlay(
                             .onFocusChanged { playWithoutAudioFocused = it.isFocused }
                             .focusProperties {
                                 if (onSwitchMpvAction != null) start = mpvFocusRequester
-                                end = if (showReportAction) reportFocusRequester else exitFocusRequester
+                                end = if (showReportAction && !offline) reportFocusRequester else exitFocusRequester
                             }
                     )
                 }
@@ -4705,13 +4739,13 @@ private fun ErrorOverlay(
                             .focusProperties {
                                 end = when {
                                     onPlayWithoutAudioAction != null -> playWithoutAudioFocusRequester
-                                    showReportAction -> reportFocusRequester
+                                    (showReportAction && !offline) -> reportFocusRequester
                                     else -> exitFocusRequester
                                 }
                             }
                     )
                 }
-                if (showReportAction) {
+                if (showReportAction && !offline) {
                     PlayerOverlayButton(
                         text = when (reportStatus) {
                             PlaybackIssueReportStatus.Sending -> stringResource(R.string.player_report_issue_sending_button)
@@ -4749,7 +4783,7 @@ private fun ErrorOverlay(
                         .onFocusChanged { exitFocused = it.isFocused }
                         .focusProperties {
                             start = when {
-                                showReportAction -> reportFocusRequester
+                                (showReportAction && !offline) -> reportFocusRequester
                                 onPlayWithoutAudioAction != null -> playWithoutAudioFocusRequester
                                 onSwitchMpvAction != null -> mpvFocusRequester
                                 else -> FocusRequester.Default
