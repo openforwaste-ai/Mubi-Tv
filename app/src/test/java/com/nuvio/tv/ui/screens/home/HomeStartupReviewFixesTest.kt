@@ -517,6 +517,8 @@ class HomeStartupReviewFixesTest {
             // catalog generation) BEFORE capturing the generation for this load,
             // so the result does not depend on eager-vs-queued dispatch timing.
             runCurrent()
+            var queuedAfterLoad = false
+            var placeholderAfterLoad = false
             if (startedByHero) {
                 // The hero needs a Home row that is still a lazy placeholder.
                 viewModel.addonsCache = listOf(lazyAddon)
@@ -524,21 +526,34 @@ class HomeStartupReviewFixesTest {
                 synchronized(viewModel.catalogStateLock) { viewModel.catalogOrder.add(key("cat1")) }
                 viewModel.addPlaceholder("cat1")
                 viewModel.loadHeroCatalogsPipeline()
+                // Capture synchronously: with the eager test dispatcher the
+                // discarded-load re-queue happens in the load's finally during
+                // this call. Later async catalog updates may legitimately
+                // supersede the hero load with a full load (generation bump +
+                // queue clear), so asserting only after an advance races them.
+                queuedAfterLoad = viewModel.isQueuedAsLazy("cat1")
+                placeholderAfterLoad = viewModel.hasPlaceholder("cat1")
             } else {
                 viewModel.loadAll(lazyAddon)
             }
             advance(80)
-            // Completion can land on a real compute thread (the catalog-update
-            // dispatcher is Dispatchers.Default in production), so poll with
-            // virtual advances plus brief real waits instead of one fixed step.
+            if (!queuedAfterLoad) {
+                queuedAfterLoad = viewModel.isQueuedAsLazy("cat1")
+            }
+            if (!placeholderAfterLoad) {
+                placeholderAfterLoad = viewModel.hasPlaceholder("cat1")
+            }
+            // The loader flag is published by an async catalog update (real
+            // compute thread in production), so poll with virtual advances
+            // plus brief real waits until it ends.
             var attempts = 0
-            while (attempts < 200 && !(viewModel.isQueuedAsLazy("cat1") && !viewModel._uiState.value.isLoading)) {
+            while (attempts < 200 && viewModel._uiState.value.isLoading) {
                 advance(80)
                 Thread.sleep(5)
                 attempts++
             }
-            assertTrue("queued startedByHero=$startedByHero", viewModel.isQueuedAsLazy("cat1"))
-            assertTrue("placeholder startedByHero=$startedByHero", viewModel.hasPlaceholder("cat1"))
+            assertTrue("queued startedByHero=$startedByHero", queuedAfterLoad)
+            assertTrue("placeholder startedByHero=$startedByHero", placeholderAfterLoad)
             assertFalse("The last discarded load must end the loader", viewModel._uiState.value.isLoading)
 
             viewModel.requestLazyCatalogLoad(key("cat1"))
