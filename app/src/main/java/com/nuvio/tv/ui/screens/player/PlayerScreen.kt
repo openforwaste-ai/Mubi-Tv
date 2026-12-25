@@ -46,12 +46,14 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -115,6 +117,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -4880,33 +4883,52 @@ internal fun PlayerOverlayButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
+    // One foundation clickable drives every input: finger tap / mouse pointer
+    // up and D-pad Enter/Space while focused. The previous tv-material Button
+    // only responded reliably to the TV remote path on touch screens, leaving
+    // error-dialog buttons (Go Back etc.) dead to touch. Callers keep their
+    // focusRequester / focusProperties / onFocusChanged via [modifier], which
+    // stays outermost so D-pad traversal and auto-focus are unchanged.
     val shape = RoundedCornerShape(NuvioTheme.spacing.xxl)
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier,
-        colors = ButtonDefaults.colors(
-            containerColor = if (primary) Color.White else cinemaFill(NuvioTheme.colors.BackgroundCard),
-            focusedContainerColor = if (primary) Color.White else NuvioTheme.colors.Secondary,
-            contentColor = if (primary) Color.Black else NuvioTheme.colors.TextPrimary,
-            focusedContentColor = if (primary) Color.Black else NuvioTheme.colors.OnSecondary
-        ),
-        shape = ButtonDefaults.shape(shape = shape),
-        border = ButtonDefaults.border(
-            focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                shape = shape
+    var focused by remember { mutableStateOf(false) }
+    val containerColor = when {
+        !enabled -> if (primary) Color.White.copy(alpha = 0.38f)
+            else cinemaFill(NuvioTheme.colors.BackgroundCard).copy(alpha = 0.38f)
+        primary -> Color.White
+        focused -> NuvioTheme.colors.Secondary
+        else -> cinemaFill(NuvioTheme.colors.BackgroundCard)
+    }
+    val contentColor = when {
+        !enabled -> if (primary) Color.Black.copy(alpha = 0.38f)
+            else NuvioTheme.colors.TextPrimary.copy(alpha = 0.38f)
+        primary -> Color.Black
+        focused -> NuvioTheme.colors.OnSecondary
+        else -> NuvioTheme.colors.TextPrimary
+    }
+    Box(
+        modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
+            .graphicsLayer {
+                val scale = if (focused) 1.06f else 1f
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(containerColor, shape)
+            .border(
+                if (focused) NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
+                else BorderStroke(0.dp, Color.Transparent),
+                shape
             )
-        ),
-        contentPadding = PaddingValues(
-            horizontal = NuvioTheme.spacing.lg,
-            vertical = 14.dp
-        ),
-        scale = ButtonDefaults.scale()
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = text, onClick = onClick)
+            .defaultMinSize(minHeight = 48.dp)
+            .padding(horizontal = NuvioTheme.spacing.lg, vertical = 14.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelLarge,
+            color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
