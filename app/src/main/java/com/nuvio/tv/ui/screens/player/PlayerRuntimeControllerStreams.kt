@@ -2466,10 +2466,13 @@ private suspend fun PlayerRuntimeController.prefetchNextEpisodeSelectionBytes() 
     if (!url.startsWith("http", ignoreCase = true)) return
     val durationMs = _playbackTimeline.value.duration.takeIf { it > 0L } ?: return
     val sizeBytes = candidate.behaviorHints?.videoSize?.takeIf { it > 0L }
+    // Download well past the intro of the next episode while the
+    // current one finishes: ~600s of video, clamped to a generous but
+    // bounded slice of the disk cache.
     val maxBytes = if (sizeBytes != null) {
-        (sizeBytes * 300_000L / durationMs).coerceIn(32L * 1024L * 1024L, 512L * 1024L * 1024L)
+        (sizeBytes * 600_000L / durationMs).coerceIn(512L * 1024L * 1024L, 2L * 1024L * 1024L)
     } else {
-        256L * 1024L * 1024L
+        1L * 1024L * 1024L
     }
     mediaSourceFactory.prefetchStreamBytes(
         url = url,
