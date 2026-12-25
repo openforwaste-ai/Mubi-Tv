@@ -75,6 +75,7 @@ import com.nuvio.tv.ui.screens.detail.formatReleaseDate
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -512,6 +513,11 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // Locked: a tap briefly flashes the lock badge, then fades (reference behavior).
     var lockFlashTick by remember { mutableIntStateOf(0) }
     var lockFlashShow by remember { mutableStateOf(false) }
+    // Hold-to-unlock countdown shown inside the centre lock circle:
+    // 0 = idle (lock icon), 3/2/1 while held, then controls unlock.
+    // Releasing early cancels back to the lock icon.
+    var unlockRemaining by remember { mutableIntStateOf(0) }
+    val unlockScope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(lockFlashTick) {
         if (lockFlashTick > 0) {
             delay(1200)
@@ -656,13 +662,58 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 .padding(end = 20.dp, bottom = if (visible) 192.dp else 24.dp)
         )
         if (!visible) {
-            if (locked && lockFlashShow) {
+            if (locked && (lockFlashShow || unlockRemaining > 0)) {
                 Box(
                     Modifier.align(Alignment.Center).size(84.dp).clip(CircleShape)
-                        .background(Color(0x99000000)).border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+                        .background(Color(0x99000000)).border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                        // Hold the centre lock: 3-2-1 counts down inside
+                        // the circle, then the player unlocks. Letting go
+                        // early cancels back to the lock icon.
+                        .pointerInput(locked) {
+                            if (!locked) return@pointerInput
+                            awaitPointerEventScope {
+                                while (true) {
+                                    var pressed = false
+                                    while (!pressed) {
+                                        val downEvent = awaitPointerEvent()
+                                        val change = downEvent.changes.firstOrNull() ?: continue
+                                        if (change.pressed && !change.previousPressed) pressed = true
+                                    }
+                                    val unlockJob = unlockScope.launch {
+                                        unlockRemaining = 3
+                                        delay(1_000)
+                                        unlockRemaining = 2
+                                        delay(1_000)
+                                        unlockRemaining = 1
+                                        delay(1_000)
+                                        unlockRemaining = 0
+                                        viewModel.onEvent(PlayerEvent.OnSetControlsLocked(false))
+                                    }
+                                    var released = false
+                                    while (!released && unlockJob.isActive) {
+                                        val upEvent = awaitPointerEvent()
+                                        val change = upEvent.changes.firstOrNull() ?: break
+                                        if (!change.pressed && change.previousPressed) released = true
+                                    }
+                                    if (unlockJob.isActive) {
+                                        unlockJob.cancel()
+                                        unlockRemaining = 0
+                                    }
+                                }
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.Lock, "Locked", tint = Color.White, modifier = Modifier.size(36.dp))
+                    if (unlockRemaining > 0) {
+                        Text(
+                            text = unlockRemaining.toString(),
+                            color = Color.White,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    } else {
+                        Icon(Icons.Filled.Lock, "Locked", tint = Color.White, modifier = Modifier.size(36.dp))
+                    }
                 }
             }
             return@Box
