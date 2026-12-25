@@ -496,6 +496,25 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Opening a result confirms the search and warms its poster: the searched
+     * text goes to the top of recents, and the tapped poster is refreshed in
+     * the image cache so it shows current when the user returns.
+     */
+    fun onResultOpened(item: MetaPreview) {
+        rememberSearchFromTextInput()
+        val posterUrl = item.poster?.takeIf { it.isNotBlank() } ?: return
+        viewModelScope.launch {
+            runCatching {
+                coil3.SingletonImageLoader.get(context).enqueue(
+                    coil3.request.ImageRequest.Builder(context)
+                        .data(posterUrl)
+                        .build()
+                )
+            }
+        }
+    }
+
     private fun clearRecentSearches() {
         viewModelScope.launch {
             searchHistoryDataStore.clearRecentSearches()

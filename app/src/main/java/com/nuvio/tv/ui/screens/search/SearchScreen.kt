@@ -600,7 +600,7 @@ fun SearchScreen(
             // Opening a result confirms the search: record it in history
             // (live typing alone never writes history, so without this
             // touch searches would leave the history permanently empty).
-            viewModel.onEvent(SearchEvent.RememberSearchFromTextInput)
+            viewModel.onResultOpened(item)
             com.nuvio.tv.ui.screens.detail.CinemaShelf.set(listOf(item), source)
             HeroBackdropState.update(viewModel.getCachedBackdrop(item.id, item.apiType) ?: item.backdropUrl)
             onNavigateToDetail(item.id, item.apiType, source)
@@ -970,6 +970,8 @@ fun SearchScreen(
                                     lastFocusedRowKey = catalogKey
                                     saveSearchFocusForDetail(catalogKey)
                                     val clickedItem = catalogRow.items.firstOrNull { it.id == id }
+                                    // Opening a result updates the searched text and refreshes its poster.
+                                    clickedItem?.let { viewModel.onResultOpened(it) }
                                     val backdrop = viewModel.getCachedBackdrop(id, type)
                                         ?: clickedItem?.backdropUrl
                                     HeroBackdropState.update(backdrop)
@@ -1045,6 +1047,7 @@ fun SearchScreen(
                 .flatMap { it.items }
                 .firstOrNull { it.id == id }
                 ?: uiState.discoverResults.firstOrNull { it.id == id }
+            clickedItem?.let { viewModel.onResultOpened(it) }
             HeroBackdropState.update(clickedItem?.backdropUrl)
             onNavigateToDetail(id, type, addonBaseUrl)
         }
