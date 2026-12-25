@@ -15,7 +15,6 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.CacheUtil
 import androidx.media3.datasource.cache.CacheEvictor
 import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -196,7 +195,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         val cache = obtainVodCache(context, cacheMaxBytes) ?: return
         val headers = fillStreamHeaders
         val cacheKey = fillStreamCacheKey?.takeIf { it.isNotBlank() }
-        val spanKey = cacheKey ?: CacheUtil.generateKey(Uri.parse(url))
+        val spanKey = cacheKey ?: url
         fillJob = vodCacheMaintenanceScope.launch {
             try {
                 val upstreamFactory =
@@ -262,9 +261,9 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         } catch (_: Exception) {
             return offset
         }
-        for (span in spans.sortedBy { it.start }) {
-            if (offset < span.start) break
-            val spanEnd = span.start + span.length
+        for (span in spans.sortedBy { it.position }) {
+            if (offset < span.position) break
+            val spanEnd = span.position + span.length
             if (offset < spanEnd) return spanEnd
         }
         return offset
