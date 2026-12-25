@@ -527,6 +527,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     var lastBufferedSeenMs by remember { mutableLongStateOf(0L) }
     var lastBufferedAdvanceUptime by remember { mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
     var downloadStalled by remember { mutableStateOf(false) }
+    var lastWakeTapUptime by remember { mutableLongStateOf(0L) }
     LaunchedEffect(timeline.bufferedPosition) {
         val now = android.os.SystemClock.uptimeMillis()
         val buffered = timeline.bufferedPosition
@@ -1008,7 +1009,15 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     // the stream, and healthy downloads keep running.
                     Box(
                         Modifier.size(48.dp)
-                            .clickable { send(PlayerEvent.OnWakeDownloadAhead) },
+                            .clickable {
+                                // Debounce: rapid repeat taps are ignored
+                                // (the first wake is already in flight).
+                                val now = android.os.SystemClock.uptimeMillis()
+                                if (now - lastWakeTapUptime > 1_500L) {
+                                    lastWakeTapUptime = now
+                                    send(PlayerEvent.OnWakeDownloadAhead)
+                                }
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
