@@ -194,6 +194,10 @@ fun CatalogOrderScreen(
                     useHeaderAwareBringIntoView = true,
                     scrollToTopOnEdgeItem = true,
                     userScrollEnabled = !touchDragging,
+                    // This screen drives live drag from its grip
+                    // button; the generic row long-press drag in
+                    // TvReorderList would double-step if both ran.
+                    touchDragEnabled = false,
                 ) { item, isMoving, onStartMove, onConfirmMove ->
                     CatalogOrderCard(
                         item = item,
