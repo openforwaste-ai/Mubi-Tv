@@ -47,6 +47,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import com.nuvio.tv.R
 import com.nuvio.tv.core.network.isNetworkOnline
 import com.nuvio.tv.core.network.observeNetworkOnline
 import kotlinx.coroutines.Job

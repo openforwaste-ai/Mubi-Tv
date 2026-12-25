@@ -268,8 +268,10 @@ fun PlayerScreen(
         context.observeNetworkOnline().collect { isNetworkOnline = it }
     }
     var hasReachedPlayback by remember { mutableStateOf(false) }
-    LaunchedEffect(uiState.currentPosition) {
-        if (uiState.currentPosition > 0L) hasReachedPlayback = true
+    LaunchedEffect(Unit) {
+        viewModel.playbackTimeline.collect { timeline ->
+            if (timeline.currentPosition > 0L) hasReachedPlayback = true
+        }
     }
     var showOfflineStallDialog by remember { mutableStateOf(false) }
     LaunchedEffect(uiState.isBuffering, isNetworkOnline, uiState.error, hasReachedPlayback) {
@@ -1735,6 +1737,7 @@ fun PlayerScreen(
                 reportStatus = PlaybackIssueReportStatus.Idle,
                 reportId = null,
                 reportError = null,
+                onReport = {},
                 onBack = exitPlayerFromError
             )
         }
