@@ -43,6 +43,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import com.nuvio.tv.data.local.RecentPosterEntry
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -405,10 +411,11 @@ fun SearchScreen(
     }
     val showRecentSearches = remember(
         trimmedQuery,
-        uiState.recentSearches
+        uiState.recentSearches,
+        uiState.recentPosters
     ) {
         trimmedQuery.isEmpty() &&
-            uiState.recentSearches.isNotEmpty()
+            (uiState.recentSearches.isNotEmpty() || uiState.recentPosters.isNotEmpty())
     }
     val canMoveToResults = remember(
         isDiscoverMode,
@@ -467,6 +474,11 @@ fun SearchScreen(
         pendingFocusMoveSawSearching = false
         pendingFocusMoveHadExistingSearchRows = false
         viewModel.onEvent(SearchEvent.ClearQuery)
+    }
+    val openRecentPoster: (RecentPosterEntry) -> Unit = { entry ->
+        viewModel.bumpRecentPoster(entry)
+        HeroBackdropState.update(entry.backdropUrl)
+        onNavigateToDetail(entry.id, entry.type, entry.source)
     }
     val submitRecentSearch: (String) -> Unit = { recentQuery ->
         val trimmedRecentQuery = recentQuery.trim()
@@ -600,7 +612,7 @@ fun SearchScreen(
             // Opening a result confirms the search: record it in history
             // (live typing alone never writes history, so without this
             // touch searches would leave the history permanently empty).
-            viewModel.onResultOpened(item)
+            viewModel.onResultOpened(item, source)
             com.nuvio.tv.ui.screens.detail.CinemaShelf.set(listOf(item), source)
             HeroBackdropState.update(viewModel.getCachedBackdrop(item.id, item.apiType) ?: item.backdropUrl)
             onNavigateToDetail(item.id, item.apiType, source)
@@ -627,6 +639,7 @@ fun SearchScreen(
                 onCancelVoice = cancelVoice,
                 onFocus = { viewModel.prefetchMetaOnFocus(it.id, it.rawType) },
                 onOpen = ::open,
+                onOpenPoster = openRecentPoster,
                 onHold = { item, source -> viewModel.posterOptions.show(item, source) },
                 onLoadMore = { viewModel.onEvent(SearchEvent.LoadMoreCatalog(it.catalogId, it.addonId, it.apiType)) },
                 onRetry = { viewModel.onEvent(SearchEvent.Retry) },
@@ -764,6 +777,8 @@ fun SearchScreen(
                     item(key = "recent_searches") {
                         RecentSearchesSection(
                             recentSearches = uiState.recentSearches,
+                            recentPosters = uiState.recentPosters,
+                            onPosterSelected = openRecentPoster,
                             onSearchSelected = submitRecentSearch,
                             onClearHistory = {
                                 viewModel.onEvent(SearchEvent.ClearRecentSearches)
@@ -797,6 +812,8 @@ fun SearchScreen(
                             if (showRecentSearches) {
                                 RecentSearchesSection(
                                     recentSearches = uiState.recentSearches,
+                                    recentPosters = uiState.recentPosters,
+                                    onPosterSelected = openRecentPoster,
                                     onSearchSelected = submitRecentSearch,
                                     onClearHistory = {
                                         viewModel.onEvent(SearchEvent.ClearRecentSearches)
@@ -971,7 +988,7 @@ fun SearchScreen(
                                     saveSearchFocusForDetail(catalogKey)
                                     val clickedItem = catalogRow.items.firstOrNull { it.id == id }
                                     // Opening a result updates the searched text and refreshes its poster.
-                                    clickedItem?.let { viewModel.onResultOpened(it) }
+                                    clickedItem?.let { viewModel.onResultOpened(it, addonBaseUrl) }
                                     val backdrop = viewModel.getCachedBackdrop(id, type)
                                         ?: clickedItem?.backdropUrl
                                     HeroBackdropState.update(backdrop)
@@ -1047,7 +1064,7 @@ fun SearchScreen(
                 .flatMap { it.items }
                 .firstOrNull { it.id == id }
                 ?: uiState.discoverResults.firstOrNull { it.id == id }
-            clickedItem?.let { viewModel.onResultOpened(it) }
+            clickedItem?.let { viewModel.onResultOpened(it, addonBaseUrl) }
             HeroBackdropState.update(clickedItem?.backdropUrl)
             onNavigateToDetail(id, type, addonBaseUrl)
         }
@@ -1058,7 +1075,9 @@ fun SearchScreen(
 @Composable
 private fun RecentSearchesSection(
     recentSearches: List<String>,
+    recentPosters: List<RecentPosterEntry> = emptyList(),
     onSearchSelected: (String) -> Unit,
+    onPosterSelected: (RecentPosterEntry) -> Unit = {},
     onClearHistory: () -> Unit,
     onRemoveSearch: (String) -> Unit,
     onSectionFocusChanged: (Boolean) -> Unit,
@@ -1071,9 +1090,9 @@ private fun RecentSearchesSection(
     val removeFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     var pendingDownwardFocus by remember { mutableStateOf<Pair<String, String>?>(null) }
     // Downward focus enters the query column. The remove buttons are reached with right.
-    val firstSearchFocusRequester = searchFocusRequesters.getOrPut(recentSearches.first()) {
-        FocusRequester()
-    }
+    val firstSearchFocusRequester = recentSearches.firstOrNull()?.let { query ->
+        searchFocusRequesters.getOrPut(query) { FocusRequester() }
+    } ?: emptyHistoryFocusRequester
     LaunchedEffect(recentSearches, pendingDownwardFocus) {
         val visibleQueries = recentSearches.toSet()
         searchFocusRequesters.keys.retainAll(visibleQueries)
@@ -1253,6 +1272,56 @@ private fun RecentSearchesSection(
                             ),
                             modifier = Modifier.size(18.dp),
                             tint = NuvioTheme.colors.TextPrimary
+                        )
+                    }
+                }
+            }
+        }
+        if (recentPosters.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.search_recent_posters_title),
+                style = androidx.tv.material3.MaterialTheme.typography.titleSmall,
+                color = NuvioTheme.colors.TextPrimary,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(recentPosters, key = { entry -> "poster:${entry.source}:${entry.id}" }) { entry ->
+                    var posterFocused by remember(entry.source, entry.id) { mutableStateOf(false) }
+                    Column(Modifier.width(76.dp)) {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(NuvioTheme.radii.md))
+                                .focusable()
+                                .onFocusChanged { posterFocused = it.isFocused }
+                                .focusProperties {
+                                    up = recentSearches.lastOrNull()?.let { removeFocusRequesters[it] } ?: clearHistoryFocusRequester
+                                    down = FocusRequester.Cancel
+                                }
+                                .clickable { onPosterSelected(entry) }
+                                .then(
+                                    if (posterFocused) {
+                                        Modifier.border(2.dp, NuvioTheme.colors.FocusRing, RoundedCornerShape(NuvioTheme.radii.md))
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AsyncImage(
+                                model = entry.posterUrl,
+                                contentDescription = entry.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Text(
+                            text = entry.name,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = androidx.tv.material3.MaterialTheme.typography.labelSmall,
+                            color = NuvioTheme.colors.TextPrimary,
+                            modifier = Modifier.padding(top = 4.dp)
                         )
                     }
                 }

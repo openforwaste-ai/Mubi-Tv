@@ -38,6 +38,11 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import com.nuvio.tv.data.local.RecentPosterEntry
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -194,7 +199,8 @@ internal class CinemaSearchActions(
     val onRetry: () -> Unit,
     val onTopic: (CinemaTopic, String) -> Unit,
     val onForget: (String) -> Unit,
-    val onForgetAll: () -> Unit
+    val onForgetAll: () -> Unit,
+    val onOpenPoster: (RecentPosterEntry) -> Unit = {}
 )
 
 /**
@@ -255,6 +261,7 @@ internal fun CinemaSearchPage(
         topics.genres.isNotEmpty() -> "genre:${topics.genres.first().genre}"
         topics.moods.isNotEmpty() -> "mood:${topics.moods.first().name}"
         else -> state.recentSearches.firstOrNull()?.let { "recent:$it" }
+            ?: state.recentPosters.firstOrNull()?.let { "poster:${it.source}:${it.id}" }
     }
     fun enterResults(): Boolean {
         if (searching) act.onEnterResults()
@@ -358,7 +365,7 @@ internal fun CinemaSearchPage(
                         )
                     } else {
                         browse(
-                            topics, state.recentSearches, ::requester,
+                            topics, state.recentSearches, state.recentPosters, ::requester,
                             onRow = { row -> scrollTo.floatValue = if (row < 1) 0f else row * SearchSize.BROWSE_ROW - 39.5f },
                             away = { away.value },
                             toKeys = ::backToKeys,
@@ -749,6 +756,7 @@ private fun WordKey(
 private fun LazyListScope.browse(
     topics: CinemaTopics,
     recent: List<String>,
+    posters: List<RecentPosterEntry>,
     requester: (String) -> FocusRequester,
     onRow: (Int) -> Unit,
     away: () -> Float,
@@ -811,6 +819,40 @@ private fun LazyListScope.browse(
                         onClick = { toKeys(); act().onForgetAll() },
                         icon = null
                     )
+                }
+            }
+        }
+    }
+    if (posters.isNotEmpty()) {
+        val index = row++
+        item(key = "browse_recent_posters", contentType = "recent_posters") {
+            BrowseRow(stringResource(R.string.search_recent_posters_title), 112.dp, { onRow(index) }, gap = 10.dp) {
+                itemsIndexed(posters, key = { _, entry -> "poster:${entry.source}:${entry.id}" }) { position, entry ->
+                    var posterFocused by remember(entry.source, entry.id) { mutableStateOf(false) }
+                    Box(
+                        Modifier.width(66.dp).height(99.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF26262B))
+                            .focusRequester(requester("poster:${entry.source}:${entry.id}"))
+                            .onFocusChanged { posterFocused = it.isFocused }
+                            .focusable()
+                            .clickable { act().onOpenPoster(entry) }
+                            .then(
+                                if (posterFocused) {
+                                    Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp))
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .then(if (position == 0 && recent.isEmpty()) Modifier.onMove(startKey(), toKeys) else Modifier)
+                    ) {
+                        AsyncImage(
+                            model = entry.posterUrl,
+                            contentDescription = entry.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
         }

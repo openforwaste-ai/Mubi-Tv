@@ -26,6 +26,7 @@ import com.nuvio.tv.domain.repository.AddonRepository
 import java.time.LocalDate
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.data.local.RecentPosterEntry
 import com.nuvio.tv.domain.model.PosterShape
 import com.nuvio.tv.domain.model.enabledAddons
 import com.nuvio.tv.domain.model.PLACEHOLDER_IMAGE_URL
@@ -116,6 +117,7 @@ class SearchViewModel @Inject constructor(
         /** Splits titles and queries into words. */
         private val WORD_SEPARATOR = Regex("[^\\p{L}\\p{N}]+")
         const val MAX_RECENT_SEARCHES = 8
+        const val MAX_RECENT_POSTERS = 12
     }
 
     init {
@@ -185,6 +187,11 @@ class SearchViewModel @Inject constructor(
         viewModelScope.launch {
             searchHistoryDataStore.recentSearches.collectLatest { recent ->
                 _uiState.update { it.copy(recentSearches = recent.take(MAX_RECENT_SEARCHES)) }
+            }
+        }
+        viewModelScope.launch {
+            searchHistoryDataStore.recentPosters.collectLatest { posters ->
+                _uiState.update { it.copy(recentPosters = posters.take(MAX_RECENT_POSTERS)) }
             }
         }
     }
@@ -501,7 +508,7 @@ class SearchViewModel @Inject constructor(
      * text goes to the top of recents, and the tapped poster is refreshed in
      * the image cache so it shows current when the user returns.
      */
-    fun onResultOpened(item: MetaPreview) {
+    fun onResultOpened(item: MetaPreview, source: String) {
         rememberSearchFromTextInput()
         val posterUrl = item.poster?.takeIf { it.isNotBlank() } ?: return
         viewModelScope.launch {
@@ -513,11 +520,35 @@ class SearchViewModel @Inject constructor(
                 )
             }
         }
+        // The tapped poster joins the searched text in search history.
+        viewModelScope.launch {
+            runCatching {
+                searchHistoryDataStore.saveRecentPoster(
+                    RecentPosterEntry(
+                        id = item.id,
+                        type = item.apiType,
+                        source = source,
+                        posterUrl = posterUrl,
+                        name = item.name,
+                        backdropUrl = item.backdropUrl
+                    ),
+                    MAX_RECENT_POSTERS
+                )
+            }
+        }
+    }
+
+    /** Re-opening a poster from history moves it back to the front of the poster history. */
+    fun bumpRecentPoster(entry: RecentPosterEntry) {
+        viewModelScope.launch {
+            runCatching { searchHistoryDataStore.saveRecentPoster(entry, MAX_RECENT_POSTERS) }
+        }
     }
 
     private fun clearRecentSearches() {
         viewModelScope.launch {
             searchHistoryDataStore.clearRecentSearches()
+            searchHistoryDataStore.clearRecentPosters()
         }
     }
 
