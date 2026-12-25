@@ -449,6 +449,10 @@ fun PlayerScreen(
             returnToDetailsFromEndPrompt()
         } else if (uiState.error != null) {
             exitPlayerFromError()
+        } else if (showOfflineStallDialog) {
+            // The no-connection popup: back leaves the player instead of being
+            // swallowed by the touch player's fullscreen handling.
+            exitPlayerFromError()
         } else if (uiState.subtitleSyncPanel != null && uiState.showSubtitleOverlay) {
             viewModel.onEvent(PlayerEvent.OnDismissSubtitleSyncPanel)
         } else if (uiState.showAudioOverlay || uiState.showSubtitleOverlay) {
@@ -1637,6 +1641,7 @@ fun PlayerScreen(
             TouchPlayerControls(
                 viewModel = viewModel,
                 onExit = { exitPlayer() },
+                offlineStallVisible = showOfflineStallDialog,
                 windowed = touchWindowed,
                 isFullscreen = touchFullscreen,
                 onToggleFullscreen = { touchFullscreen = !touchFullscreen },

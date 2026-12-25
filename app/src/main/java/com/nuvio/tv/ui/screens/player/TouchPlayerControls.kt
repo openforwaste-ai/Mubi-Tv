@@ -441,7 +441,7 @@ private fun TouchSeekBar(
 }
 
 @Composable
-fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed: Boolean = false, isFullscreen: Boolean = false, onToggleFullscreen: () -> Unit = {}, modifier: Modifier = Modifier.fillMaxSize()) {
+fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed: Boolean = false, isFullscreen: Boolean = false, onToggleFullscreen: () -> Unit = {}, offlineStallVisible: Boolean = false, modifier: Modifier = Modifier.fillMaxSize()) {
     val state by viewModel.uiState.collectAsState()
     val timeline by viewModel.playbackTimeline.collectAsState()
     val view = LocalView.current
@@ -575,7 +575,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // The system back gesture closes the player (or a settings panel first);
     // in true fullscreen it exits fullscreen first, like the reference.
     androidx.activity.compose.BackHandler(enabled = !panelOpen) {
-        if (isFullscreen) onToggleFullscreen() else onExit()
+        // With the no-connection popup up, back must leave the player, not just fullscreen.
+        if (offlineStallVisible || !isFullscreen) onExit() else onToggleFullscreen()
     }
     if (panelOpen) {
         // Tap outside the settings panel to go back to the video.
