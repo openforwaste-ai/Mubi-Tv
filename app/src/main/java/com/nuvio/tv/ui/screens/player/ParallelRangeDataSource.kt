@@ -113,7 +113,6 @@ internal class ParallelRangeDataSource(
 
         private const val RETAINED_SESSION_TTL_MS = 45_000L
 
-        private const val EARNED_PREFETCH_BYTES = 1L * 1024L * 1024L
 
         private const val EVICTION_TOUCH_GUARD_MS = 2_000L
 
@@ -1141,10 +1140,10 @@ internal class ParallelRangeDataSource(
                 position / chunkSize
             }
 
-        val earnedAhead = if (bytesServedThisOpen >= EARNED_PREFETCH_BYTES) effectivePrefetchDepth else 1
-
-        val maxAhead = session?.currentAllowedDepth(effectivePrefetchDepth)?.coerceAtMost(earnedAhead)
-            ?: earnedAhead
+        // Full depth immediately: no warm-up ramp limiting downloads to
+        // one chunk ahead until 1MB has played (that throttled catch-up
+        // right after every seek).
+        val maxAhead = session?.currentAllowedDepth(effectivePrefetchDepth) ?: effectivePrefetchDepth
 
         for (i in 0 until maxAhead) {
             val ci = currentChunkIdx + i

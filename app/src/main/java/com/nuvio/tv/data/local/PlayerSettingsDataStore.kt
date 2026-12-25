@@ -536,10 +536,10 @@ data class PlayerSettings(
         const val MAX_VOD_CACHE_SIZE_MB = 65_536
         val DEFAULT_VOD_CACHE_SIZE_MODE: VodCacheSizeMode = VodCacheSizeMode.AUTO
         const val DEFAULT_USE_PARALLEL_CONNECTIONS = false
-        const val DEFAULT_PARALLEL_CONNECTION_COUNT = 2
+        const val DEFAULT_PARALLEL_CONNECTION_COUNT = 8
         const val DEFAULT_PARALLEL_CHUNK_SIZE_KB = 16 * 1024
         const val MIN_PARALLEL_CONNECTION_COUNT = 2
-        const val MAX_PARALLEL_CONNECTION_COUNT = 4
+        const val MAX_PARALLEL_CONNECTION_COUNT = 8
         const val MIN_PARALLEL_CHUNK_SIZE_KB = 256
         const val MAX_PARALLEL_CHUNK_SIZE_KB = 128 * 1024
         const val DEFAULT_ENABLE_HTTP2 = false
@@ -890,6 +890,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val migrationAllowLargeTargetBufferOffDoneKey = booleanPreferencesKey("migration_allow_large_target_buffer_off_done")
     private val migrationBufferBudgetManagedExoDoneKey = booleanPreferencesKey("migration_buffer_budget_managed_exo_done")
     private val migrationVodCacheBackBufferZeroedDoneKey = booleanPreferencesKey("migration_vod_cache_back_buffer_zeroed_done")
+    private val migrationParallelFullSpeedDoneKey = booleanPreferencesKey("migration_parallel_full_speed_done")
     init {
         ioScope.launch {
             profileManager.activeProfileId.collect { pid ->
@@ -1121,6 +1122,19 @@ class PlayerSettingsDataStore @Inject constructor(
                 if (!vodBackBufferZeroed) {
                     if (prefs[vodCacheEnabledKey] == true) prefs[backBufferDurationMsKey] = 0
                     prefs[migrationVodCacheBackBufferZeroedDoneKey] = true
+                }
+
+                // Full-speed parallel downloads: installs still on the old
+                // 2-connection default (unset, or explicitly the old
+                // default) move to the new default. A deliberately chosen
+                // different count is kept.
+                val parallelFullSpeed = prefs[migrationParallelFullSpeedDoneKey] ?: false
+                if (!parallelFullSpeed) {
+                    val savedCount = prefs[parallelConnectionCountKey]
+                    if (savedCount == null || savedCount == 2) {
+                        prefs[parallelConnectionCountKey] = PlayerSettings.DEFAULT_PARALLEL_CONNECTION_COUNT
+                    }
+                    prefs[migrationParallelFullSpeedDoneKey] = true
                 }
 
                 val min = prefs[minBufferMsKey]
