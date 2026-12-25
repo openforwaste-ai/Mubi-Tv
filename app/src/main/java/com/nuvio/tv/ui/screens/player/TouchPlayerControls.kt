@@ -1003,6 +1003,13 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     // Audio-track symbol (not volume, not a gear): this
                     // button only opens the audio settings panel.
                     BarIcon(Icons.Filled.Audiotrack, "Audio") { send(PlayerEvent.OnShowAudioOverlay) }
+                    // Sources/servers button: opens the same source panel
+                    // as the portrait pill, so the source can be changed
+                    // from fullscreen too. Hidden in the windowed portrait
+                    // player, where the source chips sit below the video.
+                    if (!windowed) {
+                        BarIcon(Icons.Filled.Dns, "Sources") { send(PlayerEvent.OnShowSourcesPanel) }
+                    }
                     // Download-ahead wake-up: same 24dp tray glyph, full
                     // white while downloading, dimming to a faint
                     // transparent white (slow 1.2s fade) only when the
@@ -1065,13 +1072,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             tint = downloadTint,
                             modifier = Modifier.size(24.dp)
                         )
-                    }
-                    // Sources/servers button: opens the same source panel
-                    // as the portrait pill, so the source can be changed
-                    // from fullscreen too. Hidden in the windowed portrait
-                    // player, where the source chips sit below the video.
-                    if (!windowed) {
-                        BarIcon(Icons.Filled.Dns, "Sources") { send(PlayerEvent.OnShowSourcesPanel) }
                     }
                     // Fit button: cycles the video resize mode (Fit / Fit
                     // Height / Cinema Zoom...), kept separate from fullscreen.
