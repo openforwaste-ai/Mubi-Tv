@@ -250,7 +250,7 @@ fun HeroCarousel(
         }
 
         // Phones and tablets: the next poster peeks in from the right edge.
-        if (com.nuvio.tv.ui.mobile.isTouchDevice() && items.size > 1) {
+        if ((com.nuvio.tv.ui.mobile.isTouchDevice() || com.nuvio.tv.ui.mobile.isTvFlavorBuild) && items.size > 1) {
             val next = items[(safeActiveIndex + 1) % items.size]
             Box(
                 Modifier.align(Alignment.CenterEnd).fillMaxHeight(0.8f).width(30.dp)

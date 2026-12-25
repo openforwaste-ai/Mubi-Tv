@@ -734,7 +734,7 @@ fun EpisodesRow(
     // season can be browsed on one screen. (Previously gated on
     // !cinema, which hid them on the cinema-style series page used on
     // phones.) Leanback TV keeps the plain row.
-    val touchControls = com.nuvio.tv.ui.mobile.isTouchDevice()
+    val touchControls = com.nuvio.tv.ui.mobile.isTouchDevice() || com.nuvio.tv.ui.mobile.isTvFlavorBuild
     // Column: this section is hosted in a Box by the detail screen, so
     // the controls/grid/row must stack inside their own Column —
     // siblings emitted straight into the Box overlapped, with the

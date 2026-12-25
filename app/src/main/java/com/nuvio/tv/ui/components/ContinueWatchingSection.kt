@@ -863,7 +863,7 @@ fun ContinueWatchingCard(
                 // Visible options affordance on touch devices: tapping the
                 // card resumes by default; this opens the same menu as
                 // long-press, where "Start from beginning" lives.
-                if (com.nuvio.tv.ui.mobile.isTouchDevice()) {
+                if (com.nuvio.tv.ui.mobile.isTouchDevice() || com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
                     Box(
                         Modifier
                             .align(Alignment.TopStart)

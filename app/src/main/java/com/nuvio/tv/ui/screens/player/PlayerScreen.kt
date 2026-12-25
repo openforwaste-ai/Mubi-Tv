@@ -970,6 +970,12 @@ fun PlayerScreen(
                         postPlayRecommendationState.isVisible ||
                         uiState.error != null
                 if (panelOrDialogOpen) return@onKeyEvent false
+                // TV builds use the custom touch player, which handles D-pad keys itself.
+                if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && keyEvent.nativeKeyEvent.keyCode in intArrayOf(
+                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER
+                    )) return@onKeyEvent false
 
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_UP) {
                     when (keyEvent.nativeKeyEvent.keyCode) {
@@ -1227,6 +1233,10 @@ fun PlayerScreen(
         // they get the phone touch player (bottom bar,
         // sources button, touch panels), not the old TV layout.
         val isTouchUi = com.nuvio.tv.ui.mobile.isTouchCapableDevice()
+        // TV builds mirror the phone/tablet app: same custom touch player,
+        // always fullscreen (never the windowed portrait mode).
+        val tvBuild = com.nuvio.tv.ui.mobile.isTvFlavorBuild
+        val useCustomPlayer = isTouchUi || tvBuild
         val windowedConfig = androidx.compose.ui.platform.LocalConfiguration.current
         val windowedIsPortrait = windowedConfig.orientation ==
             android.content.res.Configuration.ORIENTATION_PORTRAIT
@@ -1256,7 +1266,7 @@ fun PlayerScreen(
                 }
             }
         }
-        val touchWindowed = isTouchUi && !touchFullscreen &&
+        val touchWindowed = isTouchUi && !touchFullscreen && !tvBuild &&
             !postPlayRecommendationState.isVisible &&
             postPlayRecommendationPlayerWidth >= 0.999f
         // Confines full-screen popups (audio/subtitles/settings) to the video
@@ -1635,7 +1645,7 @@ fun PlayerScreen(
             )
         }
 
-        if (isTouchUi) {
+        if (useCustomPlayer) {
             // AniLife-style windowed player (phones/tablets, portrait AND
             // landscape): touch chrome confined to the 16:9 video box at the
             // top, detail/episodes panel laid out below it in normal flow
@@ -1677,7 +1687,7 @@ fun PlayerScreen(
         }
 
         PauseOverlay(
-            visible = !com.nuvio.tv.ui.mobile.isTouchDevice() && uiState.showPauseOverlay && uiState.error == null &&
+            visible = !com.nuvio.tv.ui.mobile.isTouchDevice() && !tvBuild && uiState.showPauseOverlay && uiState.error == null &&
                 !uiState.showLoadingOverlay && !postPlayRecommendationState.isVisible,
             onClose = { viewModel.onEvent(PlayerEvent.OnDismissPauseOverlay) },
             title = uiState.title,
@@ -1807,7 +1817,7 @@ fun PlayerScreen(
             subtitleOverlayVisible = uiState.showSubtitleOverlay,
         )
         SkipIntroButton(
-            interval = if (com.nuvio.tv.ui.mobile.isTouchDevice() || uiState.showPauseOverlay || uiState.showLoadingOverlay || postPlayRecommendationState.isVisible ||
+            interval = if (com.nuvio.tv.ui.mobile.isTouchDevice() || tvBuild || uiState.showPauseOverlay || uiState.showLoadingOverlay || postPlayRecommendationState.isVisible ||
                 // Cinema menus open where the pill is.
                 cinemaStyle && (uiState.showMoreDialog || uiState.showAudioOverlay || uiState.showSubtitleOverlay)
             ) {
@@ -1858,7 +1868,7 @@ fun PlayerScreen(
         // Next-episode tab where the skip pill sits: from 90% of the episode,
         // visible for the first 5 seconds, then only with the control panel.
         val nextEpisodeTabTimeline = viewModel.playbackTimeline.value
-        val nextEpisodeTabReached = !com.nuvio.tv.ui.mobile.isTouchDevice() &&
+        val nextEpisodeTabReached = !com.nuvio.tv.ui.mobile.isTouchDevice() && !tvBuild &&
             uiState.nextEpisode?.hasAired == true &&
             uiState.postPlayMode == null &&
             !uiState.playbackEnded &&
@@ -1932,7 +1942,7 @@ fun PlayerScreen(
 
         val showClockOverlay = uiState.showControls &&
             uiState.osdClockEnabled &&
-            !isTouchUi &&
+            !isTouchUi && !tvBuild &&
             uiState.error == null &&
             !uiState.showLoadingOverlay &&
             !uiState.showPauseOverlay &&
@@ -1965,7 +1975,7 @@ fun PlayerScreen(
 
         // Controls overlay
         AnimatedVisibility(
-            visible = playerControlsVisible && !com.nuvio.tv.ui.mobile.isTouchDevice(),
+            visible = playerControlsVisible && !com.nuvio.tv.ui.mobile.isTouchDevice() && !tvBuild,
             enter = fadeIn(animationSpec = controlsFade),
             exit = fadeOut(animationSpec = controlsFade),
             modifier = playerControlsDim
@@ -2186,7 +2196,7 @@ fun PlayerScreen(
         }
 
         AnimatedVisibility(
-            visible = seekOverlayVisible && !com.nuvio.tv.ui.mobile.isTouchDevice(),
+            visible = seekOverlayVisible && !com.nuvio.tv.ui.mobile.isTouchDevice() && !tvBuild,
             enter = fadeIn(animationSpec = tween(150)),
             exit = fadeOut(animationSpec = tween(150)),
             modifier = Modifier
@@ -2287,7 +2297,7 @@ fun PlayerScreen(
                     },
                     onStreamSelected = { viewModel.onEvent(PlayerEvent.OnEpisodeStreamSelected(it)) },
                     bottomAnchored = touchWindowed,
-                    touchControls = isTouchUi,
+                    touchControls = useCustomPlayer,
                     modifier = if (touchWindowed) Modifier.align(Alignment.BottomCenter)
                         else Modifier.align(Alignment.CenterEnd)
                 )
@@ -3304,7 +3314,7 @@ private fun PlayerControlsOverlay(
         progressBarFocusRequester
     }
 
-    val cinema = LocalCinemaStyle.current || com.nuvio.tv.ui.mobile.isTvFlavorBuild
+    val cinema = LocalCinemaStyle.current
     Box(modifier = Modifier.fillMaxSize()) {
         // Top gradient
         if (!cinema) Box(
@@ -3953,7 +3963,7 @@ private fun ProgressBar(
     /** Each chapter after the first gets a mark where it starts. */
     chapters: List<PlayerChapter> = emptyList()
 ) {
-    val cinema = LocalCinemaStyle.current || com.nuvio.tv.ui.mobile.isTvFlavorBuild
+    val cinema = LocalCinemaStyle.current
     val accentBrush = if (cinema) SolidColor(Color.White) else NuvioTheme.palette.accentBrush()
     val seekBarLabel = stringResource(R.string.cd_seek_bar)
     val progress = if (duration > 0) {

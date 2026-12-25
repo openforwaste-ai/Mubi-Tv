@@ -6,6 +6,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -182,7 +184,11 @@ internal class CinemaCardVisualNode(
             val alpha = (motion?.lift?.value ?: if (focused) 1f else 0f).coerceIn(0f, 1f)
             if (alpha > 0.01f) {
                 val outline = shape.createOutline(size, layoutDirection, this)
-                drawOutline(outline, Color.White.copy(alpha = alpha), style = Stroke(3.5.dp.toPx()))
+                drawOutline(
+                    outline = outline,
+                    brush = SolidColor(Color.White.copy(alpha = alpha)),
+                    style = Stroke(3.5.dp.toPx())
+                )
             }
         }
     }

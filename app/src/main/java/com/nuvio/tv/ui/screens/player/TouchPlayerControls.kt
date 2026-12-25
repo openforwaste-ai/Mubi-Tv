@@ -74,7 +74,18 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.nuvio.tv.domain.model.Video
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusable
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 import com.nuvio.tv.ui.screens.detail.formatReleaseDate
+import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
@@ -155,9 +166,9 @@ private fun RoundIconButton(
 
 /** Large outlined play/pause (the reference center button): white ring, dark fill. */
 @Composable
-private fun BigPlayPause(playing: Boolean, buttonSize: androidx.compose.ui.unit.Dp = 84.dp, onClick: () -> Unit) {
+private fun BigPlayPause(playing: Boolean, buttonSize: androidx.compose.ui.unit.Dp = 84.dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        Modifier.size(buttonSize)
+        modifier.size(buttonSize)
             .clip(CircleShape)
             .background(Color(0x99000000))
             .border(2.dp, Color.White, CircleShape)
@@ -448,6 +459,13 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val audio = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var visible by remember { mutableStateOf(false) }
+    // TV builds drive this touch chrome with D-pad/mouse instead of taps.
+    val tvBuild = isTvFlavorBuild
+    val rootFocusRequester = remember { FocusRequester() }
+    val playFocusRequester = remember { FocusRequester() }
+    var rootSelfFocused by remember { mutableStateOf(false) }
+    var seekBarFocused by remember { mutableStateOf(false) }
+    var showControlsForRemote by remember { mutableStateOf(false) }
     var drag by remember { mutableStateOf<Float?>(null) }
     var touches by remember { mutableIntStateOf(0) }
     var hudShow by remember { mutableStateOf(false) }
@@ -551,6 +569,23 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             visible = false
         }
     }
+    // TV builds: anchor focus on the root so remote keys always land here,
+    // and move focus to play whenever the controls are shown by remote or
+    // a settings panel closes.
+    LaunchedEffect(Unit) {
+        if (tvBuild) runCatching { rootFocusRequester.requestFocus() }
+    }
+    LaunchedEffect(visible) {
+        if (tvBuild && visible && showControlsForRemote) {
+            showControlsForRemote = false
+            playFocusRequester.requestFocusAfterFrames()
+        }
+    }
+    LaunchedEffect(panelOpen) {
+        if (tvBuild && !panelOpen && visible) {
+            playFocusRequester.requestFocusAfterFrames()
+        }
+    }
     fun send(event: PlayerEvent) {
         touches++
         viewModel.onEvent(event)
@@ -596,6 +631,35 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
 
     Box(
         modifier
+            .then(
+                if (tvBuild) Modifier
+                    .focusRequester(rootFocusRequester)
+                    .focusable()
+                    .onFocusChanged { focusState ->
+                        rootSelfFocused = focusState.isFocused
+                        if (focusState.hasFocus) touches++
+                    }
+                    .onPreviewKeyEvent { event ->
+                        when {
+                            event.type != KeyEventType.KeyDown -> false
+                            event.key == Key.Back -> false
+                            state.showSubtitleDelayOverlay -> false
+                            !visible -> {
+                                visible = true
+                                showControlsForRemote = true
+                                touches++
+                                true
+                            }
+                            rootSelfFocused &&
+                                (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
+                                runCatching { playFocusRequester.requestFocus() }
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                else Modifier
+            )
             .pointerInput(locked) {
                 detectTapGestures(
                     onTap = {
@@ -812,7 +876,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     send(PlayerEvent.OnSeekBy(-10_000L))
                 }
             }
-            BigPlayPause(state.isPlaying, buttonSize = if (compact) 64.dp else 84.dp) { send(PlayerEvent.OnPlayPause) }
+            BigPlayPause(state.isPlaying, buttonSize = if (compact) 64.dp else 84.dp, modifier = Modifier.then(if (tvBuild) Modifier.focusRequester(playFocusRequester) else Modifier)) { send(PlayerEvent.OnPlayPause) }
             if (state.skipButtonEnabled) {
                 SeekCircleButton("+10s", compact) {
                     send(PlayerEvent.OnSeekBy(10_000L))
@@ -885,7 +949,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         durationMs = duration,
                         bufferedPositionMs = timeline.bufferedPosition,
                         shownFraction = shownFraction,
-                        scrubbing = drag != null,
+                        scrubbing = drag != null || (tvBuild && seekBarFocused),
                         accent = accent,
                         segments = state.skipIntervals,
                         onScrubTo = { ms ->
@@ -898,7 +962,23 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             if (target != null && duration > 0) {
                                 send(PlayerEvent.OnSeekTo((target.coerceIn(0f, 1f) * duration).toLong()))
                             }
-                        }
+                        },
+                        modifier = Modifier.then(
+                            if (tvBuild) Modifier
+                                .focusable()
+                                .onFocusChanged { seekBarFocused = it.isFocused }
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type != KeyEventType.KeyDown) {
+                                        false
+                                    } else when (event.key) {
+                                        Key.DirectionLeft -> { send(PlayerEvent.OnSeekBy(-10_000L)); true }
+                                        Key.DirectionRight -> { send(PlayerEvent.OnSeekBy(10_000L)); true }
+                                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { send(PlayerEvent.OnPlayPause); true }
+                                        else -> false
+                                    }
+                                }
+                            else Modifier
+                        )
                     )
                 }
                 if (state.skipButtonEnabled) {
@@ -934,13 +1014,16 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left: lock toggle alone (or nothing).
-                BarIcon(
-                    if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                    if (locked) "Unlock controls" else "Lock controls"
-                ) {
-                    // Lock toggle: local state drives tap blocking; persisted flag mirrors it.
-                    viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
+                // Left: lock toggle alone (or nothing). Hidden on TV builds:
+                // a remote cannot perform the press-and-hold unlock.
+                if (!tvBuild) {
+                    BarIcon(
+                        if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                        if (locked) "Unlock controls" else "Lock controls"
+                    ) {
+                        // Lock toggle: local state drives tap blocking; persisted flag mirrors it.
+                        viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
+                    }
                 }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 0.dp),
@@ -976,10 +1059,12 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     BarIcon(Icons.Filled.AspectRatio, "Fit screen") { send(PlayerEvent.OnToggleAspectRatio) }
                     // Fullscreen button (far right, like the reference):
                     // expands the windowed box to fill the whole screen.
-                    BarIcon(
-                        if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                        if (isFullscreen) "Exit fullscreen" else "Fullscreen"
-                    ) { onToggleFullscreen() }
+                    if (!tvBuild) {
+                        BarIcon(
+                            if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                            if (isFullscreen) "Exit fullscreen" else "Fullscreen"
+                        ) { onToggleFullscreen() }
+                    }
                 }
             }
         }
