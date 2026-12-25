@@ -15,6 +15,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheUtil
 import androidx.media3.datasource.cache.CacheEvictor
 import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -55,6 +56,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.net.SocketTimeoutException
 import java.net.URLDecoder
@@ -80,6 +84,12 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
     @Volatile private var currentVodCacheUrl: String? = null
     @Volatile private var currentVodCacheResolvedUrl: String? = null
     @Volatile private var currentVodCacheActive: Boolean = false
+
+    // The stream the background fill-to-end downloads from, captured when its media source is built.
+    @Volatile private var fillStreamUrl: String? = null
+    @Volatile private var fillStreamHeaders: Map<String, String> = emptyMap()
+    @Volatile private var fillStreamCacheKey: String? = null
+    @Volatile private var fillStreamAdaptive: Boolean = false
 
     // Called on a loader thread with the url a progressive stream opened at after a redirect.
     @Volatile var onStreamRedirected: ((requestedUrl: String, resolvedUrl: String) -> Unit)? = null
@@ -158,6 +168,106 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                 // Prefetch is best-effort; playback falls back to network.
             }
         }
+    }
+
+    fun cancelStreamFill() {
+        fillJob?.cancel()
+        fillJob = null
+    }
+
+    /**
+     * Keeps downloading the current stream into the VOD disk cache from the
+     * playhead to the end of the file, for as long as playback continues.
+     * Playback alone only reads as far as its RAM buffer holds, so without
+     * this the download stalls once that buffer is full and the rest of the
+     * title never reaches disk. Runs on its own connection, in windows,
+     * skipping ranges already cached; a seek re-anchors it via the
+     * playhead provider. Best-effort like the prefetch above.
+     */
+    fun startStreamFillToEnd() {
+        fillJob?.cancel()
+        fillJob = null
+        if (!vodCacheEnabled || fillStreamAdaptive) return
+        val url = fillStreamUrl?.takeIf { it.isNotBlank() } ?: return
+        if (com.nuvio.tv.core.usenet.UsenetSidecar.isSessionUrl(url)) return
+        if (!shouldUseVodCache(url)) return
+        val cacheMaxBytes = resolveVodCacheMaxBytes()
+        if (cacheMaxBytes <= 0L) return
+        val cache = obtainVodCache(context, cacheMaxBytes) ?: return
+        val headers = fillStreamHeaders
+        val cacheKey = fillStreamCacheKey?.takeIf { it.isNotBlank() }
+        val spanKey = cacheKey ?: CacheUtil.generateKey(Uri.parse(url))
+        fillJob = vodCacheMaintenanceScope.launch {
+            try {
+                val upstreamFactory =
+                    PlayerPlaybackNetworking.createDataSourceFactory(context, sanitizeHeaders(headers))
+                val dataSource = buildVodCacheDataSourceFactory(upstreamFactory, cache).createDataSource()
+                try {
+                    var offset = runCatching { vodCachePlayheadBytesProvider?.invoke() }
+                        .getOrNull()?.coerceAtLeast(0L) ?: 0L
+                    val buffer = ByteArray(64 * 1024)
+                    var failures = 0
+                    while (isActive) {
+                        // Follow the playhead forward (a seek lands here) and skip cached spans.
+                        val playhead = runCatching { vodCachePlayheadBytesProvider?.invoke() }
+                            .getOrNull() ?: 0L
+                        if (playhead > offset) offset = playhead
+                        offset = skipCachedFillRange(cache, spanKey, offset)
+                        var totalRead = 0L
+                        try {
+                            val specBuilder = DataSpec.Builder()
+                                .setUri(url)
+                                .setPosition(offset)
+                                .setLength(STREAM_FILL_WINDOW_BYTES)
+                            cacheKey?.let { specBuilder.setKey(it) }
+                            dataSource.open(specBuilder.build())
+                            var remaining = STREAM_FILL_WINDOW_BYTES
+                            while (remaining > 0L && isActive) {
+                                val read = dataSource.read(
+                                    buffer, 0,
+                                    minOf(buffer.size.toLong(), remaining).toInt()
+                                )
+                                if (read <= 0) break
+                                remaining -= read
+                                totalRead += read
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            failures++
+                            if (failures > 8) break
+                            delay(3_000L)
+                            continue
+                        } finally {
+                            runCatching { dataSource.close() }
+                        }
+                        offset += totalRead
+                        failures = 0
+                        // A short window means the end of the stream (or a silent server).
+                        if (totalRead < STREAM_FILL_WINDOW_BYTES) break
+                    }
+                } finally {
+                    runCatching { dataSource.close() }
+                }
+            } catch (_: Exception) {
+                // Fill is best-effort; playback falls back to network.
+            }
+        }
+    }
+
+    // First offset at or after [offset] that is not already held in the cache under [key].
+    private fun skipCachedFillRange(cache: SimpleCache, key: String, offset: Long): Long {
+        val spans = try {
+            cache.getCachedSpans(key)
+        } catch (_: Exception) {
+            return offset
+        }
+        for (span in spans.sortedBy { it.start }) {
+            if (offset < span.start) break
+            val spanEnd = span.start + span.length
+            if (offset < spanEnd) return spanEnd
+        }
+        return offset
     }
 
     fun vodCacheStatsLabel(context: Context): String = if (configuredVodCacheMaxBytes <= 0L) {
@@ -250,6 +360,11 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         clearKeys: String? = null
     ): MediaSource {
         val sanitizedHeaders = sanitizeHeaders(headers)
+        // A new source owns the fill from here on; clear the old stream until this one's fields land below.
+        fillJob?.cancel()
+        fillJob = null
+        fillStreamUrl = null
+        fillStreamAdaptive = true
         // A Blu-ray folder plays its feature playlist, clip by clip.
         val playlist = (bluray as? BlurayPlaylistResolver.RemoteLayout.Playlist)?.let { it.segmentUrls to it.durationsMs }
             ?: BlurayPlaylistResolver.resolve(url)?.let { local -> local.segments.map { Uri.fromFile(it).toString() } to local.durationsMs }
@@ -372,6 +487,10 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         // 2. VOD disk cache (opt-in).
         val useVodCache = ENABLE_VOD_CACHE && vodCacheEnabled && !isHls && !isDash && shouldUseVodCache(url)
         currentVodCacheUrl = url
+        fillStreamUrl = url
+        fillStreamHeaders = headers
+        fillStreamCacheKey = cacheKey
+        fillStreamAdaptive = isHls || isDash
         currentVodCacheResolvedUrl = null
         vodCacheEvictor?.resetTrimAnchor()
         // Size the cache only when used; 0 means off or not enough free space (skip, stream direct).
@@ -520,6 +639,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
 
     fun shutdown() {
         cancelStreamPrefetch()
+        cancelStreamFill()
         ParallelRangeDataSource.releaseRetainedSession()
     }
 
@@ -682,6 +802,8 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         private val vodCacheWriteCounters = VodCacheWriteSink.Counters()
         @Volatile private var vodCacheEvictor: CountingCacheEvictor? = null
         @Volatile private var prefetchJob: Job? = null
+        @Volatile private var fillJob: Job? = null
+        private const val STREAM_FILL_WINDOW_BYTES = 64L * 1024L * 1024L
 
         // A header read at 0, the jump to a resume point and an mp4 index at the tail all look alike
         // as they arrive, so the window follows the playhead the controller reports instead.

@@ -1253,6 +1253,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                         seekSourceLogJob?.cancel()
                         seekSourceLogJob = scope.launch {
                             delay(SEEK_SOURCE_SETTLE_MS)
+                            // Re-anchor the fill-to-end download at the seek target.
+                            runCatching { mediaSourceFactory.startStreamFillToEnd() }
                             val heldForTitle = mediaSourceFactory.vodCacheBytesForKey(
                                 currentStreamCacheKey,
                                 currentStreamUrl
@@ -1282,6 +1284,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                         )
                         if (playbackState == Player.STATE_READY) {
                             mediaSourceFactory.unlockStartupPrefetch()
+                            // Keep filling the disk cache from the playhead to the end of the title.
+                            runCatching { mediaSourceFactory.startStreamFillToEnd() }
                         }
                         val playerDuration = duration
                         if (playerDuration > lastKnownDuration) { lastKnownDuration = playerDuration }
@@ -1507,6 +1511,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                                 "userPaused=$userPausedManually"
                         )
                         _uiState.update { it.copy(isPlaying = isPlaying) }
+                        // Downloading to the end of the title continues whether playing or paused.
+                        runCatching { mediaSourceFactory.startStreamFillToEnd() }
                         if (isPlaying) {
                             userPausedManually = false
                             cancelPauseOverlay()
@@ -1518,6 +1524,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                         } else {
                             if (userPausedManually) schedulePauseOverlay() else cancelPauseOverlay()
                             if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) {
+                                mediaSourceFactory.cancelStreamFill()
                                 stopProgressUpdates()
                             }
                             stopWatchProgressSaving()
