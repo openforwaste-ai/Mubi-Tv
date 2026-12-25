@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentLinkedDeque
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.PriorityBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadFactory
@@ -23,6 +24,7 @@ import java.util.concurrent.TimeUnit
 import com.nuvio.tv.data.local.PlayerSettings
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
 import androidx.media3.exoplayer.upstream.Allocation
@@ -75,6 +77,39 @@ internal class ParallelRangeDataSource(
             override fun initialValue(): ByteArray = ByteArray(READ_BUFFER_SIZE)
         }
 
+        /** A chunk download task ordered by distance from the playhead:
+         *  the chunk being played (distance ~0) is always taken by a
+         *  worker before far-ahead chunks queued behind it. */
+        private class PrioritizedRunnable(
+            val priority: Long,
+            val sequence: Long,
+            val delegate: Runnable
+        ) : Runnable {
+            override fun run() = delegate.run()
+        }
+
+        private val runnableSequence = AtomicLong(0)
+
+        private val prioritizedRunnableComparator = Comparator<Runnable> { a, b ->
+            val pa = a as? PrioritizedRunnable
+            val pb = b as? PrioritizedRunnable
+            when {
+                pa != null && pb != null ->
+                    compareValuesBy(pa, pb, { it.priority }, { it.sequence })
+                pa != null -> -1
+                pb != null -> 1
+                else -> 0
+            }
+        }
+
+        private fun executeChunkTask(session: ChunkSession, chunkIndex: Long, task: () -> Unit) {
+            val readerIdx = session.lastReadChunkIndex
+            val priority = if (readerIdx >= 0L) chunkIndex - readerIdx else chunkIndex
+            sharedExecutor.execute(
+                PrioritizedRunnable(priority, runnableSequence.getAndIncrement(), Runnable { task() })
+            )
+        }
+
         private val sharedExecutor: ExecutorService by lazy {
             val threadFactory = ThreadFactory { runnable ->
                 Thread(runnable, "parallel-ds-worker").apply {
@@ -84,7 +119,7 @@ internal class ParallelRangeDataSource(
             }
             ThreadPoolExecutor(
                 32, 64, 60L, TimeUnit.SECONDS,
-                java.util.concurrent.LinkedBlockingQueue<Runnable>(),
+                PriorityBlockingQueue<Runnable>(64, prioritizedRunnableComparator),
                 threadFactory,
                 ThreadPoolExecutor.DiscardPolicy()
             ).apply {
@@ -1032,9 +1067,9 @@ internal class ParallelRangeDataSource(
         }
         Log.w(TAG, "RS_ESCALATE fired chunk=$chunkIndex waitMs=$waitedMs watermark=$watermark")
         val t0 = SystemClock.elapsedRealtime()
-        sharedExecutor.execute {
+        executeChunkTask(activeSession, chunkIndex) {
             try {
-                if (typed.isDone || typed.isCancelled || activeSession.abandoned.get()) return@execute
+                if (typed.isDone || typed.isCancelled || activeSession.abandoned.get()) return@executeChunkTask
                 val result = downloadChunkOnce(activeSession, chunkIndex, typed, allowStallRestart = false)
                 if (typed.complete(result)) {
                     Log.w(TAG, "RS_ESCALATE won chunk=$chunkIndex ms=${SystemClock.elapsedRealtime() - t0}")
@@ -1160,7 +1195,7 @@ internal class ParallelRangeDataSource(
             val future = CompletableFuture<DownloadedChunk>()
             activeSession.touch(chunkIndex)
             Log.d(TAG, "Scheduling chunk $chunkIndex")
-            sharedExecutor.execute {
+            executeChunkTask(activeSession, chunkIndex) {
                 try {
                     if (!future.isCancelled && !activeSession.abandoned.get()) {
                         val result = downloadChunk(activeSession, chunkIndex, future)
