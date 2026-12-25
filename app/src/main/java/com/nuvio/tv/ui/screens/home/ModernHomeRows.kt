@@ -620,27 +620,9 @@ internal fun ModernRowSection(
                 style = rowTitleStyleWithDir,
                 color = textColor
             )
-            if (canSeeAll) {
-                Spacer(Modifier.weight(1f))
-                // Clipbox-style "All" pill pinned to the row's end:
-                // the title carries no weight, so the spacer absorbs
-                // all free space and the pill sits flush right.
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(NuvioTheme.colors.SurfaceVariant)
-                        .clickable {
-                            onNavigateToCatalogSeeAll(seeAllCatalogId!!, seeAllAddonId!!, seeAllApiType!!)
-                        }
-                        .padding(horizontal = 16.dp, vertical = 7.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.subtitle_all),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = NuvioTheme.colors.TextPrimary
-                    )
-                }
-            }
+            // No heading "All" pill: it never reliably received focus
+            // or taps and stole an extra D-pad stop above the posters.
+            // See-all is the trailing card at the row end (like Grid).
         }
 
         val rowListState = rowListStates.getOrPut(row.key) {
@@ -1115,6 +1097,33 @@ internal fun ModernRowSection(
                                 } else {
                                     Modifier
                                 }
+                            )
+                        }
+                    }
+                }
+                if (canSeeAll) {
+                    item(key = "${row.key}_see_all") {
+                        val seeAllRequester = itemFocusRequesters.getOrPut(row.items.list.size) {
+                            FocusRequester()
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(portraitCatalogCardWidth)
+                                .height(portraitCatalogCardHeight)
+                                .clip(RoundedCornerShape(NuvioTheme.radii.md))
+                                .background(NuvioTheme.colors.SurfaceVariant)
+                                .focusRequester(seeAllRequester)
+                                .clickable {
+                                    onNavigateToCatalogSeeAll(
+                                        seeAllCatalogId!!, seeAllAddonId!!, seeAllApiType!!
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.subtitle_all),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = NuvioTheme.colors.TextPrimary
                             )
                         }
                     }

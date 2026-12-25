@@ -649,7 +649,10 @@ fun ClassicHomeContent(
                         modifier = if (cinema) Modifier.padding(bottom = CinemaRowGap) else Modifier,
                         showSeeAll = if (cinema) catalogRow.hasMore || catalogRow.items.size > shownRow.items.size
                         else catalogRow.hasMore || catalogRow.items.size >= 15,
-                        seeAllInHeading = !cinema,
+                        // See-all lives on the trailing poster card (like
+                        // Grid), not a heading pill: the pill was
+                        // unreachable/broken and stole a focus stop.
+                        seeAllInHeading = false,
                         catalogRow = shownRow,
                         posterCardStyle = classicCatalogPosterCardStyle,
                         showPosterLabels = uiState.posterLabelsEnabled,
