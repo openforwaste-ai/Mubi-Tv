@@ -18,9 +18,14 @@ import kotlinx.coroutines.flow.flowOf
  * platform quirk never blocks the UI.
  */
 fun Context.isNetworkOnline(): Boolean {
-    val manager = getSystemService(ConnectivityManager::class.java) ?: return true
+    val manager = connectivityManagerOrNull() ?: return true
     return runCatching { manager.isNetworkOnline() }.getOrDefault(true)
 }
+
+private fun Context.connectivityManagerOrNull(): ConnectivityManager? =
+    runCatching {
+        getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    }.getOrNull()
 
 private fun ConnectivityManager.isNetworkOnline(): Boolean {
     val network = activeNetwork ?: return false
@@ -40,8 +45,7 @@ private fun ConnectivityManager.isNetworkOnline(): Boolean {
  * VPN-only setups observable.
  */
 fun Context.observeNetworkOnline(): Flow<Boolean> {
-    val manager = getSystemService(ConnectivityManager::class.java)
-        ?: return flowOf(true)
+    val manager = connectivityManagerOrNull() ?: return flowOf(true)
     return callbackFlow {
         trySend(isNetworkOnline())
         val callback = object : ConnectivityManager.NetworkCallback() {
