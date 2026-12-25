@@ -506,6 +506,13 @@ class HomeStartupReviewFixesTest {
                     } else {
                         flowOf(NetworkResult.Loading, NetworkResult.Success(testRow("addon1", "cat1")))
                     }
+                },
+                // Keep the installed-addons collector out of this test: with no
+                // addons installed yet it must not overwrite addonsCache or run
+                // a full load (generation bump + queue clear) mid-test.
+                addonRepository = mockk(relaxed = true) {
+                    every { getInstalledAddons() } returns MutableStateFlow(emptyList())
+                    every { installedAddonsLoaded } returns MutableStateFlow(false)
                 }
             )
             viewModel._uiState.value = HomeUiState(
