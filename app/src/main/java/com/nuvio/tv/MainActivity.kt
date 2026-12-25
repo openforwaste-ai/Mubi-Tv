@@ -234,6 +234,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.BoxWithConstraints
 
 val LocalSidebarExpanded = compositionLocalOf { false }
 val LocalRootContentInset = compositionLocalOf { 0.dp }
@@ -1284,23 +1285,56 @@ open class MainActivity : ComponentActivity() {
                         }
                         Box(modifier = Modifier.fillMaxSize()) {
                             if (navTouch && (currentRoute in rootRoutes && currentRoute != Screen.Settings.route || currentRoute == Screen.Detail.route)) {
-                                com.nuvio.tv.ui.mobile.IconPillNav(
-                                    items = drawerItems,
-                                    selected = selectedDrawerRoute,
-                                    expanded = pillOn,
-                                    showToggle = showPillToggle,
-                                    onToggle = {
-                                        pillNav = !pillNav
-                                        sidebarPrefs.edit().putBoolean("pill_nav", pillNav).apply()
-                                    },
-                                    onClick = { route ->
-                                        navController.navigate(route) {
-                                            popUpTo(navController.graph.startDestinationId) { inclusive = route == Screen.Home.route }
-                                            launchSingleTop = true
-                                        }
-                                    },
-                                    modifier = Modifier.align(if (pillOn) androidx.compose.ui.Alignment.BottomCenter else androidx.compose.ui.Alignment.BottomStart).zIndex(10f)
-                                )
+                                if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && pillOn) {
+                                    // TV builds: the bar sits at the top (press Up to
+                                    // reach it), spans from 20% to 95% of the screen
+                                    // width, and keeps the phone bar's height.
+                                    androidx.compose.foundation.layout.BoxWithConstraints(
+                                        Modifier.align(androidx.compose.ui.Alignment.TopStart)
+                                            .fillMaxWidth()
+                                            .zIndex(10f)
+                                    ) {
+                                        com.nuvio.tv.ui.mobile.IconPillNav(
+                                            items = drawerItems,
+                                            selected = selectedDrawerRoute,
+                                            expanded = true,
+                                            showToggle = showPillToggle,
+                                            tvTopBar = true,
+                                            onToggle = {
+                                                pillNav = !pillNav
+                                                sidebarPrefs.edit().putBoolean("pill_nav", pillNav).apply()
+                                            },
+                                            onClick = { route ->
+                                                navController.navigate(route) {
+                                                    popUpTo(navController.graph.startDestinationId) { inclusive = route == Screen.Home.route }
+                                                    launchSingleTop = true
+                                                }
+                                            },
+                                            modifier = Modifier.padding(
+                                                start = maxWidth * 0.20f,
+                                                end = maxWidth * 0.05f
+                                            )
+                                        )
+                                    }
+                                } else {
+                                    com.nuvio.tv.ui.mobile.IconPillNav(
+                                        items = drawerItems,
+                                        selected = selectedDrawerRoute,
+                                        expanded = pillOn,
+                                        showToggle = showPillToggle,
+                                        onToggle = {
+                                            pillNav = !pillNav
+                                            sidebarPrefs.edit().putBoolean("pill_nav", pillNav).apply()
+                                        },
+                                        onClick = { route ->
+                                            navController.navigate(route) {
+                                                popUpTo(navController.graph.startDestinationId) { inclusive = route == Screen.Home.route }
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        modifier = Modifier.align(if (pillOn) androidx.compose.ui.Alignment.BottomCenter else androidx.compose.ui.Alignment.BottomStart).zIndex(10f)
+                                    )
+                                }
                             }
                             CompositionLocalProvider(
                                 LocalNavViewModelStoreOwner provides navViewModelStoreOwner,
@@ -1619,9 +1653,9 @@ private fun LegacySidebarScaffold(
     var legacyDrawerInteractionVersion by remember { mutableStateOf(0) }
 
 
-    BackHandler(enabled = currentRoute in rootRoutes && drawerState.currentValue == DrawerValue.Closed) {
+    BackHandler(enabled = currentRoute in rootRoutes && drawerState.currentValue == DrawerValue.Closed && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
         pendingSidebarFocusRequest = true
-        drawerState.setValue(DrawerValue.Open)
+        if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) drawerState.setValue(DrawerValue.Open)
     }
 
     BackHandler(enabled = currentRoute in rootRoutes && drawerState.currentValue == DrawerValue.Open) {
@@ -1750,12 +1784,14 @@ private fun LegacySidebarScaffold(
                                     }
                                 }
                             } else {
-                                BrandWordmark(
-                                    contentDescription = stringResource(R.string.app_name),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(42.dp)
-                                )
+                                if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+    BrandWordmark(
+                                        contentDescription = stringResource(R.string.app_name),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(42.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1828,7 +1864,7 @@ private fun LegacySidebarScaffold(
                             if (!longPressBackHeld.value) {
                                 longPressBackHeld.value = true
                                 pendingSidebarFocusRequest = true
-                                drawerState.setValue(DrawerValue.Open)
+                                if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) drawerState.setValue(DrawerValue.Open)
                             }
                             return@onPreviewKeyEvent true
                         }
@@ -1851,7 +1887,7 @@ private fun LegacySidebarScaffold(
                             true
                         } else {
                             pendingSidebarFocusRequest = true
-                            drawerState.setValue(DrawerValue.Open)
+                            if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) drawerState.setValue(DrawerValue.Open)
                             true
                         }
                     } else {
@@ -2038,7 +2074,7 @@ private fun ModernSidebarScaffold(
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
-    var isSidebarExpanded by remember(startExpanded) { mutableStateOf(startExpanded) }
+    var isSidebarExpanded by remember(startExpanded) { mutableStateOf(startExpanded && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) }
     var sidebarCollapsePending by remember { mutableStateOf(false) }
     var pendingContentFocusTransfer by remember { mutableStateOf(false) }
     var pendingSidebarFocusRequest by remember { mutableStateOf(false) }
@@ -2073,7 +2109,7 @@ private fun ModernSidebarScaffold(
                 onOpenSidebar = {
                     if (!isSidebarExpanded) {
                         sidebarFromProfile = true
-                        isSidebarExpanded = true
+                        if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) isSidebarExpanded = true
                         sidebarCollapsePending = false
                         pendingSidebarFocusRequest = true
                     }
@@ -2116,8 +2152,8 @@ private fun ModernSidebarScaffold(
         }
     }
 
-    BackHandler(enabled = currentRoute in rootRoutes && !isSidebarExpanded && !sidebarCollapsePending && !switcherOpen) {
-        isSidebarExpanded = true
+    BackHandler(enabled = currentRoute in rootRoutes && !isSidebarExpanded && !sidebarCollapsePending && !switcherOpen && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+        if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) isSidebarExpanded = true
         sidebarCollapsePending = false
         pendingSidebarFocusRequest = true
     }
@@ -2159,7 +2195,7 @@ private fun ModernSidebarScaffold(
     // Panel is always laid out at full expanded width; open/close is
     // purely a graphicsLayer transform (scale + alpha) so Compose never
     // re-layouts and haze doesn't re-render blur every frame.
-    val sidebarWidth = if (!showSidebar) NuvioTheme.spacing.none else if (sidebarVisible) openSidebarWidth else collapsedSidebarWidth
+    val sidebarWidth = if (!showSidebar) NuvioTheme.spacing.none else if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) collapsedSidebarWidth else if (sidebarVisible) openSidebarWidth else collapsedSidebarWidth
     val animationDuration = if (sidebarVisible) 400 else 300
     val animationEasing = if (sidebarVisible) FastOutSlowInEasing else FastOutLinearInEasing
 
@@ -2276,7 +2312,7 @@ private fun ModernSidebarScaffold(
                         ) {
                             if (!longPressBackHeld.value) {
                                 longPressBackHeld.value = true
-                                isSidebarExpanded = true
+                                if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) isSidebarExpanded = true
                                 sidebarCollapsePending = false
                                 pendingSidebarFocusRequest = true
                             }
@@ -2316,7 +2352,7 @@ private fun ModernSidebarScaffold(
                             if (focusManager.moveFocus(if (isRtl) FocusDirection.Right else FocusDirection.Left)) {
                                 true
                             } else {
-                                isSidebarExpanded = true
+                                if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) isSidebarExpanded = true
                                 sidebarCollapsePending = false
                                 pendingSidebarFocusRequest = true
                                 true
@@ -2496,7 +2532,7 @@ private fun ModernSidebarScaffold(
                     label = selectedDrawerItem.label,
                     iconRes = selectedDrawerItem.iconRes,
                     icon = selectedDrawerItem.icon,
-                    iconOnly = isFloatingPillIconOnly && !keepFloatingPillExpanded,
+                    iconOnly = com.nuvio.tv.ui.mobile.isTvFlavorBuild || (isFloatingPillIconOnly && !keepFloatingPillExpanded),
                     blurEnabled = modernSidebarBlurEnabled,
                     hazeState = if (modernSidebarBlurEnabled) sidebarHazeState else null,
                     modifier = Modifier
@@ -2516,7 +2552,7 @@ private fun ModernSidebarScaffold(
                             transformOrigin = TransformOrigin(0f, 0f)
                         },
                     onExpand = {
-                        isSidebarExpanded = true
+                        if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) isSidebarExpanded = true
                         sidebarCollapsePending = false
                         pendingSidebarFocusRequest = true
                     }

@@ -109,6 +109,7 @@ import com.nuvio.tv.ui.util.rememberLongPressKeyTracker
 import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.rememberRawSvgPainter
 import java.util.Locale
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 
 private const val MAX_VISIBLE_HERO_GENRES = 6
 
@@ -716,7 +717,15 @@ internal fun PlayButton(
         shape = ButtonDefaults.shape(
             shape = RoundedCornerShape(NuvioTheme.spacing.xxl)
         ),
-        border = if (cinema) {
+        border = if (isTvFlavorBuild) {
+            ButtonDefaults.border(
+                border = if (cinema) cinemaGlassBorder(RoundedCornerShape(NuvioTheme.spacing.xxl)) else Border.None,
+                focusedBorder = Border(
+                    border = BorderStroke(3.dp, Color.White),
+                    shape = RoundedCornerShape(NuvioTheme.spacing.xxl)
+                )
+            )
+        } else if (cinema) {
             ButtonDefaults.border(
                 border = cinemaGlassBorder(RoundedCornerShape(NuvioTheme.spacing.xxl)),
                 focusedBorder = if (framed) cinemaGlassBorder(RoundedCornerShape(NuvioTheme.spacing.xxl)) else Border.None
@@ -727,7 +736,9 @@ internal fun PlayButton(
                 shape = RoundedCornerShape(NuvioTheme.spacing.xxl)
             )
         ),
-        scale = if (cinema) {
+        scale = if (isTvFlavorBuild) {
+            ButtonDefaults.scale(focusedScale = 1.1f, pressedScale = 0.96f)
+        } else if (cinema) {
             ButtonDefaults.scale(focusedScale = if (framed) 1f else CinemaTokens.BUTTON_FOCUS_SCALE, pressedScale = CinemaTokens.PRESSED_SCALE)
         } else {
             ButtonDefaults.scale()
@@ -789,11 +800,16 @@ private fun ActionIconButtonPainter(
             .focusProperties { up = upTarget },
         colors = IconButtonDefaults.colors(
             containerColor = if (cinema) CinemaTokens.GlassControl else NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary,
+            focusedContainerColor = if (isTvFlavorBuild) Color.White else if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary,
             contentColor = NuvioTheme.colors.TextPrimary,
-            focusedContentColor = if (cinema) CinemaTokens.TextOnLight else NuvioTheme.colors.OnSecondary
+            focusedContentColor = if (isTvFlavorBuild) Color.Black else if (cinema) CinemaTokens.TextOnLight else NuvioTheme.colors.OnSecondary
         ),
-        border = if (cinema) {
+        border = if (isTvFlavorBuild) {
+            IconButtonDefaults.border(
+                border = if (cinema) cinemaGlassBorder(CircleShape) else Border.None,
+                focusedBorder = Border(BorderStroke(3.dp, Color.White), CircleShape)
+            )
+        } else if (cinema) {
             IconButtonDefaults.border(border = cinemaGlassBorder(CircleShape), focusedBorder = Border.None)
         } else IconButtonDefaults.border(
             focusedBorder = Border(
@@ -801,7 +817,9 @@ private fun ActionIconButtonPainter(
                 shape = CircleShape
             )
         ),
-        scale = if (cinema) {
+        scale = if (isTvFlavorBuild) {
+            IconButtonDefaults.scale(focusedScale = 1.15f, pressedScale = 0.94f)
+        } else if (cinema) {
             IconButtonDefaults.scale(focusedScale = 1f + 4f / 33f, pressedScale = CinemaTokens.PRESSED_SCALE)
         } else {
             IconButtonDefaults.scale()
@@ -903,11 +921,16 @@ private fun ActionIconButton(
                 selected -> selectedContainerColor
                 else -> NuvioTheme.colors.BackgroundCard
             },
-            focusedContainerColor = if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary,
+            focusedContainerColor = if (isTvFlavorBuild) Color.White else if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary,
             contentColor = if (selected && !cinema) selectedContentColor else NuvioTheme.colors.TextPrimary,
-            focusedContentColor = if (cinema) CinemaTokens.TextOnLight else NuvioTheme.colors.OnSecondary
+            focusedContentColor = if (isTvFlavorBuild) Color.Black else if (cinema) CinemaTokens.TextOnLight else NuvioTheme.colors.OnSecondary
         ),
-        border = if (cinema) {
+        border = if (isTvFlavorBuild) {
+            IconButtonDefaults.border(
+                border = if (cinema) cinemaGlassBorder(CircleShape) else Border.None,
+                focusedBorder = Border(BorderStroke(3.dp, Color.White), CircleShape)
+            )
+        } else if (cinema) {
             IconButtonDefaults.border(border = cinemaGlassBorder(CircleShape), focusedBorder = Border.None)
         } else IconButtonDefaults.border(
             focusedBorder = Border(
@@ -915,7 +938,9 @@ private fun ActionIconButton(
                 shape = CircleShape
             )
         ),
-        scale = if (cinema) {
+        scale = if (isTvFlavorBuild) {
+            IconButtonDefaults.scale(focusedScale = 1.15f, pressedScale = 0.94f)
+        } else if (cinema) {
             IconButtonDefaults.scale(focusedScale = 1f + 4f / 33f, pressedScale = CinemaTokens.PRESSED_SCALE)
         } else {
             IconButtonDefaults.scale()

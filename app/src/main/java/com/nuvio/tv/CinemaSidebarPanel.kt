@@ -95,6 +95,7 @@ import com.nuvio.tv.ui.theme.CinemaIcons
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.theme.InterFamily
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 
 // Everything below is placed from the corner of the screen, in dp.
 private val LabelLeft = 30.dp
@@ -168,7 +169,7 @@ internal fun CinemaSidebar(
     val visible = expanded || switcherOpen || (settled && !place.hidden)
     val shown = animateFloatAsState(if (visible) 1f else 0f, CinemaTokens.sidebar, label = "placeShown")
     val lit = animateFloatAsState(
-        if (place.labelFocused && !expanded && !switcherOpen) 1f else 0f, tween(140), label = "placeLit"
+        if (!isTvFlavorBuild && place.labelFocused && !expanded && !switcherOpen) 1f else 0f, tween(140), label = "placeLit"
     )
     val glassIn = animateFloatAsState(if (glass.value != null) 1f else 0f, tween(90), label = "sidebarGlass")
     val profileFocused = expanded && focusedIndex == drawerItems.size
@@ -289,7 +290,7 @@ internal fun CinemaSidebar(
                 Icon(
                     if (switcherOpen) CinemaIcons.Person else sidebarIcon(section),
                     contentDescription = null,
-                    tint = if (place.labelFocused && !expanded) ItemInkLit else Color.White,
+                    tint = if (!isTvFlavorBuild && place.labelFocused && !expanded) ItemInkLit else Color.White,
                     modifier = Modifier.size(14.dp)
                 )
             }
@@ -338,7 +339,7 @@ internal fun CinemaSidebar(
             style = titleStyle,
             color = when {
                 switcherOpen -> Color.White.copy(alpha = 0.55f)
-                place.labelFocused && !expanded -> Color(0xFF0C0D10)
+                !isTvFlavorBuild && place.labelFocused && !expanded -> Color(0xFF0C0D10)
                 else -> Color.White
             },
             maxLines = 1,

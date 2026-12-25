@@ -66,6 +66,8 @@ import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.util.BlurTransformation
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import java.util.Locale
+import androidx.compose.foundation.border
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 
 private val EpisodeShape = RoundedCornerShape(10.dp)
 private val TimeStyle = cinemaText(10.5f, 13f)
@@ -139,6 +141,7 @@ internal fun CinemaEpisode(
                     canFocus = focusEnabled
                     if (upFocusRequester != null) up = upFocusRequester
                 }
+                .then(if (isTvFlavorBuild && pictureFocused) Modifier.border(3.dp, Color.White, EpisodeShape) else Modifier)
                 .semantics { contentDescription = "$label, $title" }
         ) {
             CardPicture(request.takeUnless { episode.thumbnail.isNullOrBlank() }, null)

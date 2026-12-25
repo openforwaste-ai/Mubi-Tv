@@ -144,6 +144,7 @@ import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import com.nuvio.tv.ui.util.SmoothDownscaleTransformation
 import com.nuvio.tv.ui.util.rememberLongPressKeyTracker
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 
 private const val EPISODE_CARD_CONTENT_TYPE = "episode_card"
 private const val EPISODE_SCROLL_REPEAT_THROTTLE_MS = 80L
@@ -367,7 +368,7 @@ private fun SeasonTab(
             shape = tabShape
         )
     )
-    val tabScale = CardDefaults.scale(focusedScale = 1.0f)
+    val tabScale = CardDefaults.scale(focusedScale = if (isTvFlavorBuild) 1.12f else 1.0f)
     val textSecondary = NuvioTheme.extendedColors.textSecondary
     var isFocused by remember { mutableStateOf(false) }
     var longPressTriggered by remember { mutableStateOf(false) }
@@ -385,7 +386,7 @@ private fun SeasonTab(
     )
     val textColor by animateColorAsState(
         targetValue = when {
-            isFocused -> if (cinema) CinemaTokens.TextOnLight else NuvioTheme.colors.OnSecondary
+            isFocused -> if (isTvFlavorBuild) Color.Black else if (cinema) CinemaTokens.TextOnLight else NuvioTheme.colors.OnSecondary
             isSelected -> NuvioTheme.colors.TextPrimary
             cinema -> Color.White.copy(alpha = 0.42f)
             else -> textSecondary
@@ -458,7 +459,7 @@ private fun SeasonTab(
             shape = CardDefaults.shape(shape = tabShape),
             colors = CardDefaults.colors(
                 containerColor = containerColor,
-                focusedContainerColor = if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary
+                focusedContainerColor = if (isTvFlavorBuild) Color.White else if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary
             ),
             border = if (isPosterMode && isSelected && !rowHasFocus) selectedPosterTabBorder else tabBorder,
             scale = tabScale
@@ -741,6 +742,8 @@ fun EpisodesRow(
     // cards drawn over (hiding) the controls.
     Column {
     if (touchControls && dedupedEpisodes.isNotEmpty()) {
+        var sortChipFocused by remember { mutableStateOf(false) }
+        var gridChipFocused by remember { mutableStateOf(false) }
         Row(
             Modifier.fillMaxWidth()
                 .padding(horizontal = cardMetrics.rowHorizontalPadding, vertical = 6.dp),
@@ -757,7 +760,8 @@ fun EpisodesRow(
             )
             Box(
                 Modifier.clip(RoundedCornerShape(10.dp))
-                    .background(NuvioTheme.colors.SurfaceVariant)
+                    .background(if (isTvFlavorBuild && sortChipFocused) Color.White else NuvioTheme.colors.SurfaceVariant)
+                    .onFocusChanged { sortChipFocused = it.isFocused }
                     .clickable {
                         // Capture the visible window before the flip so
                         // the restore effect can put the row back at the
@@ -772,23 +776,25 @@ fun EpisodesRow(
             ) {
                 Text(
                     text = if (sortNewestFirst) "\u2193 Newest" else "\u2191 Oldest",
-                    color = NuvioTheme.colors.TextPrimary,
+                    color = if (isTvFlavorBuild && sortChipFocused) Color.Black else NuvioTheme.colors.TextPrimary,
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
             Box(
                 Modifier.size(38.dp).clip(RoundedCornerShape(10.dp))
                     .background(
-                        if (gridMode) NuvioTheme.colors.SurfaceVariant
+                        if (isTvFlavorBuild && gridChipFocused) Color.White
+                        else if (gridMode) NuvioTheme.colors.SurfaceVariant
                         else NuvioTheme.colors.SurfaceVariant.copy(alpha = 0.55f)
                     )
+                    .onFocusChanged { gridChipFocused = it.isFocused }
                     .clickable { gridMode = !gridMode },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     Icons.Filled.Apps,
                     contentDescription = "Episode numbers grid",
-                    tint = NuvioTheme.colors.TextPrimary,
+                    tint = if (isTvFlavorBuild && gridChipFocused) Color.Black else NuvioTheme.colors.TextPrimary,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -812,9 +818,11 @@ fun EpisodesRow(
                 val fraction = progress?.let { pr ->
                     if (pr.duration > 0) (pr.position.toFloat() / pr.duration).coerceIn(0f, 1f) else 0f
                 } ?: 0f
+                var cellFocused by remember(episode.id) { mutableStateOf(false) }
                 Box(
                     Modifier.clip(RoundedCornerShape(10.dp))
-                        .background(NuvioTheme.colors.SurfaceVariant)
+                        .background(if (isTvFlavorBuild && cellFocused) Color.White else NuvioTheme.colors.SurfaceVariant)
+                        .onFocusChanged { cellFocused = it.isFocused }
                         .combinedClickable(
                             onClick = { if (canPlayEpisode(episode)) onEpisodeClick(episode) },
                             onLongClick = { optionsEpisode = episode }
@@ -825,7 +833,7 @@ fun EpisodesRow(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = episode.episode?.toString() ?: "?",
-                            color = if (isWatched) NuvioTheme.colors.TextSecondary else NuvioTheme.colors.TextPrimary,
+                            color = if (isTvFlavorBuild && cellFocused) Color.Black else if (isWatched) NuvioTheme.colors.TextSecondary else NuvioTheme.colors.TextPrimary,
                             style = MaterialTheme.typography.bodyMedium
                         )
                         if (fraction > 0f && !isWatched) {
@@ -1229,7 +1237,7 @@ private fun EpisodeCard(
 
     val primaryColor = NuvioTheme.colors.Secondary
     val textPrimary = NuvioTheme.colors.TextPrimary
-    val focusRingBorder = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
+    val focusRingBorder = if (isTvFlavorBuild) BorderStroke(3.dp, Color.White) else NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
 
     LightweightCard(
         onClick = {

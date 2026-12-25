@@ -38,6 +38,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.nuvio.tv.DrawerItem
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.font.FontWeight
 
 @Composable
 fun isTouchDevice(): Boolean {
@@ -163,35 +172,50 @@ private fun PillIcon(item: DrawerItem, tint: Color) {
 @Composable
 fun IconPillNav(
     items: List<DrawerItem>, selected: String?, expanded: Boolean, showToggle: Boolean = true,
-    onToggle: () -> Unit, onClick: (String) -> Unit, modifier: Modifier = Modifier
+    onToggle: () -> Unit, onClick: (String) -> Unit, modifier: Modifier = Modifier,
+    tvTopBar: Boolean = false
 ) {
     if (!expanded) return
     Row(
         modifier.padding(12.dp).clip(RoundedCornerShape(50)).background(Color(0xF01E1E20))
-            .horizontalScroll(rememberScrollState()).padding(6.dp),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
+            .then(if (tvTopBar) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()))
+            .padding(6.dp),
+        horizontalArrangement = if (tvTopBar) androidx.compose.foundation.layout.Arrangement.SpaceEvenly
+            else androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         items.forEach { item ->
             val on = item.route == selected
-            val tint = if (on) Color.Black else Color.White
+            var focused by remember(item.route) { mutableStateOf(false) }
+            val hot = tvTopBar && focused
+            val showActive = on || hot
+            val tint = if (showActive) Color.Black else Color.White
+            val itemScale by animateFloatAsState(if (hot) 1.12f else 1f, tween(120), label = "pillItemScale")
             Row(
-                Modifier.clip(RoundedCornerShape(50)).background(if (on) Color.White else Color.Transparent)
+                Modifier.clip(RoundedCornerShape(50)).background(if (showActive) Color.White else Color.Transparent)
+                    .graphicsLayer { scaleX = itemScale; scaleY = itemScale }
+                    .onFocusChanged { focused = it.isFocused }
                     .clickable { onClick(item.route) }.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PillIcon(item, tint)
-                if (on) {
+                if (showActive) {
                     Spacer(Modifier.width(8.dp))
-                    Text(item.label, color = tint, fontSize = 14.sp)
+                    Text(item.label, color = tint, fontSize = 14.sp, fontWeight = if (hot) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }
         if (showToggle) {
+            var toggleFocused by remember { mutableStateOf(false) }
+            val toggleHot = tvTopBar && toggleFocused
+            val toggleScale by animateFloatAsState(if (toggleHot) 1.12f else 1f, tween(120), label = "pillToggleScale")
             Row(
-                Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onToggle).padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.clip(RoundedCornerShape(50)).background(if (toggleHot) Color.White else Color.Transparent)
+                    .graphicsLayer { scaleX = toggleScale; scaleY = toggleScale }
+                    .onFocusChanged { toggleFocused = it.isFocused }
+                    .clickable(onClick = onToggle).padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
-            ) { Icon(SidebarGlyph, null, Modifier.size(22.dp), Color.White) }
+            ) { Icon(SidebarGlyph, null, Modifier.size(22.dp), if (toggleHot) Color.Black else Color.White) }
         }
     }
 }

@@ -94,6 +94,8 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -127,18 +129,24 @@ private fun wallClockEndsIn(remainingMs: Long, speed: Float): String {
 private fun SeekCircleButton(
     label: String,
     compact: Boolean,
+    tvBuild: Boolean = false,
     onClick: () -> Unit
 ) {
+    var focused by remember { mutableStateOf(false) }
+    val hot = tvBuild && focused
+    val scale by animateFloatAsState(if (hot) 1.15f else 1f, tween(120), label = "seekCircleScale")
     Box(
         Modifier
             .size(if (compact) 48.dp else 56.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
-            .background(Color(0xCC000000))
-            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .background(if (hot) Color.White else Color(0xCC000000))
+            .border(if (hot) 2.dp else 1.dp, if (hot) Color.Black else Color.White.copy(alpha = 0.22f), CircleShape)
+            .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White, fontSize = if (compact) 11.sp else 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = if (hot) Color.Black else Color.White, fontSize = if (compact) 11.sp else 13.sp, fontWeight = if (hot) FontWeight.Bold else FontWeight.SemiBold)
     }
 }
 
@@ -149,14 +157,24 @@ private fun RoundIconButton(
     desc: String,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    tvBuild: Boolean = false,
     onClick: () -> Unit
 ) {
-    val tint = if (enabled) Color.White else Color.White.copy(alpha = 0.35f)
+    var focused by remember { mutableStateOf(false) }
+    val hot = tvBuild && focused && enabled
+    val scale by animateFloatAsState(if (hot) 1.15f else 1f, tween(120), label = "roundIconScale")
+    val tint = when {
+        hot -> Color.Black
+        enabled -> Color.White
+        else -> Color.White.copy(alpha = 0.35f)
+    }
     Box(
         modifier
             .size(56.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
-            .background(Color(0xCC000000))
+            .background(if (hot) Color.White else Color(0xCC000000))
+            .onFocusChanged { focused = it.isFocused }
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -166,24 +184,30 @@ private fun RoundIconButton(
 
 /** Large outlined play/pause (the reference center button): white ring, dark fill. */
 @Composable
-private fun BigPlayPause(playing: Boolean, buttonSize: androidx.compose.ui.unit.Dp = 84.dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun BigPlayPause(playing: Boolean, buttonSize: androidx.compose.ui.unit.Dp = 84.dp, modifier: Modifier = Modifier, tvBuild: Boolean = false, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val hot = tvBuild && focused
+    val scale by animateFloatAsState(if (hot) 1.12f else 1f, tween(120), label = "bigPlayScale")
+    val glyph = if (hot) Color.Black else Color.White
     Box(
         modifier.size(buttonSize)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
-            .background(Color(0x99000000))
-            .border(2.dp, Color.White, CircleShape)
+            .background(if (hot) Color.White else Color(0x99000000))
+            .border(if (hot) 3.dp else 2.dp, if (hot) Color.Black else Color.White, CircleShape)
+            .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         if (playing) {
             Canvas(Modifier.size(buttonSize * 0.4f)) {
-                drawRect(Color.White, Offset(size.width * 0.12f, 0f), Size(size.width * 0.28f, size.height))
-                drawRect(Color.White, Offset(size.width * 0.60f, 0f), Size(size.width * 0.28f, size.height))
+                drawRect(glyph, Offset(size.width * 0.12f, 0f), Size(size.width * 0.28f, size.height))
+                drawRect(glyph, Offset(size.width * 0.60f, 0f), Size(size.width * 0.28f, size.height))
             }
         } else {
             Icon(
                 Icons.Filled.PlayArrow, "Play",
-                tint = Color.White,
+                tint = glyph,
                 modifier = Modifier.size(buttonSize * 0.48f)
             )
         }
@@ -291,17 +315,29 @@ private fun BarIcon(
     desc: String,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    tvBuild: Boolean = false,
     onClick: () -> Unit
 ) {
+    var focused by remember { mutableStateOf(false) }
+    val hot = tvBuild && focused && enabled
+    val scale by animateFloatAsState(if (hot) 1.15f else 1f, tween(120), label = "barIconScale")
     Box(
         modifier
             .size(48.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .then(if (tvBuild) Modifier.clip(RoundedCornerShape(50)) else Modifier)
+            .background(if (hot) Color.White else Color.Transparent)
+            .onFocusChanged { focused = it.isFocused }
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             icon, desc,
-            tint = if (enabled) Color.White else Color.White.copy(alpha = 0.38f),
+            tint = when {
+                hot -> Color.Black
+                enabled -> Color.White
+                else -> Color.White.copy(alpha = 0.38f)
+            },
             modifier = Modifier.size(24.dp)
         )
     }
@@ -465,6 +501,11 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val playFocusRequester = remember { FocusRequester() }
     var rootSelfFocused by remember { mutableStateOf(false) }
     var seekBarFocused by remember { mutableStateOf(false) }
+    var episodesBtnFocused by remember { mutableStateOf(false) }
+    var speedChipFocused by remember { mutableStateOf(false) }
+    var skipPillFocused by remember { mutableStateOf(false) }
+    var skipIntroFocused by remember { mutableStateOf(false) }
+    var skipDismissFocused by remember { mutableStateOf(false) }
     var showControlsForRemote by remember { mutableStateOf(false) }
     var drag by remember { mutableStateOf<Float?>(null) }
     var touches by remember { mutableIntStateOf(0) }
@@ -866,10 +907,15 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             // below already lists episodes); shown in fullscreen touch/TV.
             if (state.currentSeason != null && !windowed) {
                 Box(
-                    Modifier.size(48.dp).clickable { send(PlayerEvent.OnShowEpisodesPanel) },
+                    Modifier.size(48.dp)
+                        .clip(CircleShape)
+                        .background(if (tvBuild && episodesBtnFocused) Color.White else Color.Transparent)
+                        .then(if (tvBuild && episodesBtnFocused) Modifier.border(2.dp, Color.Black, CircleShape) else Modifier)
+                        .onFocusChanged { episodesBtnFocused = it.isFocused }
+                        .clickable { send(PlayerEvent.OnShowEpisodesPanel) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.List, "Episodes", tint = Color.White, modifier = Modifier.size(26.dp))
+                    Icon(Icons.AutoMirrored.Filled.List, "Episodes", tint = if (tvBuild && episodesBtnFocused) Color.Black else Color.White, modifier = Modifier.size(26.dp))
                 }
             }
         }
@@ -881,21 +927,21 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 24.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RoundIconButton(Icons.Filled.SkipPrevious, "Previous episode", enabled = hasPrevious) {
+            RoundIconButton(Icons.Filled.SkipPrevious, "Previous episode", enabled = hasPrevious, tvBuild = tvBuild) {
                 send(PlayerEvent.OnPreviousEpisode)
             }
             if (state.skipButtonEnabled) {
-                SeekCircleButton("-10s", compact) {
+                SeekCircleButton("-10s", compact, tvBuild = tvBuild) {
                     send(PlayerEvent.OnSeekBy(-10_000L))
                 }
             }
-            BigPlayPause(state.isPlaying, buttonSize = if (compact) 64.dp else 84.dp, modifier = Modifier.then(if (tvBuild) Modifier.focusRequester(playFocusRequester) else Modifier)) { send(PlayerEvent.OnPlayPause) }
+            BigPlayPause(state.isPlaying, buttonSize = if (compact) 64.dp else 84.dp, modifier = Modifier.then(if (tvBuild) Modifier.focusRequester(playFocusRequester) else Modifier), tvBuild = tvBuild) { send(PlayerEvent.OnPlayPause) }
             if (state.skipButtonEnabled) {
-                SeekCircleButton("+10s", compact) {
+                SeekCircleButton("+10s", compact, tvBuild = tvBuild) {
                     send(PlayerEvent.OnSeekBy(10_000L))
                 }
             }
-            RoundIconButton(Icons.Filled.SkipNext, "Next episode", enabled = hasNext) {
+            RoundIconButton(Icons.Filled.SkipNext, "Next episode", enabled = hasNext, tvBuild = tvBuild) {
                 send(PlayerEvent.OnNextEpisode)
             }
         }
@@ -926,6 +972,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     Box(
                         Modifier.clip(RoundedCornerShape(10.dp))
                             .background(Color.White.copy(alpha = 0.92f))
+                            .then(if (tvBuild && skipIntroFocused) Modifier.border(3.dp, Color.Black, RoundedCornerShape(10.dp)) else Modifier)
+                            .onFocusChanged { skipIntroFocused = it.isFocused }
                             .clickable { send(PlayerEvent.OnSkipIntro) }
                             .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
@@ -943,11 +991,12 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     Spacer(Modifier.width(8.dp))
                     Box(
                         Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.18f))
+                            .background(if (tvBuild && skipDismissFocused) Color.White else Color.White.copy(alpha = 0.18f))
+                            .onFocusChanged { skipDismissFocused = it.isFocused }
                             .clickable { send(PlayerEvent.OnDismissSkipIntro) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.Close, "Dismiss", tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Close, "Dismiss", tint = if (tvBuild && skipDismissFocused) Color.Black else Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -997,15 +1046,16 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 if (state.skipButtonEnabled) {
                     Box(
                         Modifier.clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                            .background(Color.Black.copy(alpha = 0.35f))
+                            .border(if (tvBuild && skipPillFocused) 2.dp else 1.dp, if (tvBuild && skipPillFocused) Color.Black else Color.White.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .background(if (tvBuild && skipPillFocused) Color.White else Color.Black.copy(alpha = 0.35f))
+                            .onFocusChanged { skipPillFocused = it.isFocused }
                             .clickable { send(PlayerEvent.OnSeekBy(skipMs)) }
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             "+${state.skipButtonSeconds.coerceIn(5, 300)}s",
-                            color = Color.White,
+                            color = if (tvBuild && skipPillFocused) Color.Black else Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -1032,7 +1082,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 if (!tvBuild) {
                     BarIcon(
                         if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                        if (locked) "Unlock controls" else "Lock controls"
+                        if (locked) "Unlock controls" else "Lock controls",
+                        tvBuild = tvBuild
                     ) {
                         // Lock toggle: local state drives tap blocking; persisted flag mirrors it.
                         viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
@@ -1042,40 +1093,45 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BarIcon(Icons.Filled.Subtitles, "Subtitles") { send(PlayerEvent.OnShowSubtitleOverlay) }
+                    BarIcon(Icons.Filled.Subtitles, "Subtitles", tvBuild = tvBuild) { send(PlayerEvent.OnShowSubtitleOverlay) }
                     // Playback speed chip: shows the current rate, opens the
                     // speed picker (0.25x-2x) shared with the audio settings.
                     Box(
                         Modifier.size(48.dp)
+                            .clip(CircleShape)
+                            .background(if (tvBuild && speedChipFocused) Color.White else Color.Transparent)
+                            .then(if (tvBuild && speedChipFocused) Modifier.border(2.dp, Color.Black, CircleShape) else Modifier)
+                            .onFocusChanged { speedChipFocused = it.isFocused }
                             .clickable { send(PlayerEvent.OnShowSpeedDialog) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             formatSpeedLabel(state.playbackSpeed),
-                            color = Color.White,
+                            color = if (tvBuild && speedChipFocused) Color.Black else Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                     // Audio-track symbol (not volume, not a gear): this
                     // button only opens the audio settings panel.
-                    BarIcon(Icons.Filled.Audiotrack, "Audio") { send(PlayerEvent.OnShowAudioOverlay) }
+                    BarIcon(Icons.Filled.Audiotrack, "Audio", tvBuild = tvBuild) { send(PlayerEvent.OnShowAudioOverlay) }
                     // Sources/servers button: opens the same source panel
                     // as the portrait pill, so the source can be changed
                     // from fullscreen too. Hidden in the windowed portrait
                     // player, where the source chips sit below the video.
                     if (!windowed) {
-                        BarIcon(Icons.Filled.Dns, "Sources") { send(PlayerEvent.OnShowSourcesPanel) }
+                        BarIcon(Icons.Filled.Dns, "Sources", tvBuild = tvBuild) { send(PlayerEvent.OnShowSourcesPanel) }
                     }
                     // Fit button: cycles the video resize mode (Fit / Fit
                     // Height / Cinema Zoom...), kept separate from fullscreen.
-                    BarIcon(Icons.Filled.AspectRatio, "Fit screen") { send(PlayerEvent.OnToggleAspectRatio) }
+                    BarIcon(Icons.Filled.AspectRatio, "Fit screen", tvBuild = tvBuild) { send(PlayerEvent.OnToggleAspectRatio) }
                     // Fullscreen button (far right, like the reference):
                     // expands the windowed box to fill the whole screen.
                     if (!tvBuild) {
                         BarIcon(
                             if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                            if (isFullscreen) "Exit fullscreen" else "Fullscreen"
+                            if (isFullscreen) "Exit fullscreen" else "Fullscreen",
+                            tvBuild = tvBuild
                         ) { onToggleFullscreen() }
                     }
                 }

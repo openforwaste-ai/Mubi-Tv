@@ -173,6 +173,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import androidx.compose.runtime.rememberCoroutineScope
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 
 private enum class RestoreTarget {
     HERO,
@@ -4344,21 +4345,21 @@ private fun PeopleSectionTabButton(
             },
         colors = CardDefaults.colors(
             containerColor = Color.Transparent,
-            focusedContainerColor = Color.Transparent
+            focusedContainerColor = if (isTvFlavorBuild) Color.White else Color.Transparent
         ),
         border = CardDefaults.border(
             focusedBorder = Border(
-                border = BorderStroke(NuvioTheme.spacing.none, Color.Transparent),
+                border = if (isTvFlavorBuild) BorderStroke(2.dp, Color.Black) else BorderStroke(NuvioTheme.spacing.none, Color.Transparent),
                 shape = RoundedCornerShape(NuvioTheme.radii.xl)
             )
         ),
-        scale = CardDefaults.scale(focusedScale = 1.03f)
+        scale = CardDefaults.scale(focusedScale = if (isTvFlavorBuild) 1.12f else 1.03f)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.titleLarge,
             color = when {
-                isFocused -> NuvioTheme.colors.TextPrimary
+                isFocused -> if (isTvFlavorBuild) Color.Black else NuvioTheme.colors.TextPrimary
                 selected -> NuvioTheme.colors.TextPrimary.copy(alpha = 0.92f)
                 else -> NuvioTheme.colors.TextPrimary.copy(alpha = 0.55f)
             },
