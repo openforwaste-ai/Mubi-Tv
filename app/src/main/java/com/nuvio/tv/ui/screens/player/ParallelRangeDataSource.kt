@@ -642,6 +642,23 @@ internal class ParallelRangeDataSource(
 
         val attachedSession = obtainSession(dataSpec.uri, dataSpec.httpRequestHeaders, chunkSize, sessionChunkCap, maxPoolSize, effectivePrefetchDepth)
         session = attachedSession
+        // Forward-only downloading: this open starts at the current play
+        // position, so cancel every chunk strictly behind it. Without
+        // this, chunks already in flight for a region the user just
+        // skipped over (e.g. seeking 10 minutes ahead) keep downloading
+        // in the background until memory-cap eviction notices. The
+        // chunk containing the play position is kept, and anything
+        // already written to the VOD disk cache is untouched.
+        val seekChunkIndex = position / chunkSize
+        if (seekChunkIndex > 0L) {
+            val behind = attachedSession.futures.keys.filter { it < seekChunkIndex }
+            if (behind.isNotEmpty()) {
+                synchronized(attachedSession) {
+                    behind.forEach { evictFuture(attachedSession, it, maxPoolSize) }
+                }
+                Log.i(TAG, "Pruned ${behind.size} chunk(s) behind playhead chunk $seekChunkIndex on open at $position")
+            }
+        }
         val warmLength = attachedSession.totalLength
         if (warmLength > 0L && dataSpec.position in 0 until warmLength) {
             resolvedUri = attachedSession.resolvedUri
