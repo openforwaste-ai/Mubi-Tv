@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Delete
@@ -905,7 +906,9 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                    BarIcon(Icons.Filled.Settings, "Settings") { send(PlayerEvent.OnShowAudioOverlay) }
+                    // Audio symbol, not a gear: this button only opens
+                    // the audio settings panel.
+                    BarIcon(Icons.Filled.VolumeUp, "Audio") { send(PlayerEvent.OnShowAudioOverlay) }
                     // Sources/servers button: opens the same source panel
                     // as the portrait pill, so the source can be changed
                     // from fullscreen too. Hidden in the windowed portrait

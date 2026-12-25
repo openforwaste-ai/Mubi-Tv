@@ -1216,7 +1216,10 @@ fun PlayerScreen(
         // box spans the full width. Landscape: the box height is capped at
         // 60% of the screen height (width follows the 16:9 ratio, centred).
         // TV (leanback) and the post-play shrink keep existing behaviour.
-        val isTouchUi = com.nuvio.tv.ui.mobile.isTouchDevice()
+        // Touch-capable includes leanback TVs with a touchscreen:
+        // they get the phone touch player (bottom bar,
+        // sources button, touch panels), not the old TV layout.
+        val isTouchUi = com.nuvio.tv.ui.mobile.isTouchCapableDevice()
         val windowedConfig = androidx.compose.ui.platform.LocalConfiguration.current
         val windowedIsPortrait = windowedConfig.orientation ==
             android.content.res.Configuration.ORIENTATION_PORTRAIT

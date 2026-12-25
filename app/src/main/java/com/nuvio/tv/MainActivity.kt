@@ -1253,7 +1253,10 @@ open class MainActivity : ComponentActivity() {
                                 sidebarPrefs.edit().putString(avatarKey, id).apply()
                             }
                         }
-                        val touch = com.nuvio.tv.ui.mobile.isTouchDevice()
+                        // Touch-capable includes leanback TVs with a
+                        // touchscreen: they get the phone bottom bar
+                        // and player instead of the wide TV sidebar.
+                        val touch = com.nuvio.tv.ui.mobile.isTouchCapableDevice()
                         var pillNav by remember { mutableStateOf(sidebarPrefs.getBoolean("pill_nav", true)) }
                         val pillOn = pillNav || mainUiPrefs.cinemaLayout
                         val switchRequest = com.nuvio.tv.ui.mobile.TouchUiBridge.switchRequest.intValue

@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.mobile
 
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,6 +46,21 @@ fun isTouchDevice(): Boolean {
     return !c.packageManager.hasSystemFeature("android.software.leanback") &&
         uiMode and Configuration.UI_MODE_TYPE_MASK != Configuration.UI_MODE_TYPE_TELEVISION
 }
+
+/**
+ * True when the device actually has a touchscreen, even when it also
+ * runs leanback (TV boxes with touch panels). Such devices get the
+ * phone/tablet touch UI -- bottom pill bar and touch player -- while
+ * pure remote-only TVs keep the TV UI because this stays false there.
+ */
+@Composable
+fun hasTouchscreen(): Boolean {
+    val c = LocalContext.current
+    return c.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+}
+
+@Composable
+fun isTouchCapableDevice(): Boolean = isTouchDevice() || hasTouchscreen()
 
 @Composable
 private fun Pill(label: String, on: Boolean, onClick: () -> Unit) {
