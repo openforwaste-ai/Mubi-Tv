@@ -857,9 +857,9 @@ fun <T> TvReorderList(
                                                                             val visibleTop = scrollState.value.toFloat()
                                                                             val edgePx = with(density) { 96.dp.toPx() }
                                                                             if (fingerContentY > visibleTop + viewport - edgePx && dy > 0f) {
-                                                                                scope.launch { scrollState.scrollBy(dy) }
+                                                                                scope.launch { scrollState.animateScrollBy(dy) }
                                                                             } else if (fingerContentY < visibleTop + edgePx && dy < 0f) {
-                                                                                scope.launch { scrollState.scrollBy(dy) }
+                                                                                scope.launch { scrollState.animateScrollBy(dy) }
                                                                             }
                                                                         }
                                                                     }
