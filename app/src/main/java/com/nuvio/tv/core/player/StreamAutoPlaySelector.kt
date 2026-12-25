@@ -480,7 +480,7 @@ object StreamAutoPlaySelector {
         return scored.minWithOrNull(
             compareBy<Scored> { candidate ->
                 if (candidate.stream.addonName.equals(preferredAddonName, ignoreCase = true)) 0 else 1
-            }.thenByDescending { it.score }.thenComparator(byRank)
+            }.thenByDescending { it.score }.thenComparator { left, right -> byRank.compare(left, right) }
         )?.stream
     }
 
