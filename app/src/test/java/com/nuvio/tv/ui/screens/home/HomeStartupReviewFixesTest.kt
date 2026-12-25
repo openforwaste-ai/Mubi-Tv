@@ -524,6 +524,15 @@ class HomeStartupReviewFixesTest {
                 viewModel.loadAll(lazyAddon)
             }
             advance(80)
+            // Completion can land on a real compute thread (the catalog-update
+            // dispatcher is Dispatchers.Default in production), so poll with
+            // virtual advances plus brief real waits instead of one fixed step.
+            var attempts = 0
+            while (attempts < 200 && !(viewModel.isQueuedAsLazy("cat1") && !viewModel._uiState.value.isLoading)) {
+                advance(80)
+                Thread.sleep(5)
+                attempts++
+            }
             assertTrue("startedByHero=$startedByHero", viewModel.isQueuedAsLazy("cat1"))
             assertTrue("startedByHero=$startedByHero", viewModel.hasPlaceholder("cat1"))
             assertFalse("The last discarded load must end the loader", viewModel._uiState.value.isLoading)
