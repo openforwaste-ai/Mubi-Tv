@@ -51,6 +51,7 @@ class AddonPreferences @Inject constructor(
     private val addonEnabledStatesKey = stringPreferencesKey("installed_addon_enabled_states")
     private val customStreamRemovedKey = booleanPreferencesKey("custom_stream_addons_removed_v1")
     private val penguPlaySeededKey = booleanPreferencesKey("penguplay_addon_seeded_v1")
+    private val penguPlayRemovedKey = booleanPreferencesKey("penguplay_addon_removed_v1")
     private val manifestSuffix = "/manifest.json"
 
     private fun canonicalizeUrl(url: String): String {
@@ -141,10 +142,17 @@ class AddonPreferences @Inject constructor(
      */
     suspend fun seedPenguPlayAddonIfNeeded() {
         val ds = store()
-        if (ds.data.first()[penguPlaySeededKey] == true) return
+        val snapshot = ds.data.first()
+        // An explicit in-app removal is respected forever; anything else
+        // (fresh install, a profile that never seeded, a legacy-list
+        // cleanup that dropped the URL) self-heals by re-adding it.
+        if (snapshot[penguPlayRemovedKey] == true) return
+        val normalizedUrl = canonicalizeUrl(penguPlayAddonUrl)
+        val alreadyPresent = getCurrentList(snapshot)
+            .any { canonicalizeUrl(it).equals(normalizedUrl, ignoreCase = true) }
+        if (alreadyPresent && snapshot[penguPlaySeededKey] == true) return
         ds.edit { preferences ->
             val current = getCurrentList(preferences)
-            val normalizedUrl = canonicalizeUrl(penguPlayAddonUrl)
             if (current.none { canonicalizeUrl(it).equals(normalizedUrl, ignoreCase = true) }) {
                 preferences[orderedUrlsKey] = gson.toJson(current + normalizedUrl)
                 val states = getCurrentEnabledStates(preferences).toMutableMap()
@@ -168,6 +176,9 @@ class AddonPreferences @Inject constructor(
             val states = getCurrentEnabledStates(preferences).toMutableMap()
             states[normalizedUrl] = true
             preferences[addonEnabledStatesKey] = gson.toJson(states)
+            if (normalizedUrl.equals(canonicalizeUrl(penguPlayAddonUrl), ignoreCase = true)) {
+                preferences.remove(penguPlayRemovedKey)
+            }
             changed = true
         }
         return changed
@@ -192,6 +203,9 @@ class AddonPreferences @Inject constructor(
             val states = getCurrentEnabledStates(preferences).toMutableMap()
             states.remove(normalizedUrl)
             preferences[addonEnabledStatesKey] = gson.toJson(states)
+            if (normalizedUrl.equals(canonicalizeUrl(penguPlayAddonUrl), ignoreCase = true)) {
+                preferences[penguPlayRemovedKey] = true
+            }
             changed = true
         }
         return changed
