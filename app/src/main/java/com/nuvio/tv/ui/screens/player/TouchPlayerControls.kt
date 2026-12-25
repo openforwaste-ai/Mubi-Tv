@@ -50,7 +50,7 @@ import androidx.compose.runtime.*
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.hapticfeedback.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -530,6 +530,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     var lastBufferedAdvanceUptime by remember { mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
     var downloadStalled by remember { mutableStateOf(false) }
     val downloadHaptics = LocalHapticFeedback.current
+    var downloadHoldJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     LaunchedEffect(timeline.bufferedPosition) {
         val now = android.os.SystemClock.uptimeMillis()
         val buffered = timeline.bufferedPosition
@@ -1016,40 +1017,40 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             .pointerInput(Unit) {
                                 awaitPointerEventScope {
                                     while (true) {
-                                        var downTimeMs = 0L
                                         var pressed = false
                                         while (!pressed) {
                                             val downEvent = awaitPointerEvent()
                                             val change = downEvent.changes.firstOrNull() ?: continue
                                             if (change.pressed && !change.previousPressed) {
                                                 change.consume()
-                                                downTimeMs = change.uptimeMillis
                                                 pressed = true
                                             }
                                         }
-                                        var firedReboot = false
+                                        // 3-second hold timer (launched
+                                        // outside the restricted scope):
+                                        // still pressed at 3s = reboot the
+                                        // dead downloaders only.
+                                        downloadHoldJob?.cancel()
+                                        downloadHoldJob = unlockScope.launch {
+                                            delay(3_000)
+                                            downloadHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            lastBufferedAdvanceUptime = android.os.SystemClock.uptimeMillis()
+                                            downloadStalled = false
+                                            send(PlayerEvent.OnWakeDownloadAhead(rebootDeadBots = true))
+                                        }
                                         var released = false
-                                        while (!released && !firedReboot) {
-                                            val event = kotlinx.coroutines.withTimeoutOrNull(100L) { awaitPointerEvent() }
-                                            val nowUptime = android.os.SystemClock.uptimeMillis()
-                                            if (nowUptime - downTimeMs >= 3_000L) {
-                                                firedReboot = true
-                                                downloadHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                lastBufferedAdvanceUptime = nowUptime
-                                                downloadStalled = false
-                                                send(PlayerEvent.OnWakeDownloadAhead(rebootDeadBots = true))
-                                                break
-                                            }
-                                            if (event == null) continue
-                                            val change = event.changes.firstOrNull() ?: continue
+                                        while (!released) {
+                                            val upEvent = awaitPointerEvent()
+                                            val change = upEvent.changes.firstOrNull() ?: continue
                                             if (!change.pressed && change.previousPressed) {
                                                 change.consume()
                                                 released = true
                                             }
                                         }
-                                        if (!firedReboot) {
+                                        if (downloadHoldJob?.isActive == true) {
                                             // Short tap: signal/check the
                                             // non-working bits only.
+                                            downloadHoldJob?.cancel()
                                             lastBufferedAdvanceUptime = android.os.SystemClock.uptimeMillis()
                                             downloadStalled = false
                                             send(PlayerEvent.OnWakeDownloadAhead(rebootDeadBots = false))
