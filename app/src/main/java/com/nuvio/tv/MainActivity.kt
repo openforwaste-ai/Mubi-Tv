@@ -1888,7 +1888,7 @@ private fun LegacySidebarButton(
     val backgroundColor by animateColorAsState(
         targetValue = when {
             isFocused -> NuvioTheme.colors.FocusBackground
-            expanded && selected -> NuvioTheme.colors.Secondary
+            expanded && selected -> Color.White
             else -> Color.Transparent
         },
         label = "legacySidebarItemBackground"
@@ -1896,7 +1896,7 @@ private fun LegacySidebarButton(
     val contentColor by animateColorAsState(
         targetValue = when {
             isFocused -> NuvioTheme.colors.TextPrimary
-            expanded && selected -> NuvioTheme.colors.OnSecondary
+            expanded && selected -> Color.Black
             else -> NuvioTheme.colors.TextSecondary
         },
         label = "legacySidebarItemContent"
@@ -1904,7 +1904,7 @@ private fun LegacySidebarButton(
     val iconTint by animateColorAsState(
         targetValue = when {
             isFocused -> NuvioTheme.colors.TextPrimary
-            expanded && selected -> NuvioTheme.colors.OnSecondary
+            expanded && selected -> Color.Black
             selected -> NuvioTheme.colors.Secondary
             !expanded -> NuvioTheme.colors.TextTertiary
             else -> NuvioTheme.colors.TextSecondary

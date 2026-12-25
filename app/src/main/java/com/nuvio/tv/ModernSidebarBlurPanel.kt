@@ -109,7 +109,9 @@ internal fun ModernSidebarBlurPanel(
     val borderBase = colors.Border
     val isAmoledBlack = bgElevated == Color.Black
     val panelBackgroundBrush = remember(blurEnabled, isAmoledBlack, bgElevated, bgCard) {
-        val baseColor = if (isAmoledBlack) Color.Black else Color(0xFF161618)
+        // Same fill as the bottom pill bar (0xF01E1E20) so the sidebar
+        // and bottom bar share one container look.
+        val baseColor = Color(0xFF1E1E20)
         val alpha = when {
             blurEnabled -> 0.65f
             isAmoledBlack -> 1f
@@ -240,12 +242,10 @@ private fun SidebarNavigationItem(
     var isFocused by remember { mutableStateOf(false) }
     val colors = NuvioTheme.colors
     val shape = RoundedCornerShape(NuvioRadii.tokens.full)
-    val palette = NuvioTheme.palette
-    val accentColor = palette.secondary
     val backgroundColorTarget = when {
-        isFocused && selected -> accentColor.copy(alpha = 0.28f)
+        isFocused && selected -> Color.White
         isFocused -> Color.White.copy(alpha = 0.12f)
-        selected -> accentColor.copy(alpha = 0.15f)
+        selected -> Color.White
         else -> Color.Transparent
     }
     val animatedBackgroundColor by animateColorAsState(
@@ -256,7 +256,7 @@ private fun SidebarNavigationItem(
     val backgroundColor = if (selected && !isFocused) backgroundColorTarget else animatedBackgroundColor
 
     val contentColorTarget = when {
-        selected -> accentColor
+        selected -> Color.Black
         isFocused -> colors.TextPrimary
         else -> colors.text.onOverlay
     }
@@ -267,9 +267,11 @@ private fun SidebarNavigationItem(
     )
     val contentColor = if (selected && !isFocused) contentColorTarget else animatedContentColor
 
-    val iconBrush = if (selected) palette.accentBrush() else null
+    // No accent brush on the selected icon: black on the white pill,
+    // matching the bottom bar's selected tab.
+    val iconBrush: Brush? = null
     val iconTintTarget = when {
-        selected -> Color.White
+        selected -> Color.Black
         isFocused -> colors.TextPrimary
         else -> colors.text.onOverlay
     }
