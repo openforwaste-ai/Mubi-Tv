@@ -2031,7 +2031,7 @@ fun PlayerRuntimeController.onEvent(
                 scheduleHideControls()
             }
         }
-        PlayerEvent.OnWakeDownloadAhead -> wakeDownloadAhead()
+        is PlayerEvent.OnWakeDownloadAhead -> wakeDownloadAhead(event.rebootDeadBots)
         PlayerEvent.OnShowAudioOverlay -> {
             _uiState.update {
                 it.copy(

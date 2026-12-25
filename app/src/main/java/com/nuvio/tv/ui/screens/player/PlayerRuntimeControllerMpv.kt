@@ -669,19 +669,17 @@ internal fun PlayerRuntimeController.hasActivePlayIntent(): Boolean {
  * downloading is merely slow, this changes nothing except a
  * same-position loader restart.
  */
-internal fun PlayerRuntimeController.wakeDownloadAhead() {
-    // Second tap within 20s (download still stalled after the gentle
-    // wake) escalates: stuck in-flight chunks ahead are also cancelled
-    // and re-issued, and the reseek becomes exact. Still never pauses,
-    // deletes cache, or switches source.
-    val now = android.os.SystemClock.uptimeMillis()
-    val escalate = lastWakeDownloadUptimeMs > 0L && now - lastWakeDownloadUptimeMs < 20_000L
-    lastWakeDownloadUptimeMs = now
+internal fun PlayerRuntimeController.wakeDownloadAhead(rebootDeadBots: Boolean = false) {
+    // Every tap runs the gentle check directly (no time window):
+    // clear the rate-limit clamp and drop failed chunks. The
+    // 3-second hold passes rebootDeadBots=true, which additionally
+    // cancels only in-flight chunks that have gone silent.
+    // Still never pauses, deletes cache, or switches source.
     if (isUsingMpvEngine()) {
-        seekPlaybackTo(_playbackTimeline.value.currentPosition, exact = escalate)
+        seekPlaybackTo(_playbackTimeline.value.currentPosition, exact = rebootDeadBots)
     } else {
         val player = _exoPlayer ?: return
-        ParallelRangeDataSource.wakeCurrentSession(escalate = escalate)
+        ParallelRangeDataSource.wakeCurrentSession(rebootDeadBots = rebootDeadBots)
         if (player.playbackState == androidx.media3.common.Player.STATE_IDLE) {
             player.prepare()
         }

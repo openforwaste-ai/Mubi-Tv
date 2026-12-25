@@ -458,8 +458,6 @@ class PlayerRuntimeController(
         get() = _exoPlayer
     @Volatile var videoAspectRatio: Float = 0f
     @Volatile var exoPlayerView: androidx.media3.ui.PlayerView? = null
-    /** Last tray download-wake tap; a repeat within 20s escalates the wake. */
-    @Volatile var lastWakeDownloadUptimeMs: Long = 0L
     internal var _loadControl: DefaultLoadControl? = null
     internal var playbackSpeedAwareAudioSink: PlaybackSpeedAwareAudioSink? = null
 
