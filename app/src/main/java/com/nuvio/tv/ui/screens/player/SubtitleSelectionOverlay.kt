@@ -19,6 +19,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -1624,10 +1626,13 @@ private fun StepperButton(
     val isRtl = isRtlLayout()
     val moveLeftKey = if (isRtl) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT
 
-    IconButton(
-        onClick = onClick,
+    // Foundation clickable so touch taps register without D-pad focus.
+    Box(
         modifier = Modifier
             .size(40.dp)
+            .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(NuvioTheme.radii.md))
+            .clip(RoundedCornerShape(NuvioTheme.radii.md))
+            .clickable { onClick() }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onPreviewKeyEvent { event ->
                 when (event.nativeKeyEvent.keyCode) {
@@ -1663,16 +1668,14 @@ private fun StepperButton(
                     onFocused?.invoke(focusKey)
                 }
             },
-        colors = IconButtonDefaults.colors(
-            containerColor = Color.White.copy(alpha = 0.08f),
-            focusedContainerColor = Color.White.copy(alpha = 0.14f),
-            contentColor = Color.White,
-            focusedContentColor = Color.White
-        ),
-        shape = IconButtonDefaults.shape(shape = RoundedCornerShape(NuvioTheme.radii.md)),
-        scale = IconButtonDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+        contentAlignment = Alignment.Center
     ) {
-        Icon(imageVector = icon, contentDescription = contentDescription)
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(NuvioTheme.spacing.lg)
+        )
     }
 }
 
@@ -1692,9 +1695,16 @@ internal fun ToggleChip(
         role = Role.Switch
         toggleableState = if (isEnabled) ToggleableState.On else ToggleableState.Off
     }
-    Card(
-        onClick = onClick,
-        modifier = if (focusRequester != null) {
+    // Foundation clickable (not a tv focus Card) so taps work by touch.
+    Box(
+        modifier = Modifier
+            .background(
+                if (isEnabled) NuvioTheme.colors.Secondary else Color.Transparent,
+                RoundedCornerShape(NuvioTheme.radii.md)
+            )
+            .clip(RoundedCornerShape(NuvioTheme.radii.md))
+            .clickable { onClick() }
+            .then(if (focusRequester != null) {
             Modifier
                 .focusRequester(focusRequester)
                 .onPreviewKeyEvent { event ->
@@ -1743,10 +1753,7 @@ internal fun ToggleChip(
                     if (it.isFocused && focusKey != null) onFocused?.invoke(focusKey)
                 }
                 .then(switchSemantics)
-        },
-        colors = overlayCardColors(selected = isEnabled),
-        shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
-        scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+        })
     ) {
         Text(
             text = label,
@@ -1801,14 +1808,12 @@ private fun ColorChip(
     val moveLeftKey = if (isRtl) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT
 
     val swatchLabel = stringResource(R.string.cd_color_swatch, overlaySwatchColorLabel(color))
-    Card(
-        onClick = { if (enabled) onClick() },
-        colors = CardDefaults.colors(
-            containerColor = color,
-            focusedContainerColor = color
-        ),
+    // Foundation clickable (not a tv focus Card) so taps/keyboard both work.
+    Box(
         modifier = Modifier
             .size(NuvioTheme.spacing.xxl)
+            .background(color, CircleShape)
+            .clickable(enabled = enabled) { onClick() }
             .clearAndSetSemantics {
                 contentDescription = swatchLabel
                 role = Role.RadioButton
@@ -1845,10 +1850,7 @@ private fun ColorChip(
                 if (it.isFocused && focusKey != null) {
                     onFocused?.invoke(focusKey)
                 }
-            },
-        shape = CardDefaults.shape(CircleShape)
-        ,
-        scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+            }
     ) {}
 }
 

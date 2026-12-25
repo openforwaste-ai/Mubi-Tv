@@ -2107,6 +2107,8 @@
     <string name="sources_reload">Reload</string>
     <string name="sources_close">Close</string>
     <string name="sources_playing">Playing</string>
+    <string name="sources_clear_filters">Clear filters</string>
+    <string name="sources_no_streams_matching_filters">No streams match the active filters</string>
     <string name="sources_no_streams">No streams found</string>
 
     <string name="episodes_panel_close">Close</string>

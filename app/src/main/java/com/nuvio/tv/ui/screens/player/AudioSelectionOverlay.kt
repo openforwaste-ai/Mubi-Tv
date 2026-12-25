@@ -7,9 +7,13 @@ import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -878,15 +882,33 @@ private fun StepCard(
         }
     }
 
-    Card(
-        onClick = {
-            if (enabled) {
-                onClick()
-            }
-        },
-        interactionSource = interactionSource,
+    var isFocused by remember { mutableStateOf(false) }
+    // Foundation clickable with the shared interactionSource, so touch
+    // taps register (and hold-to-repeat still works) without D-pad focus.
+    Box(
         modifier = Modifier
             .width(NuvioTheme.spacing.huge)
+            .clip(RoundedCornerShape(NuvioTheme.radii.md))
+            .then(
+                when {
+                    isFocused && enabled -> Modifier.border(
+                        NuvioTheme.spacing.xxs,
+                        NuvioTheme.focusRing.brush(),
+                        RoundedCornerShape(NuvioTheme.radii.md)
+                    )
+                    enabled -> Modifier.border(
+                        NuvioTheme.spacing.xxs,
+                        Color.White.copy(alpha = 0.18f),
+                        RoundedCornerShape(NuvioTheme.radii.md)
+                    )
+                    else -> Modifier.border(
+                        NuvioTheme.spacing.xxs,
+                        Color.Transparent,
+                        RoundedCornerShape(NuvioTheme.radii.md)
+                    )
+                }
+            )
+            .clickable(interactionSource = interactionSource, enabled = enabled) { onClick() }
             .focusRequester(focusRequester)
             .focusProperties {
                 canFocus = enabled
@@ -894,26 +916,8 @@ private fun StepCard(
                 end = rightFocusRequester
                 upFocusRequester?.let { up = it }
                 downFocusRequester?.let { down = it }
-            },
-        colors = CardDefaults.colors(
-            containerColor = if (enabled) Color.Transparent else Color.White.copy(alpha = 0.06f),
-            focusedContainerColor = if (enabled) Color.Transparent else Color.White.copy(alpha = 0.06f)
-        ),
-        shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
-        border = CardDefaults.border(
-            border = Border(
-                border = BorderStroke(NuvioTheme.spacing.xxs, if (enabled) Color.White.copy(alpha = 0.18f) else Color.Transparent),
-                shape = RoundedCornerShape(NuvioTheme.radii.md)
-            ),
-            focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(
-                    width = NuvioTheme.spacing.xxs,
-                    alpha = if (enabled) 1f else 0f
-                ),
-                shape = RoundedCornerShape(NuvioTheme.radii.md)
-            )
-        ),
-        scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+            }
+            .onFocusChanged { isFocused = it.isFocused }
     ) {
         Row(
             modifier = Modifier

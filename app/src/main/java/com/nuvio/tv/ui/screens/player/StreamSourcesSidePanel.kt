@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,7 +66,6 @@ import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import androidx.compose.ui.platform.LocalContext
 import com.nuvio.tv.ui.screens.stream.CinemaSource
 import com.nuvio.tv.ui.screens.stream.SourceFilterPills
-import com.nuvio.tv.ui.screens.stream.SourceFilterPreferences
 import com.nuvio.tv.ui.screens.stream.SourceListFilters
 import com.nuvio.tv.ui.screens.stream.applySourceFilters
 import com.nuvio.tv.ui.screens.stream.cinemaSources
@@ -114,9 +114,10 @@ internal fun StreamSourcesSidePanel(
         }
     }
 
-    val filterPrefsContext = LocalContext.current
-    var sourceFilters by remember { mutableStateOf(SourceFilterPreferences.load(filterPrefsContext)) }
-    LaunchedEffect(sourceFilters) { SourceFilterPreferences.save(filterPrefsContext, sourceFilters) }
+    // Panel filters always start from "All" so opening the panel shows
+    // every loaded stream; persisted filter picks must never silently
+    // trim this list (refresh keeps them, which read as broken loading).
+    var sourceFilters by remember { mutableStateOf(SourceListFilters()) }
     val knownPanelSources = remember { HashMap<Stream, CinemaSource>() }
     val allPanelSources = remember(uiState.sourceFilteredStreams) {
         cinemaSources(uiState.sourceFilteredStreams, knownPanelSources)
@@ -442,11 +443,28 @@ internal fun StreamSourcesSidePanel(
                 }
 
                 displayedStreams.isEmpty() -> {
-                    Text(
-                        text = stringResource(R.string.sources_no_streams),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color.White.copy(alpha = 0.7f)
-                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.sources_no_streams_matching_filters),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White.copy(alpha = 0.7f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(NuvioTheme.radii.md))
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .clickable { sourceFilters = SourceListFilters() }
+                                .padding(horizontal = NuvioTheme.spacing.lg, vertical = NuvioTheme.spacing.md)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.sources_clear_filters),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White
+                            )
+                        }
+                    }
                 }
 
                 else -> {

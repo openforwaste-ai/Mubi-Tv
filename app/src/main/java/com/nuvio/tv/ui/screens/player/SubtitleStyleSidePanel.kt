@@ -8,6 +8,7 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.util.keepLtr
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -349,13 +350,11 @@ internal fun SubtitleStyleSidePanel(
                         .width(StyleCardWidth)
                         .height(StyleCardHeight)
                 ) {
-                    Card(
-                        onClick = { dispatchStyleEvent(PlayerEvent.OnResetSubtitleDefaults) },
-                        colors = CardDefaults.colors(
-                            containerColor = Color.White.copy(alpha = 0.1f),
-                            focusedContainerColor = Color.White.copy(alpha = 0.2f)
-                        ),
-                        shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(NuvioTheme.radii.md))
+                            .background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(NuvioTheme.radii.md))
+                            .clickable { dispatchStyleEvent(PlayerEvent.OnResetSubtitleDefaults) }
                     ) {
                         Text(
                             text = stringResource(R.string.subtitle_style_reset),
@@ -440,18 +439,21 @@ private fun SubtitleStyleStepperButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    IconButton(
-        onClick = onClick,
-        modifier = modifier.size(40.dp),
-        colors = IconButtonDefaults.colors(
-            containerColor = Color.White.copy(alpha = 0.16f),
-            focusedContainerColor = Color.White.copy(alpha = 0.28f),
-            contentColor = Color.White,
-            focusedContentColor = Color.White
-        ),
-        shape = IconButtonDefaults.shape(shape = RoundedCornerShape(10.dp))
+    // Foundation clickable so touch taps register without D-pad focus.
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(NuvioTheme.spacing.lg))
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(NuvioTheme.spacing.lg)
+        )
     }
 }
 
@@ -491,10 +493,12 @@ private fun SubtitleStyleColorChip(
         else -> Modifier
     }
 
-    IconButton(
-        onClick = onClick,
+    // Foundation clickable (not a tv focus IconButton) so taps work.
+    Box(
         modifier = Modifier
             .size(30.dp)
+            .background(color, CircleShape)
+            .clickable { onClick() }
             .then(borderModifier)
             .clearAndSetSemantics {
                 contentDescription = swatchLabel
@@ -502,16 +506,15 @@ private fun SubtitleStyleColorChip(
                 this.selected = isSelected
             }
             .onFocusChanged { isFocused = it.isFocused },
-        colors = IconButtonDefaults.colors(
-            containerColor = color,
-            focusedContainerColor = color,
-            contentColor = if (isLight) Color.Black else Color.White,
-            focusedContentColor = if (isLight) Color.Black else Color.White
-        ),
-        shape = IconButtonDefaults.shape(shape = CircleShape)
+        contentAlignment = Alignment.Center
     ) {
         if (isSelected) {
-            Icon(CinemaGlyphs.Tick, contentDescription = null, modifier = Modifier.size(15.dp))
+            Icon(
+                CinemaGlyphs.Tick,
+                contentDescription = null,
+                tint = if (isLight) Color.Black else Color.White,
+                modifier = Modifier.size(15.dp)
+            )
         }
     }
 }
@@ -521,17 +524,19 @@ private fun SubtitleStyleToggleButton(
     isEnabled: Boolean,
     onClick: () -> Unit
 ) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.semantics {
-            role = Role.Switch
-            toggleableState = if (isEnabled) ToggleableState.On else ToggleableState.Off
-        },
-        colors = CardDefaults.colors(
-            containerColor = if (isEnabled) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f),
-            focusedContainerColor = Color.White.copy(alpha = 0.28f)
-        ),
-        shape = CardDefaults.shape(RoundedCornerShape(10.dp))
+    // Foundation clickable so touch taps register without D-pad focus.
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (isEnabled) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f),
+                RoundedCornerShape(10.dp)
+            )
+            .clickable { onClick() }
+            .semantics {
+                role = Role.Switch
+                toggleableState = if (isEnabled) ToggleableState.On else ToggleableState.Off
+            }
     ) {
         Text(
             text = if (isEnabled) stringResource(R.string.subtitle_style_on) else stringResource(R.string.subtitle_style_off),

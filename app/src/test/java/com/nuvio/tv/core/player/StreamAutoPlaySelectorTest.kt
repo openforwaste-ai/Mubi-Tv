@@ -805,7 +805,7 @@ class StreamAutoPlaySelectorTest {
     }
 
     @Test
-    fun `prefix outranks resolution at or above the 720p floor`() {
+    fun `resolution outranks prefix so 1080p beats a 720p Blu-ray`() {
         val bluray720 = stream(
             addonName = "AddonA",
             url = "https://example.com/bluray.m3u8",
@@ -829,7 +829,35 @@ class StreamAutoPlaySelectorTest {
             maxSizeMb = 3072L
         )
 
-        assertEquals(bluray720, selected)
+        assertEquals(webRip1080, selected)
+    }
+
+    @Test
+    fun `HLS delivery outranks progressive at the same resolution`() {
+        val progressive = stream(
+            addonName = "AddonA",
+            url = "https://example.com/movie.mp4",
+            name = "Movie 1080p WEB-DL"
+        )
+        val hls = stream(
+            addonName = "AddonB",
+            url = "https://example.com/movie.m3u8",
+            name = "Movie 1080p WEB-DL"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(progressive, hls),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "1080p",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA", "AddonB"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "1080p",
+            maxSizeMb = 3072L
+        )
+
+        assertEquals(hls, selected)
     }
 
     @Test
@@ -911,18 +939,18 @@ class StreamAutoPlaySelectorTest {
                 stream(addonName = "AddonA", name = "Movie 1080p WEB-DL")
             )
         )
+        assertTrue(
+            StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(
+                stream(addonName = "AddonA", name = "Movie 1080p HDRip")
+            )
+        )
     }
 
     @Test
-    fun `early play bar rejects lower prefixes and sub-HD streams`() {
+    fun `early play bar rejects sub-HD and low HD streams`() {
         assertFalse(
             StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(
                 stream(addonName = "AddonA", name = "Movie 720p WEBRip")
-            )
-        )
-        assertFalse(
-            StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(
-                stream(addonName = "AddonA", name = "Movie 1080p HDRip")
             )
         )
         assertFalse(

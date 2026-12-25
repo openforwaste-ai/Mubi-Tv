@@ -248,6 +248,7 @@ object StreamAutoPlaySelector {
         val audioRank: Int,
         val sizeBytes: Long,
         val withinSizeLimit: Boolean = true,
+        val isHls: Boolean = false,
         val languages: Set<String> = emptySet()
     )
 
@@ -257,11 +258,14 @@ object StreamAutoPlaySelector {
      * the set limit are only ranked when nothing fits it):
      * 1. quality tier — CAM-class releases (incl. claimed-1080p
      *    theater rips) last, every HD (>= 720p) stream above every
-     *    sub-HD one regardless of prefix;
-     * 2. release prefix (Remux > Blu-ray > WEB-DL > WEBRip > HDRip >
-     *    HDTV > DVD > Unknown), so a 720p Blu-ray beats a 1080p WEBRip;
-     * 3. effective resolution;
-     * 3b. fits the configured size limit (unknown sizes count as fitting);
+     *    sub-HD one;
+     * 2. effective resolution — a 1080p stream beats a 720p one
+     *    regardless of release prefix;
+     * 2b. fits the configured size limit (unknown sizes count as fitting);
+     * 2c. HLS delivery (adaptive, plays lag-free) above progressive
+     *     files at the same resolution;
+     * 3. release prefix (Remux > Blu-ray > WEB-DL > WEBRip > HDRip >
+     *    HDTV > DVD > Unknown) only inside the same resolution;
      * 4. preferred audio language (see bestMatchComparatorFor);
      * 5. audio format (lossless/immersive first);
      * 6. codec — only the defined preferred codec (AVC) ranks first,
@@ -272,9 +276,10 @@ object StreamAutoPlaySelector {
      */
     private val bestMatchComparator: Comparator<BestMatchCandidate> =
         compareByDescending<BestMatchCandidate> { it.tier }
-            .thenByDescending { it.releaseRank }
             .thenByDescending { it.effectiveResolution }
             .thenByDescending { if (it.withinSizeLimit) 1 else 0 }
+            .thenByDescending { if (it.isHls) 1 else 0 }
+            .thenByDescending { it.releaseRank }
             .thenByDescending { it.audioRank }
             .thenByDescending { it.codecRank }
             .thenByDescending { it.visualRank }
@@ -283,8 +288,8 @@ object StreamAutoPlaySelector {
 
     /**
      * [bestMatchComparator] with the audio-language preference inserted
-     * after resolution (step 3): tier, prefix and quality still
-     * dominate, but within those a stream in a preferred language
+     * after the prefix step (step 3): tier, resolution and delivery
+     * still dominate, but within those a stream in a preferred language
      * beats a better-labelled one in a non-preferred language.
      */
     private fun bestMatchComparatorFor(audioLanguages: Set<String>): Comparator<BestMatchCandidate> =
@@ -292,9 +297,10 @@ object StreamAutoPlaySelector {
             bestMatchComparator
         } else {
             compareByDescending<BestMatchCandidate> { it.tier }
-                .thenByDescending { it.releaseRank }
                 .thenByDescending { it.effectiveResolution }
                 .thenByDescending { if (it.withinSizeLimit) 1 else 0 }
+                .thenByDescending { if (it.isHls) 1 else 0 }
+                .thenByDescending { it.releaseRank }
                 .thenByDescending { audioLanguageScore(it.languages, audioLanguages) }
                 .thenByDescending { it.audioRank }
                 .thenByDescending { it.codecRank }
@@ -368,6 +374,7 @@ object StreamAutoPlaySelector {
             sizeBytes = sizeBytes,
             withinSizeLimit = maxSizeMb <= 0L || sizeBytes < 0L ||
                 sizeBytes <= maxSizeMb * 1024L * 1024L,
+            isHls = isHlsStream(),
             languages = facts.languages
         )
     }
@@ -393,7 +400,39 @@ object StreamAutoPlaySelector {
      */
     fun isGoodEnoughForEarlyPlay(stream: Stream): Boolean {
         val candidate = stream.toBestMatchCandidate(0)
-        return candidate.tier >= 1 && candidate.releaseRank >= 50
+        if (candidate.tier < 1) return false
+        // Resolution leads the ranking, so the early-play bar does
+        // too: Blu-ray-or-better locks at any HD resolution, and any
+        // 1080p+ HD stream with at least an HDRip-class prefix locks
+        // immediately instead of letting a 720p wait out the grace.
+        return candidate.releaseRank >= 60 ||
+            (candidate.effectiveResolution >= 1080 && candidate.releaseRank >= 35)
+    }
+
+    /**
+     * HLS delivery: an .m3u8 URL/filename, or an explicit HLS label.
+     * Adaptive HLS plays lag-free and usually carries the best
+     * bitrate ladder, so it ranks above progressive files at the
+     * same resolution.
+     */
+    private fun Stream.isHlsStream(): Boolean {
+        val urlCandidates = listOfNotNull(
+            url,
+            runCatching { getStreamUrl() }.getOrNull(),
+            clientResolve?.stream?.raw?.filename,
+            behaviorHints?.filename,
+            clientResolve?.filename
+        )
+        if (urlCandidates.any { candidate ->
+                candidate.substringBefore('?').substringBefore('#')
+                    .lowercase().endsWith(".m3u8")
+            }
+        ) {
+            return true
+        }
+        val labelText = listOfNotNull(name, title, quality)
+            .joinToString(" ").lowercase()
+        return labelText.contains("hls")
     }
 
     /**

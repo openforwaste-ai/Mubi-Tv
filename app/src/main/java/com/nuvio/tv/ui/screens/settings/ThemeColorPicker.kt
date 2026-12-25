@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.selected
 import android.view.KeyEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,26 +93,19 @@ internal fun ThemeColorPicker(
         ) {
             colorSwatches.forEachIndexed { index, swatch ->
                 val swatchDescription = stringResource(R.string.cd_color_swatch, formatHexColor(swatch))
-                Card(
-                    onClick = { onColorChanged(swatch) },
+                // Foundation clickable so touch taps register as well.
+                Box(
                     modifier = Modifier
                         .size(30.dp)
+                        .background(Color(swatch or 0xFF000000.toInt()), CircleShape)
+                        .clickable { onColorChanged(swatch) }
                         .then(if (index == 0) Modifier.focusRequester(firstSwatchFocusRequester) else Modifier)
                         .semantics {
                             role = Role.RadioButton
                             this.selected = color == swatch
                             contentDescription = swatchDescription
-                        },
-                    shape = CardDefaults.shape(CircleShape),
-                    colors = CardDefaults.colors(
-                        containerColor = Color(swatch or 0xFF000000.toInt()),
-                        focusedContainerColor = Color(swatch or 0xFF000000.toInt())
-                    ),
-                    border = CardDefaults.border(
-                        focusedBorder = Border(BorderStroke(2.dp, Color.White), shape = CircleShape)
-                    ),
-                    scale = CardDefaults.scale(focusedScale = 1.15f, pressedScale = 1f)
-                ) { Box(Modifier.fillMaxSize()) }
+                        }
+                )
             }
         }
 
