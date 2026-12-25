@@ -513,6 +513,10 @@ class HomeStartupReviewFixesTest {
                 layoutPreferencesReady = true,
                 isLoading = true
             )
+            // Flush collectors triggered by the state write (they may bump the
+            // catalog generation) BEFORE capturing the generation for this load,
+            // so the result does not depend on eager-vs-queued dispatch timing.
+            runCurrent()
             if (startedByHero) {
                 // The hero needs a Home row that is still a lazy placeholder.
                 viewModel.addonsCache = listOf(lazyAddon)
@@ -533,8 +537,8 @@ class HomeStartupReviewFixesTest {
                 Thread.sleep(5)
                 attempts++
             }
-            assertTrue("startedByHero=$startedByHero", viewModel.isQueuedAsLazy("cat1"))
-            assertTrue("startedByHero=$startedByHero", viewModel.hasPlaceholder("cat1"))
+            assertTrue("queued startedByHero=$startedByHero", viewModel.isQueuedAsLazy("cat1"))
+            assertTrue("placeholder startedByHero=$startedByHero", viewModel.hasPlaceholder("cat1"))
             assertFalse("The last discarded load must end the loader", viewModel._uiState.value.isLoading)
 
             viewModel.requestLazyCatalogLoad(key("cat1"))
