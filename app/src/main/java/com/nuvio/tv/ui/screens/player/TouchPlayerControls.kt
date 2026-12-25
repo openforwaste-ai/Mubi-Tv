@@ -685,12 +685,14 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             }
             .pointerInput(locked) {
                 // Swipe up/down: left half = brightness, right half = volume. Locked: ignored.
-                // The top and bottom 10% of the screen stay clear of this gesture
-                // so system gesture navigation (swipe up to close the app) works.
+                // Touch devices only (universal included): the top and bottom 10%
+                // of the screen stay clear of this gesture so system gesture
+                // navigation (swipe up to close the app) works. TV builds keep
+                // full-height swipes (remote/mouse driven, no gesture navigation).
                 var verticalSwipeEnabled = true
                 detectVerticalDragGestures(
                     onDragStart = { start ->
-                        val edgeZonePx = size.height * 0.10f
+                        val edgeZonePx = if (tvBuild) 0f else size.height * 0.10f
                         verticalSwipeEnabled =
                             start.y > edgeZonePx && start.y < size.height - edgeZonePx
                     },
