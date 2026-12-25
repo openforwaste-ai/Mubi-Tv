@@ -884,6 +884,7 @@ internal suspend fun HomeViewModel.restoreHomeSnapshotIfNeeded() {
         }.getOrNull()
     } ?: return
     if (snapshot.rows.isEmpty()) return
+    homeSnapshotProtectingRows = true
     _uiState.update { state ->
         if (state.catalogRows.isNotEmpty()) {
             state
@@ -1586,13 +1587,41 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
 
     _uiState.update { state ->
         state.copy(
-            catalogRows = if (state.catalogRows == displayRows) state.catalogRows else displayRows,
-            heroItems = if (state.heroItems == resolvedHeroItems) state.heroItems else resolvedHeroItems,
-            gridItems = if (state.gridItems == resolvedGridItems) state.gridItems else resolvedGridItems,
-            homeRows = if (state.homeRows == computedHomeRows) state.homeRows else computedHomeRows,
+            catalogRows = if (displayRows.isEmpty() && homeSnapshotProtectingRows && state.catalogRows.isNotEmpty()) {
+                state.catalogRows
+            } else if (state.catalogRows == displayRows) {
+                state.catalogRows
+            } else {
+                displayRows
+            },
+            heroItems = if (resolvedHeroItems.isEmpty() && homeSnapshotProtectingRows && state.heroItems.isNotEmpty()) {
+                state.heroItems
+            } else if (state.heroItems == resolvedHeroItems) {
+                state.heroItems
+            } else {
+                resolvedHeroItems
+            },
+            gridItems = if (resolvedGridItems.isEmpty() && homeSnapshotProtectingRows && state.gridItems.isNotEmpty()) {
+                state.gridItems
+            } else if (state.gridItems == resolvedGridItems) {
+                state.gridItems
+            } else {
+                resolvedGridItems
+            },
+            homeRows = if (computedHomeRows.isEmpty() && homeSnapshotProtectingRows && state.homeRows.isNotEmpty()) {
+                state.homeRows
+            } else if (state.homeRows == computedHomeRows) {
+                state.homeRows
+            } else {
+                computedHomeRows
+            },
             isLoading = if (catalogsLoadInProgress && pendingCatalogLoads == 0) state.isLoading else false,
             error = if (hasContent) null else state.error
         )
+    }
+
+    if (displayRows.isNotEmpty()) {
+        homeSnapshotProtectingRows = false
     }
 
     if (hasContent && !catalogsLoadInProgress) {

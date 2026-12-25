@@ -261,6 +261,9 @@ class HomeViewModel @Inject constructor(
     internal val catalogOrder = mutableListOf<String>()
     internal var addonsCache: List<Addon> = emptyList()
     internal var collectionsCache: List<Collection> = emptyList()
+    // True while the shown catalog rows come from the offline snapshot;
+    // a fully-failed live refresh must not wipe them.
+    internal var homeSnapshotProtectingRows: Boolean = false
     internal var tmdbHomeRowsCache: Map<String, CatalogRow> = emptyMap()
     internal var tmdbHomeRowsJob: kotlinx.coroutines.Job? = null
     internal var tmdbDiscoverSeedAttempted: Boolean = false

@@ -10,12 +10,15 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOf
 
 /**
- * True when the device currently has a network with internet capability.
- * A VPN transport also counts as online (see [imageNetworkIsOnline]): the
- * app's DNS-over-VPN setups present a network without the INTERNET
- * capability, and treating that as offline breaks loading entirely.
- * Defaults to online when connectivity can't be determined, so a
- * platform quirk never blocks the UI.
+ * True when the device currently has an active network. Capability
+ * flags are deliberately not consulted beyond presence: DNS-VPN setups
+ * present a network without the INTERNET capability, and Wi-Fi without
+ * upstream internet still reports the INTERNET capability, so flag-based
+ * checks misclassify both directions. "No active network at all"
+ * (radios off / airplane mode) is the reliable offline signal; a
+ * present-but-dead network fails individual loads instead. Defaults to
+ * online when connectivity can't be determined, so a platform quirk
+ * (or a mocked context) never blocks the UI.
  */
 fun Context.isNetworkOnline(): Boolean {
     val manager = connectivityManagerOrNull() ?: return true
@@ -29,13 +32,8 @@ private fun Context.connectivityManagerOrNull(): ConnectivityManager? =
 
 private fun ConnectivityManager.isNetworkOnline(): Boolean {
     val network = activeNetwork ?: return false
-    val capabilities = getNetworkCapabilities(network) ?: return false
-    return imageNetworkIsOnline(
-        activeNetworkPresent = true,
-        capabilitiesPresent = true,
-        hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
-        isVpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
-    )
+    getNetworkCapabilities(network) ?: return false
+    return true
 }
 
 /**
