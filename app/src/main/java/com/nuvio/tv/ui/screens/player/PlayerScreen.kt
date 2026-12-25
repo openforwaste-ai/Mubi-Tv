@@ -267,6 +267,20 @@ fun PlayerScreen(
     LaunchedEffect(context) {
         context.observeNetworkOnline().collect { isNetworkOnline = it }
     }
+    // Connection lost mid-playback: the error popup stays until the
+    // network returns, then the SAME stream restarts in place (OnRetry
+    // replays the current source) instead of searching for a new one.
+    var wasOfflineWithError by remember { mutableStateOf(false) }
+    LaunchedEffect(isNetworkOnline, uiState.error) {
+        if (!isNetworkOnline && uiState.error != null) {
+            wasOfflineWithError = true
+        } else if (isNetworkOnline && wasOfflineWithError && uiState.error != null) {
+            wasOfflineWithError = false
+            viewModel.onEvent(PlayerEvent.OnRetry)
+        } else if (isNetworkOnline) {
+            wasOfflineWithError = false
+        }
+    }
     var hasReachedPlayback by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         viewModel.playbackTimeline.collect { timeline ->

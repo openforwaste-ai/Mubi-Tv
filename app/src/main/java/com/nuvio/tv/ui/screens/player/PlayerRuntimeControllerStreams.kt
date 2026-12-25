@@ -1789,6 +1789,12 @@ private suspend fun PlayerRuntimeController.selectEpisodeAutoPlayStream(
     settings: PlayerSettings,
     streams: List<Stream>
 ): Stream? {
+    // In-player episode autoplay (series page / episodes panel): replay
+    // the exact source last used for this episode when it is still listed.
+    val rememberedEpisodeStream = contentId?.takeIf { it.isNotBlank() }?.let { cid ->
+        runCatching { lastPlayedStreamStore.load(cid, video.id) }.getOrNull()
+    }
+    StreamAutoPlaySelector.selectRememberedStream(streams, rememberedEpisodeStream)?.let { return it }
     val installedAddonNames = streamAddonsFor(video.id).map { it.displayName }.toSet()
     return StreamAutoPlaySelector.selectAutoPlayStream(
         streams = streams,
@@ -2428,7 +2434,12 @@ private suspend fun PlayerRuntimeController.prefetchNextEpisodeSelectionBytes() 
         serverStreams.preferredSourceNames(type, nextVideo.id)
     )
     val allStreams = orderedStreams.flattenInSearchOrder()
-    val selected = StreamAutoPlaySelector.selectSameReleaseForNextEpisode(
+    // Prefetch the stream that will actually play: remembered source first.
+    val rememberedNextStream = contentId?.takeIf { it.isNotBlank() }?.let { cid ->
+        runCatching { lastPlayedStreamStore.load(cid, nextVideo.id) }.getOrNull()
+    }
+    val selected = StreamAutoPlaySelector.selectRememberedStream(allStreams, rememberedNextStream)
+        ?: StreamAutoPlaySelector.selectSameReleaseForNextEpisode(
         streams = allStreams,
         currentFilename = currentFilename,
         preferredAddonName = currentAddonName,
@@ -2545,6 +2556,12 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
             }
 
             val installedAddons = streamAddonsFor(nextVideo.id)
+            // The exact source last used for THIS episode wins over every
+            // heuristic below, so replaying/next-playing an episode stays
+            // on the server the user chose instead of a fresh regex pick.
+            val rememberedNextStream = contentId?.takeIf { it.isNotBlank() }?.let { cid ->
+                runCatching { lastPlayedStreamStore.load(cid, nextVideo.id) }.getOrNull()
+            }
             val installedAddonOrder = installedAddons.map { it.displayName }
             val sourceOrder = streamSourceOrder(installedAddons)
             val preferredServerNames = serverStreams.preferredSourceNames(type, nextVideo.id)
@@ -2589,6 +2606,11 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     preferredServerNames
                 )
                 val allStreams = orderedStreams.flattenInSearchOrder()
+                // Remembered exact source for this episode first.
+                StreamAutoPlaySelector.selectRememberedStream(
+                    streams = allStreams,
+                    remembered = rememberedNextStream
+                )?.let { return it }
                 // Same release by filename identity (addons without a stable
                 // binge group): keeps the current server and quality/audio
                 // preferences without a fresh regex search.

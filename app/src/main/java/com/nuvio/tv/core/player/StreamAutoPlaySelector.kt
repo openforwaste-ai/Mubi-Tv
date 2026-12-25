@@ -4,6 +4,7 @@ import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.streams.StreamRankingFacts
 import com.nuvio.tv.core.streams.StreamReleaseQuality
 import com.nuvio.tv.core.usenet.BuiltInUsenetService
+import com.nuvio.tv.data.local.LastPlayedStream
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
 import com.nuvio.tv.domain.model.AddonStreams
@@ -469,6 +470,53 @@ object StreamAutoPlaySelector {
         if (exact != null) return exact
         if (scraperIdFromPluginBingeGroup(targetBingeGroup) == null) return null
         return selectBingeGroupMatch(visible, targetBingeGroup)
+    }
+
+    /**
+     * The exact stream the user last played for this video (see
+     * LastPlayedStreamStore), matched against a freshly fetched list by
+     * identity strength: infoHash+fileIdx, then URL, then addon + name /
+     * filename. Only playable streams qualify. Returning it keeps the
+     * same server + quality instead of re-running the regex ranking --
+     * used for next-episode autoplay, in-player episode autoplay, and
+     * next-episode prefetch so all three pick the stream that will
+     * actually play. Null when nothing matches.
+     */
+    fun selectRememberedStream(
+        streams: List<Stream>,
+        remembered: LastPlayedStream?
+    ): Stream? {
+        if (remembered == null) return null
+        val playable = streams.filter { !it.isExternal() && isPlayable(it) }
+        if (playable.isEmpty()) return null
+        val rememberedHash = remembered.infoHash?.takeIf { it.isNotBlank() }?.lowercase()
+        if (rememberedHash != null) {
+            val byHash = playable.firstOrNull { candidate ->
+                candidate.getEffectiveInfoHash()?.equals(rememberedHash, ignoreCase = true) == true &&
+                    (remembered.fileIdx == null ||
+                        candidate.getEffectiveFileIdx() == remembered.fileIdx)
+            }
+            if (byHash != null) return byHash
+        }
+        val rememberedUrl = remembered.streamUrl?.takeIf { it.isNotBlank() }
+        if (rememberedUrl != null) {
+            val byUrl = playable.firstOrNull { candidate ->
+                candidate.url == rememberedUrl ||
+                    runCatching { candidate.getStreamUrl() }.getOrNull() == rememberedUrl
+            }
+            if (byUrl != null) return byUrl
+        }
+        val rememberedName = remembered.streamName?.takeIf { it.isNotBlank() }
+        val rememberedFilename = remembered.filename?.takeIf { it.isNotBlank() }
+        if (rememberedName != null || rememberedFilename != null) {
+            return playable.firstOrNull { candidate ->
+                candidate.addonName.equals(remembered.addonName, ignoreCase = true) &&
+                    ((rememberedName != null && candidate.name == rememberedName) ||
+                        (rememberedFilename != null &&
+                            candidate.behaviorHints?.filename == rememberedFilename))
+            }
+        }
+        return null
     }
 
     /**
