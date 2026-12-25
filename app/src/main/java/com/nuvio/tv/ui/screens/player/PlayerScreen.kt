@@ -1479,7 +1479,20 @@ fun PlayerScreen(
                 if (!postPlayRecommendationState.isVisible) {
                     val styledSubtitleCues by viewModel.controller.styledSubtitles.cues.collectAsState()
                     val fallbackSubtitleTextSizePx = with(LocalDensity.current) {
-                        (SUBTITLE_BASE_TEXT_SP * renderedSubtitleStyle.size / 100f).sp.toPx()
+                        val basePx = (SUBTITLE_BASE_TEXT_SP * renderedSubtitleStyle.size / 100f).sp.toPx()
+                        // Mirror the native path's height scaling so the
+                        // styled (MPV) cues match in windowed and
+                        // fullscreen boxes.
+                        val shortSideDp = minOf(
+                            windowedConfig.screenWidthDp,
+                            windowedConfig.screenHeightDp
+                        ).toFloat()
+                        val heightFactor = if (touchWindowed && shortSideDp > 0f) {
+                            (windowedBoxHeightDp.value / shortSideDp).coerceIn(0.3f, 1f)
+                        } else {
+                            1f
+                        }
+                        basePx * heightFactor
                     }
                     StyledSubtitleOverlay(
                         cues = styledSubtitleCues,
@@ -2834,7 +2847,18 @@ private fun ExoPlayerSurface(
     DisposableEffect(playerView) {
         val callback: (SubtitleTextMetrics?) -> Unit = { latestMetricsCallback(it) }
         playerView.setTag(R.id.player_view_subtitle_metrics_callback_tag, callback)
+        // Windowed <-> fullscreen resizes change the subtitle height
+        // factor without touching style keys, so re-apply on layout.
+        val layoutListener = android.view.View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            playerView.applySubtitleStyleIfNeeded(
+                latestSubtitleStyle,
+                latestAssSubtitleStyle,
+                latestSubtitleLiftPx
+            )
+        }
+        playerView.addOnLayoutChangeListener(layoutListener)
         onDispose {
+            playerView.removeOnLayoutChangeListener(layoutListener)
             playerView.setTag(R.id.player_view_subtitle_metrics_callback_tag, null)
         }
     }
@@ -2940,8 +2964,25 @@ private data class SubtitleAppliedConfig(
     val style: SubtitleStyleSettings,
     val assSize: Int,
     val isAss: Boolean,
-    val liftPx: Float
+    val liftPx: Float,
+    // Rendered player height the size was computed for: windowed and
+    // fullscreen boxes must re-apply when the height changes.
+    val heightPx: Int = 0
 )
+
+/**
+ * Subtitle text scales with the rendered player height instead of a
+ * fixed SP size, so the same percentage looks proportionally identical
+ * in the windowed (half-screen) and fullscreen boxes. The reference is
+ * the fullscreen player height (screen short side): fullscreen keeps
+ * the familiar size (factor 1), smaller boxes shrink proportionally.
+ */
+private fun subtitleHeightScaleFactor(viewHeightPx: Int, displayMetrics: android.util.DisplayMetrics): Float {
+    if (viewHeightPx <= 0) return 1f
+    val referencePx = minOf(displayMetrics.widthPixels, displayMetrics.heightPixels)
+    if (referencePx <= 0) return 1f
+    return (viewHeightPx.toFloat() / referencePx.toFloat()).coerceIn(0.3f, 1f)
+}
 
 private val SUBTITLE_CONTROLS_LIFT = 130.dp
 private val SUBTITLE_CONTROLS_GAP = 8.dp
@@ -2977,7 +3018,13 @@ private fun PlayerView.applySubtitleStyleIfNeeded(
     force: Boolean = false
 ) {
     val isAss = isAssOrSsaSubtitleSelected()
-    val config = SubtitleAppliedConfig(subtitleStyle, assSubtitleStyle.size, isAss, liftPx)
+    val config = SubtitleAppliedConfig(
+        subtitleStyle,
+        assSubtitleStyle.size,
+        isAss,
+        liftPx,
+        heightPx = subtitleView?.height ?: height
+    )
     if (!force && getTag(R.id.player_view_subtitle_style_tag) == config) {
         return
     }
@@ -2995,8 +3042,13 @@ private fun PlayerView.applySubtitleStyleIfNeeded(
     }
     setTag(R.id.player_view_subtitle_style_tag, config)
     subView.apply {
-        val scaledFontSize = SUBTITLE_BASE_TEXT_SP * (subtitleStyle.size / 100f)
-        setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, scaledFontSize)
+        val baseFontSizePx = android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_SP,
+            SUBTITLE_BASE_TEXT_SP * (subtitleStyle.size / 100f),
+            resources.displayMetrics
+        )
+        val scaledFontSizePx = baseFontSizePx * subtitleHeightScaleFactor(height, resources.displayMetrics)
+        setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, scaledFontSizePx)
         setApplyEmbeddedFontSizes(false)
 
         val typeface = if (subtitleStyle.bold) {
@@ -3049,7 +3101,7 @@ private fun PlayerView.exoSubtitleTextMetrics(): SubtitleTextMetrics? {
         android.util.TypedValue.COMPLEX_UNIT_SP,
         SUBTITLE_BASE_TEXT_SP * (applied.style.size / 100f),
         resources.displayMetrics
-    )
+    ) * subtitleHeightScaleFactor(applied.heightPx, resources.displayMetrics)
     val innerPaddingPx = textSizePx * EXO_SUBTITLE_INNER_PADDING_RATIO
     val location = IntArray(2)
     subView.getLocationInWindow(location)
