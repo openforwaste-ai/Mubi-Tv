@@ -397,12 +397,6 @@ sealed class PlayerEvent {
     data class OnSetPlaybackSpeed(val speed: Float) : PlayerEvent()
     data object OnToggleControls : PlayerEvent()
     data object OnShowAudioOverlay : PlayerEvent()
-    /**
-     * Tray download icon: tap = wake/check only; 3-second hold =
-     * reboot dead (silent) chunk downloaders only. Never stops or
-     * deletes anything.
-     */
-    data class OnWakeDownloadAhead(val rebootDeadBots: Boolean = false) : PlayerEvent()
     data object OnShowSubtitleOverlay : PlayerEvent()
     data object OnOpenSubtitleStylePanel : PlayerEvent()
     data object OnDismissSubtitleStylePanel : PlayerEvent()

@@ -47,10 +47,8 @@ import com.nuvio.tv.data.repository.SkipInterval
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.runtime.*
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -522,44 +520,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // 0 = idle (lock icon), 3/2/1 while held, then controls unlock.
     // Releasing early cancels back to the lock icon.
     var unlockRemaining by remember { mutableIntStateOf(0) }
-    // Download-ahead monitor for the tray icon: dims (very subtly, with
-    // a slow fade) only when the buffered position has not advanced for
-    // a while although little is buffered ahead. Tapping the icon sends
-    // a wake-up only (OnWakeDownloadAhead) -- it never stops/deletes.
-    var lastBufferedSeenMs by remember { mutableLongStateOf(0L) }
-    var lastBufferedAdvanceUptime by remember { mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
-    var downloadStalled by remember { mutableStateOf(false) }
-    val downloadHaptics = LocalHapticFeedback.current
-    var downloadHoldJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    LaunchedEffect(timeline.bufferedPosition) {
-        val now = android.os.SystemClock.uptimeMillis()
-        val buffered = timeline.bufferedPosition
-        if (buffered > lastBufferedSeenMs) {
-            lastBufferedSeenMs = buffered
-            lastBufferedAdvanceUptime = now
-            downloadStalled = false
-        } else if (buffered < lastBufferedSeenMs - 5_000L) {
-            // Seeked backwards: start watching from the new buffer edge.
-            lastBufferedSeenMs = buffered
-            lastBufferedAdvanceUptime = now
-        }
-    }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1_000)
-            val tl = timeline
-            val aheadMs = tl.bufferedPosition - tl.currentPosition
-            val nearEnd = tl.duration > 0L && tl.bufferedPosition >= tl.duration - 1_000L
-            val recentlyAdvanced = android.os.SystemClock.uptimeMillis() - lastBufferedAdvanceUptime < 8_000L
-            val activePlayback = state.isPlaying || state.isBuffering
-            downloadStalled = activePlayback && !nearEnd && aheadMs < 45_000L && !recentlyAdvanced
-        }
-    }
-    val downloadTint by animateColorAsState(
-        targetValue = if (downloadStalled) Color.White.copy(alpha = 0.38f) else Color.White,
-        animationSpec = tween(durationMillis = 1_200),
-        label = "downloadAheadTint"
-    )
     val unlockScope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(lockFlashTick) {
         if (lockFlashTick > 0) {
@@ -1010,69 +970,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     // player, where the source chips sit below the video.
                     if (!windowed) {
                         BarIcon(Icons.Filled.Dns, "Sources") { send(PlayerEvent.OnShowSourcesPanel) }
-                    }
-                    // Download-ahead wake-up: same 24dp tray glyph, full
-                    // white while downloading, dimming to a faint
-                    // transparent white (slow 1.2s fade) only when the
-                    // buffered position has stopped advancing with
-                    // little buffered ahead. Short tap = check/wake the
-                    // non-working bits only (every tap). Hold 3 seconds
-                    // = reboot only the dead (silent) chunk downloaders.
-                    // Neither ever stops, deletes or restarts the stream,
-                    // and healthy downloads keep running.
-                    Box(
-                        Modifier.size(48.dp)
-                            .pointerInput(Unit) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        var pressed = false
-                                        while (!pressed) {
-                                            val downEvent = awaitPointerEvent()
-                                            val change = downEvent.changes.firstOrNull() ?: continue
-                                            if (change.pressed && !change.previousPressed) {
-                                                change.consume()
-                                                pressed = true
-                                            }
-                                        }
-                                        // 3-second hold timer (launched
-                                        // outside the restricted scope):
-                                        // still pressed at 3s = reboot the
-                                        // dead downloaders only.
-                                        downloadHoldJob?.cancel()
-                                        downloadHoldJob = unlockScope.launch {
-                                            delay(3_000)
-                                            downloadHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            lastBufferedAdvanceUptime = android.os.SystemClock.uptimeMillis()
-                                            downloadStalled = false
-                                            send(PlayerEvent.OnWakeDownloadAhead(rebootDeadBots = true))
-                                        }
-                                        var released = false
-                                        while (!released) {
-                                            val upEvent = awaitPointerEvent()
-                                            val change = upEvent.changes.firstOrNull() ?: continue
-                                            if (!change.pressed && change.previousPressed) {
-                                                change.consume()
-                                                released = true
-                                            }
-                                        }
-                                        if (downloadHoldJob?.isActive == true) {
-                                            // Short tap: signal/check the
-                                            // non-working bits only.
-                                            downloadHoldJob?.cancel()
-                                            lastBufferedAdvanceUptime = android.os.SystemClock.uptimeMillis()
-                                            downloadStalled = false
-                                            send(PlayerEvent.OnWakeDownloadAhead(rebootDeadBots = false))
-                                        }
-                                    }
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Filled.Download, "Download ahead: tap to wake, hold 3 seconds to reboot stuck downloads",
-                            tint = downloadTint,
-                            modifier = Modifier.size(24.dp)
-                        )
                     }
                     // Fit button: cycles the video resize mode (Fit / Fit
                     // Height / Cinema Zoom...), kept separate from fullscreen.
