@@ -9,20 +9,27 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -39,7 +46,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -58,6 +68,8 @@ import androidx.compose.ui.zIndex
 import androidx.tv.material3.Border
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
+import com.nuvio.tv.ui.mobile.isTouchDevice
+import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.NuvioMotion
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.Job
@@ -758,6 +770,21 @@ fun <T> TvReorderList(
                                             },
                                             { confirmFromUi(fromOkKey = false) },
                                         )
+                                        if (isMoving && canMove(item) && isTouchDevice()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .align(Alignment.CenterEnd)
+                                                    .padding(end = 8.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                ReorderTouchButton(CinemaGlyphs.ChevronUp) { performMove(-1) }
+                                                ReorderTouchButton(CinemaGlyphs.ChevronDown) { performMove(1) }
+                                                ReorderTouchButton(CinemaGlyphs.Tick) {
+                                                    confirmFromUi(fromOkKey = false)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1018,3 +1045,22 @@ fun tvReorderDisabledFocusBorder(shape: Shape): Border = Border(
     border = BorderStroke(2.dp, MaterialTheme.colorScheme.border.copy(alpha = 0.2f)),
     shape = shape
 )
+
+@Composable
+private fun ReorderTouchButton(icon: ImageVector, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(NuvioTheme.colors.BackgroundElevated)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = NuvioTheme.colors.TextPrimary,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}

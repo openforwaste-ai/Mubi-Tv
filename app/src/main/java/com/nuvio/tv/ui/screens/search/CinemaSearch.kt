@@ -467,7 +467,7 @@ private fun QueryLine(
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions { keyboard?.hide(); onDone() },
                 modifier = Modifier
-                    .width(820.dp)
+                    .widthIn(max = 820.dp).fillMaxWidth()
                     .focusRequester(requester)
                     .onFocusChanged {
                         if (it.isFocused) entered = true else if (entered) onDone()
@@ -1092,7 +1092,7 @@ private fun Filters(
     toKeys: () -> Boolean
 ) {
     Row(
-        Modifier.width(960.dp).height(SearchSize.FILTERS_ROW.dp).padding(horizontal = CinemaTokens.SideMargin),
+        Modifier.widthIn(max = 960.dp).fillMaxWidth().height(SearchSize.FILTERS_ROW.dp).padding(horizontal = CinemaTokens.SideMargin),
         horizontalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         val rule = Modifier.padding(top = 19.dp).weight(1f).height(1.dp).background(Hairline)

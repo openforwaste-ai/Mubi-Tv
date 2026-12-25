@@ -13,6 +13,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -154,6 +157,32 @@ internal fun RatingStars(
                     setProgress { target ->
                         select(target.roundToInt())
                         true
+                    }
+                }
+                .pointerInput(Unit) {
+                    fun ratingFromX(x: Float): Int {
+                        val fraction = if (size.width > 0) (x / size.width).coerceIn(0f, 1f) else 0f
+                        val directed = if (rtl) 1f - fraction else fraction
+                        return (directed * TrackingRatings.MAX).roundToInt()
+                            .coerceIn(1, TrackingRatings.MAX)
+                    }
+                    detectTapGestures { offset ->
+                        select(ratingFromX(offset.x))
+                        currentOnConfirm()
+                    }
+                }
+                .pointerInput(Unit) {
+                    fun ratingFromX(x: Float): Int {
+                        val fraction = if (size.width > 0) (x / size.width).coerceIn(0f, 1f) else 0f
+                        val directed = if (rtl) 1f - fraction else fraction
+                        return (directed * TrackingRatings.MAX).roundToInt()
+                            .coerceIn(1, TrackingRatings.MAX)
+                    }
+                    detectHorizontalDragGestures(
+                        onDragEnd = { currentOnConfirm() }
+                    ) { change, _ ->
+                        change.consume()
+                        select(ratingFromX(change.position.x))
                     }
                 }
                 .focusable()

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -352,7 +353,7 @@ internal fun NoSources(text: String, action: String, onClick: () -> Unit) {
             textAlign = TextAlign.Center,
             maxLines = 4,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp, bottom = 17.dp).width(400.dp)
+            modifier = Modifier.padding(top = 6.dp, bottom = 17.dp).widthIn(max = 400.dp).fillMaxWidth()
         )
         SourcePill(onClick = onClick, inset = 18.dp) { ink -> Text(action, style = SourceText.Pill, color = ink) }
     }
