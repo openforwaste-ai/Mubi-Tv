@@ -472,19 +472,13 @@ internal fun PlayerRuntimeController.evaluatePostPlayOverlayVisibility(positionM
         )
         val shouldPreloadByEnd = effectiveDuration > 0L &&
             (effectiveDuration - positionMs) <= preloadLeadMs
-        // From 90% watched the next episode starts downloading right away
-        // (search + byte prefetch), so pressing the next-episode tab --
-        // or skipping the intro on play -- starts instantly instead of
-        // waiting on a fresh search at the credits.
-        val shouldPreloadAtNinetyPercent = effectiveDuration > 0L &&
-            positionMs >= effectiveDuration * 9L / 10L
         val postCreditsSkipStartMs = PlayerNextEpisodeRules.postCreditsSkipStartMs(
             skipIntervals = skipIntervals,
             durationMs = effectiveDuration
         )
         val shouldPreloadByPostCreditsSkip = postCreditsSkipStartMs != null &&
             positionMs + preloadLeadMs >= postCreditsSkipStartMs
-        if (shouldPreloadByCard || shouldPreloadByEnd || shouldPreloadByPostCreditsSkip || shouldPreloadAtNinetyPercent) {
+        if (shouldPreloadByCard || shouldPreloadByEnd || shouldPreloadByPostCreditsSkip) {
             preloadNextEpisodeSources()
         }
     }
