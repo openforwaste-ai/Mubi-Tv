@@ -389,6 +389,7 @@ private fun sidebarIcon(item: DrawerItem): ImageVector = when (item.route) {
     Screen.Settings.route -> CinemaIcons.SideSettings
     Screen.Calendar.route -> CinemaGlyphs.Calendar
     Screen.LiveTv.route -> CinemaGlyphs.LiveTv
+    "action:bottom_bar" -> com.nuvio.tv.ui.mobile.BottomBarGlyph
     else -> CinemaGlyphs.Compass
 }
 

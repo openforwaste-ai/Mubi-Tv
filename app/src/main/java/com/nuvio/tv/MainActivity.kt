@@ -1257,13 +1257,18 @@ open class MainActivity : ComponentActivity() {
                         // touchscreen: they get the phone bottom bar
                         // and player instead of the wide TV sidebar.
                         val touch = com.nuvio.tv.ui.mobile.isTouchCapableDevice()
+                        val isTvDevice = com.nuvio.tv.ui.mobile.isTelevisionDevice()
                         var pillNav by remember { mutableStateOf(sidebarPrefs.getBoolean("pill_nav", true)) }
-                        val pillOn = pillNav || mainUiPrefs.cinemaLayout
-                        // Touch devices (phones and touchscreen TVs) always
-                        // use the bottom pill bar -- the same navigation on
-                        // both -- instead of the wide TV sidebar, whose
-                        // look and logo header differ from the phone app.
-                        // Remote-only TVs keep the sidebar (no touch bar).
+                        // Bottom bar <-> sidebar toggle: the pill bar's last
+                        // button switches to the sidebar, and the sidebar's
+                        // last item ("Bottom bar") switches back. The only
+                        // lock is cinema style on phones/tablets, which
+                        // keeps the bottom bar with no sidebar button;
+                        // TVs (including touchscreen TVs) get the cinema
+                        // sidebar button too, opening the cinema sidebar.
+                        val cinemaPillLocked = mainUiPrefs.cinemaLayout && touch && !isTvDevice
+                        val pillOn = pillNav || cinemaPillLocked
+                        val showPillToggle = !cinemaPillLocked
                         val switchRequest = com.nuvio.tv.ui.mobile.TouchUiBridge.switchRequest.intValue
                         LaunchedEffect(switchRequest) {
                             if (switchRequest > 0) {
@@ -1272,7 +1277,7 @@ open class MainActivity : ComponentActivity() {
                             }
                         }
                         androidx.compose.runtime.SideEffect {
-                            com.nuvio.tv.ui.mobile.TouchUiBridge.pillActive.value = touch
+                            com.nuvio.tv.ui.mobile.TouchUiBridge.pillActive.value = touch && pillOn
                             com.nuvio.tv.ui.mobile.TouchUiBridge.playerRoute.value = currentRoute?.startsWith("player/") == true
                         }
                         Box(modifier = Modifier.fillMaxSize()) {
@@ -1280,8 +1285,8 @@ open class MainActivity : ComponentActivity() {
                                 com.nuvio.tv.ui.mobile.IconPillNav(
                                     items = drawerItems,
                                     selected = selectedDrawerRoute,
-                                    expanded = pillOn || touch,
-                                    showToggle = false,
+                                    expanded = pillOn,
+                                    showToggle = showPillToggle,
                                     onToggle = {
                                         pillNav = !pillNav
                                         sidebarPrefs.edit().putBoolean("pill_nav", pillNav).apply()
@@ -1292,7 +1297,7 @@ open class MainActivity : ComponentActivity() {
                                             launchSingleTop = true
                                         }
                                     },
-                                    modifier = Modifier.align(if (pillOn || touch) androidx.compose.ui.Alignment.BottomCenter else androidx.compose.ui.Alignment.BottomStart).zIndex(10f)
+                                    modifier = Modifier.align(if (pillOn) androidx.compose.ui.Alignment.BottomCenter else androidx.compose.ui.Alignment.BottomStart).zIndex(10f)
                                 )
                             }
                             CompositionLocalProvider(
@@ -1305,7 +1310,7 @@ open class MainActivity : ComponentActivity() {
                                         navController = navController,
                                         startDestination = startDestination,
                                         currentRoute = currentRoute,
-                                        rootRoutes = if (touch) emptySet() else rootRoutes,
+                                        rootRoutes = if (touch && pillOn) emptySet() else rootRoutes,
                                         drawerItems = if (touch && !pillOn) com.nuvio.tv.ui.mobile.withBottomBarToggle(drawerItems) else drawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         selectedDrawerItem = selectedDrawerItem,
@@ -1317,6 +1322,7 @@ open class MainActivity : ComponentActivity() {
                                         activeProfileAvatarImageUrl = activeProfileAvatarImageUrl,
                                         showProfileSelector = profiles.size > 1,
                                         onSwitchProfile = handleSwitchProfile,
+                                        startExpanded = touch && isTvDevice && mainUiPrefs.cinemaLayout && !pillOn,
                                         onNavigate = { if (!it.startsWith("action:")) optimisticRoute = it },
                                         onExitApp = handleExitApp
                                     )
@@ -1326,7 +1332,7 @@ open class MainActivity : ComponentActivity() {
                                         navController = navController,
                                         startDestination = startDestination,
                                         currentRoute = currentRoute,
-                                        rootRoutes = if (touch) emptySet() else rootRoutes,
+                                        rootRoutes = if (touch && pillOn) emptySet() else rootRoutes,
                                         drawerItems = if (touch && !pillOn) com.nuvio.tv.ui.mobile.withBottomBarToggle(drawerItems) else drawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         sidebarCollapsed = sidebarCollapsed,
@@ -2016,6 +2022,7 @@ private fun ModernSidebarScaffold(
     showProfileSelector: Boolean,
     onSwitchProfile: () -> Unit,
     onNavigate: (String) -> Unit,
+    startExpanded: Boolean = false,
     onExitApp: () -> Unit
 ) {
     val showSidebar = currentRoute in rootRoutes
@@ -2029,7 +2036,7 @@ private fun ModernSidebarScaffold(
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
-    var isSidebarExpanded by remember { mutableStateOf(false) }
+    var isSidebarExpanded by remember(startExpanded) { mutableStateOf(startExpanded) }
     var sidebarCollapsePending by remember { mutableStateOf(false) }
     var pendingContentFocusTransfer by remember { mutableStateOf(false) }
     var pendingSidebarFocusRequest by remember { mutableStateOf(false) }

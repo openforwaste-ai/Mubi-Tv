@@ -53,6 +53,19 @@ fun isTouchDevice(): Boolean {
  * phone/tablet touch UI -- bottom pill bar and touch player -- while
  * pure remote-only TVs keep the TV UI because this stays false there.
  */
+/**
+ * True on television devices (TV uiMode or the leanback feature).
+ * Phones and tablets are neither, even though all three can share
+ * the touch UI. Used to keep the cinema sidebar button TV-only.
+ */
+@Composable
+fun isTelevisionDevice(): Boolean {
+    val c = LocalContext.current
+    val uiMode = androidx.compose.ui.platform.LocalConfiguration.current.uiMode
+    return uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION ||
+        c.packageManager.hasSystemFeature("android.software.leanback")
+}
+
 @Composable
 fun hasTouchscreen(): Boolean {
     val c = LocalContext.current
