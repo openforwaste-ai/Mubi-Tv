@@ -690,9 +690,9 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 var verticalSwipeEnabled = true
                 val edgeZonePx = 160.dp.toPx() // 1 inch at any density (1dp = 1/160 inch)
                 detectVerticalDragGestures(
-                    onDragStart = { change ->
+                    onDragStart = { start ->
                         verticalSwipeEnabled =
-                            change.position.y > edgeZonePx && change.position.y < size.height - edgeZonePx
+                            start.y > edgeZonePx && start.y < size.height - edgeZonePx
                     },
                     onDragEnd = { verticalSwipeEnabled = true },
                     onDragCancel = { verticalSwipeEnabled = true }
