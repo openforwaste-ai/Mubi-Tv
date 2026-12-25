@@ -627,12 +627,10 @@ internal fun PlayerRuntimeController.initializePlayer(
                             "(1.5s back buffer, no VOD cache) host=${url.safeHost()}"
                 )
                 DefaultLoadControl.Builder()
-                    // Keep downloading ahead for the whole title (the byte
-                    // budget caps memory) so playback never stalls for the
+                    // Keep ~500s buffered ahead so playback never stalls for the
                     // network; playback itself starts after the small
-                    // buffer-for-playback threshold (ASAP start), and after
-                    // a rebuffer it waits for a fuller runway.
-                    .setBufferDurationsMs(15_000, 86_400_000, 5_000, 15_000)
+                    // buffer-for-playback threshold (ASAP start).
+                    .setBufferDurationsMs(15_000, 500_000, 5_000, 3_000)
                     .setBackBuffer(1_500, /* retainBackBufferFromKeyframe = */ true)
                     .build()
             }
@@ -1253,8 +1251,6 @@ internal fun PlayerRuntimeController.initializePlayer(
                         seekSourceLogJob?.cancel()
                         seekSourceLogJob = scope.launch {
                             delay(SEEK_SOURCE_SETTLE_MS)
-                            // Re-anchor the fill-to-end download at the seek target.
-                            runCatching { mediaSourceFactory.startStreamFillToEnd() }
                             val heldForTitle = mediaSourceFactory.vodCacheBytesForKey(
                                 currentStreamCacheKey,
                                 currentStreamUrl
@@ -1284,8 +1280,6 @@ internal fun PlayerRuntimeController.initializePlayer(
                         )
                         if (playbackState == Player.STATE_READY) {
                             mediaSourceFactory.unlockStartupPrefetch()
-                            // Keep filling the disk cache from the playhead to the end of the title.
-                            runCatching { mediaSourceFactory.startStreamFillToEnd() }
                         }
                         val playerDuration = duration
                         if (playerDuration > lastKnownDuration) { lastKnownDuration = playerDuration }
@@ -1511,8 +1505,6 @@ internal fun PlayerRuntimeController.initializePlayer(
                                 "userPaused=$userPausedManually"
                         )
                         _uiState.update { it.copy(isPlaying = isPlaying) }
-                        // Downloading to the end of the title continues whether playing or paused.
-                        runCatching { mediaSourceFactory.startStreamFillToEnd() }
                         if (isPlaying) {
                             userPausedManually = false
                             cancelPauseOverlay()
@@ -1524,7 +1516,6 @@ internal fun PlayerRuntimeController.initializePlayer(
                         } else {
                             if (userPausedManually) schedulePauseOverlay() else cancelPauseOverlay()
                             if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) {
-                                mediaSourceFactory.cancelStreamFill()
                                 stopProgressUpdates()
                             }
                             stopWatchProgressSaving()

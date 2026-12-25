@@ -257,9 +257,9 @@ data class BufferSettings(
         // 24h: effectively unbounded -- the byte budget (MemoryBudget) is
         // the real cap, so the loader keeps downloading ahead (into the
         // disk cache) for the whole title instead of stopping at ~500s.
-        const val DEFAULT_MAX_BUFFER_MS = 86_400_000
+        const val DEFAULT_MAX_BUFFER_MS = 500_000
         const val DEFAULT_BUFFER_FOR_PLAYBACK_MS = 5_000
-        const val DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 15_000
+        const val DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 3_000
         const val DEFAULT_TARGET_BUFFER_SIZE_MB: Int = 512
         const val DEFAULT_BACK_BUFFER_DURATION_MS = 0
     }
@@ -879,8 +879,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val migrationMaxBufferBumpedDoneKey = booleanPreferencesKey("migration_max_buffer_bumped_done")
     private val migrationBuffer300sDoneKey = booleanPreferencesKey("migration_buffer_300s_done")
     private val migrationBuffer500sDoneKey = booleanPreferencesKey("migration_buffer_500s_done")
-    private val migrationBufferUnlimitedDoneKey = booleanPreferencesKey("migration_buffer_unlimited_done")
-    private val migrationAfterRebufferRaisedDoneKey = booleanPreferencesKey("migration_after_rebuffer_raised_done")
+    private val migrationBufferBackTo500DoneKey = booleanPreferencesKey("migration_buffer_back_to_500_done")
     private val migrationMaxSize2gbDoneKey = booleanPreferencesKey("migration_max_size_2gb_done")
     private val migrationMaxSize2_5gbDoneKey = booleanPreferencesKey("migration_max_size_2_5gb_done")
     private val migrationTargetBufferSizeBumpedDoneKey = booleanPreferencesKey("migration_target_buffer_size_bumped_done")
@@ -1008,29 +1007,19 @@ class PlayerSettingsDataStore @Inject constructor(
                     prefs[migrationBuffer500sDoneKey] = true
                 }
 
-                // Max buffer raised from 500s to effectively unbounded (24h):
-                // the byte budget caps memory, so download continues ahead
-                // for the whole title instead of stopping after ~500s and
-                // stalling when the network dips. Custom values untouched.
-                val bufferUnlimitedDone = prefs[migrationBufferUnlimitedDoneKey] ?: false
-                if (!bufferUnlimitedDone) {
-                    val currentMaxUnlimited = prefs[maxBufferMsKey]
-                    if (currentMaxUnlimited == null || currentMaxUnlimited == 500_000) {
+                // Back to the ~500s buffer model: installs moved to the
+                // unbounded 24h max (or the 15s after-rebuffer runway) by
+                // the whole-title experiment return to 500s / 3s. Custom
+                // values untouched.
+                val bufferBackTo500Done = prefs[migrationBufferBackTo500DoneKey] ?: false
+                if (!bufferBackTo500Done) {
+                    if (prefs[maxBufferMsKey] == 86_400_000) {
                         prefs[maxBufferMsKey] = BufferSettings.DEFAULT_MAX_BUFFER_MS
                     }
-                    prefs[migrationBufferUnlimitedDoneKey] = true
-                }
-
-                // Resume-after-rebuffer runway raised from 3s to 15s so a
-                // recovered stall does not immediately stall again on a
-                // thin buffer. Custom values untouched.
-                val afterRebufferRaisedDone = prefs[migrationAfterRebufferRaisedDoneKey] ?: false
-                if (!afterRebufferRaisedDone) {
-                    val currentAfterRebuffer = prefs[bufferForPlaybackAfterRebufferMsKey]
-                    if (currentAfterRebuffer == null || currentAfterRebuffer == 3_000) {
+                    if (prefs[bufferForPlaybackAfterRebufferMsKey] == 15_000) {
                         prefs[bufferForPlaybackAfterRebufferMsKey] = BufferSettings.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
                     }
-                    prefs[migrationAfterRebufferRaisedDoneKey] = true
+                    prefs[migrationBufferBackTo500DoneKey] = true
                 }
 
                 // Default max stream size lowered from 3072MB to 2048MB:
