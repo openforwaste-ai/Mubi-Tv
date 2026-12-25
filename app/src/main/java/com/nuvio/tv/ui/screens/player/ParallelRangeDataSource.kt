@@ -16,7 +16,6 @@ import java.util.concurrent.ConcurrentLinkedDeque
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.PriorityBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadFactory
@@ -24,7 +23,6 @@ import java.util.concurrent.TimeUnit
 import com.nuvio.tv.data.local.PlayerSettings
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
 import androidx.media3.exoplayer.upstream.Allocation
@@ -77,39 +75,6 @@ internal class ParallelRangeDataSource(
             override fun initialValue(): ByteArray = ByteArray(READ_BUFFER_SIZE)
         }
 
-        /** A chunk download task ordered by distance from the playhead:
-         *  the chunk being played (distance ~0) is always taken by a
-         *  worker before far-ahead chunks queued behind it. */
-        private class PrioritizedRunnable(
-            val priority: Long,
-            val sequence: Long,
-            val delegate: Runnable
-        ) : Runnable {
-            override fun run() = delegate.run()
-        }
-
-        private val runnableSequence = AtomicLong(0)
-
-        private val prioritizedRunnableComparator = Comparator<Runnable> { a, b ->
-            val pa = a as? PrioritizedRunnable
-            val pb = b as? PrioritizedRunnable
-            when {
-                pa != null && pb != null ->
-                    compareValuesBy(pa, pb, { it.priority }, { it.sequence })
-                pa != null -> -1
-                pb != null -> 1
-                else -> 0
-            }
-        }
-
-        private fun executeChunkTask(session: ChunkSession, chunkIndex: Long, task: () -> Unit) {
-            val readerIdx = session.lastReadChunkIndex
-            val priority = if (readerIdx >= 0L) chunkIndex - readerIdx else chunkIndex
-            sharedExecutor.execute(
-                PrioritizedRunnable(priority, runnableSequence.getAndIncrement(), Runnable { task() })
-            )
-        }
-
         private val sharedExecutor: ExecutorService by lazy {
             val threadFactory = ThreadFactory { runnable ->
                 Thread(runnable, "parallel-ds-worker").apply {
@@ -119,7 +84,7 @@ internal class ParallelRangeDataSource(
             }
             ThreadPoolExecutor(
                 32, 64, 60L, TimeUnit.SECONDS,
-                PriorityBlockingQueue<Runnable>(64, prioritizedRunnableComparator),
+                java.util.concurrent.LinkedBlockingQueue<Runnable>(),
                 threadFactory,
                 ThreadPoolExecutor.DiscardPolicy()
             ).apply {
@@ -148,6 +113,7 @@ internal class ParallelRangeDataSource(
 
         private const val RETAINED_SESSION_TTL_MS = 45_000L
 
+        private const val EARNED_PREFETCH_BYTES = 1L * 1024L * 1024L
 
         private const val EVICTION_TOUCH_GUARD_MS = 2_000L
 
@@ -430,57 +396,6 @@ internal class ParallelRangeDataSource(
             }
         }
 
-        /**
-         * Manual wake-up from the player tray. Clears any rate-limit
-         * depth clamp and drops failed/cancelled chunk futures so the
-         * scheduler re-issues them on the next read. Healthy in-flight
-         * downloads and completed chunks are left untouched; nothing
-         * is stopped or deleted from the disk cache.
-         */
-        internal fun wakeCurrentSession(rebootDeadBots: Boolean = false) {
-            synchronized(sessionLock) {
-                val s = currentChunkSession ?: return
-                s.rateLimitDepthCap.set(Int.MAX_VALUE)
-                s.rateLimitEscalation.set(0)
-                hudClampLatched = false
-                hudClampTrips = 0
-                hudDepthCap = 0
-                hudNextStepAtMs = 0L
-                hudHedgeRestarts = 0
-                hudHedgeExhausted = false
-                val failed = s.futures.entries
-                    .filter { it.value.isCancelled || it.value.isCompletedExceptionally }
-                    .map { it.key }
-                failed.forEach { evictFuture(s, it, poolCap = 0) }
-                if (failed.isNotEmpty()) {
-                    Log.i(TAG, "Wake: dropped ${'$'}{failed.size} failed chunk(s) for re-download")
-                }
-                if (rebootDeadBots) {
-                    // 3-second hold: reboot only dead bots -- in-flight
-                    // chunks ahead of the reader that have received no
-                    // bytes for 3+ seconds (or never started and were
-                    // queued silently that long). Healthy in-flight
-                    // downloads, completed chunks and the disk cache
-                    // are kept; rebooted chunks are re-issued at once.
-                    val readerIdx = s.lastReadChunkIndex
-                    val now = SystemClock.uptimeMillis()
-                    val dead = s.futures.entries
-                        .filter { !it.value.isDone && (readerIdx < 0L || it.key > readerIdx) }
-                        .filter { entry ->
-                            val silentSince = s.inFlight[entry.key]?.lastProgressUptimeMs
-                                ?: s.lastTouch[entry.key]
-                                ?: 0L
-                            now - silentSince >= 3_000L
-                        }
-                        .map { it.key }
-                    dead.forEach { evictFuture(s, it, poolCap = 0) }
-                    if (dead.isNotEmpty()) {
-                        Log.i(TAG, "Wake(reboot): restarted ${'$'}{dead.size} dead chunk bot(s) ahead of reader $readerIdx")
-                    }
-                }
-            }
-        }
-
         internal fun releaseRetainedSession() {
             synchronized(sessionLock) {
                 currentChunkSession?.let { teardownSessionLocked(it, poolCap = 0) }
@@ -610,8 +525,6 @@ internal class ParallelRangeDataSource(
     private class InFlightChunk(buffer: PooledBuffer) {
         @Volatile var buffer: PooledBuffer? = buffer
         @Volatile var watermark: Int = 0
-        /** Last time this chunk download received bytes (dead-bot detection). */
-        @Volatile var lastProgressUptimeMs: Long = SystemClock.uptimeMillis()
     }
 
     internal data class BootstrapCacheEntry(
@@ -729,23 +642,6 @@ internal class ParallelRangeDataSource(
 
         val attachedSession = obtainSession(dataSpec.uri, dataSpec.httpRequestHeaders, chunkSize, sessionChunkCap, maxPoolSize, effectivePrefetchDepth)
         session = attachedSession
-        // Forward-only downloading: this open starts at the current play
-        // position, so cancel every chunk strictly behind it. Without
-        // this, chunks already in flight for a region the user just
-        // skipped over (e.g. seeking 10 minutes ahead) keep downloading
-        // in the background until memory-cap eviction notices. The
-        // chunk containing the play position is kept, and anything
-        // already written to the VOD disk cache is untouched.
-        val seekChunkIndex = position / chunkSize
-        if (seekChunkIndex > 0L) {
-            val behind = attachedSession.futures.keys.filter { it < seekChunkIndex }
-            if (behind.isNotEmpty()) {
-                synchronized(attachedSession) {
-                    behind.forEach { evictFuture(attachedSession, it, maxPoolSize) }
-                }
-                Log.i(TAG, "Pruned ${behind.size} chunk(s) behind playhead chunk $seekChunkIndex on open at $position")
-            }
-        }
         val warmLength = attachedSession.totalLength
         if (warmLength > 0L && dataSpec.position in 0 until warmLength) {
             resolvedUri = attachedSession.resolvedUri
@@ -1120,9 +1016,9 @@ internal class ParallelRangeDataSource(
         }
         Log.w(TAG, "RS_ESCALATE fired chunk=$chunkIndex waitMs=$waitedMs watermark=$watermark")
         val t0 = SystemClock.elapsedRealtime()
-        executeChunkTask(activeSession, chunkIndex) {
+        sharedExecutor.execute {
             try {
-                if (typed.isDone || typed.isCancelled || activeSession.abandoned.get()) return@executeChunkTask
+                if (typed.isDone || typed.isCancelled || activeSession.abandoned.get()) return@execute
                 val result = downloadChunkOnce(activeSession, chunkIndex, typed, allowStallRestart = false)
                 if (typed.complete(result)) {
                     Log.w(TAG, "RS_ESCALATE won chunk=$chunkIndex ms=${SystemClock.elapsedRealtime() - t0}")
@@ -1228,10 +1124,10 @@ internal class ParallelRangeDataSource(
                 position / chunkSize
             }
 
-        // Full depth immediately: no warm-up ramp limiting downloads to
-        // one chunk ahead until 1MB has played (that throttled catch-up
-        // right after every seek).
-        val maxAhead = session?.currentAllowedDepth(effectivePrefetchDepth) ?: effectivePrefetchDepth
+        val earnedAhead = if (bytesServedThisOpen >= EARNED_PREFETCH_BYTES) effectivePrefetchDepth else 1
+
+        val maxAhead = session?.currentAllowedDepth(effectivePrefetchDepth)?.coerceAtMost(earnedAhead)
+            ?: earnedAhead
 
         for (i in 0 until maxAhead) {
             val ci = currentChunkIdx + i
@@ -1248,7 +1144,7 @@ internal class ParallelRangeDataSource(
             val future = CompletableFuture<DownloadedChunk>()
             activeSession.touch(chunkIndex)
             Log.d(TAG, "Scheduling chunk $chunkIndex")
-            executeChunkTask(activeSession, chunkIndex) {
+            sharedExecutor.execute {
                 try {
                     if (!future.isCancelled && !activeSession.abandoned.get()) {
                         val result = downloadChunk(activeSession, chunkIndex, future)
@@ -1536,7 +1432,6 @@ internal class ParallelRangeDataSource(
                     consecutiveZeroReads = 0
                 }
                 totalRead += read
-                if (read > 0) inFlight.lastProgressUptimeMs = SystemClock.uptimeMillis()
 
                 inFlight.watermark = totalRead
 

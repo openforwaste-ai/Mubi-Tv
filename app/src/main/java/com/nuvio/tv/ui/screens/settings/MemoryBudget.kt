@@ -35,7 +35,7 @@ object MemoryBudget {
     private const val PREFETCH_DEPTH_UPPER_MULTIPLE = 4
 
     const val MIN_CONNECTIONS = 2
-    const val MAX_CONNECTIONS = 8
+    const val MAX_CONNECTIONS = 4
     const val MIN_CHUNK_MB = 8
     const val MAX_CHUNK_MB = 128
     // Low-RAM devices (1-2 GB class): the session's protected set (playhead

@@ -211,8 +211,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         connections: Int,
         chunkBytes: Long
     ): Int {
-        // Budget-based depth in every mode: enough chunks in flight to
-        // saturate the link, bounded by the device memory tier.
+        if (!nuvioPerformanceModeEnabled) return connections + 1
         val chunkMb = (chunkBytes / (1024L * 1024L)).toInt().coerceAtLeast(1)
         val safeNativeMb = NuvioExoPlayerPerformanceHelper.getSafeNativeMemoryLimitMb(context)
         val reserveMb = NuvioExoPlayerPerformanceHelper.targetBufferSizeMb.coerceAtLeast(0)
