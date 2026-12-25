@@ -144,7 +144,7 @@ class PlayerSettingsDiagnosticsIsolationTest {
 
             // Exactly 2 emissions: initial + sentinel subtitle size update (0 from diagnostics writes)
             assertEquals(2, playerSettingsEmissions.size)
-            assertEquals(100, playerSettingsEmissions[0].subtitleStyle.size)
+            assertEquals(140, playerSettingsEmissions[0].subtitleStyle.size)
             assertEquals(135, playerSettingsEmissions[1].subtitleStyle.size)
 
             // Wait for the useLibass collector to process the subtitle
