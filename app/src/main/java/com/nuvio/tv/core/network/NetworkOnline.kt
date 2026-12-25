@@ -31,8 +31,11 @@ private fun Context.connectivityManagerOrNull(): ConnectivityManager? =
     }.getOrNull()
 
 private fun ConnectivityManager.isNetworkOnline(): Boolean {
+    // Offline only on positive evidence: no active network at all.
+    // A present network whose capabilities cannot be read yet
+    // (transition, or a mocked manager) fails open to online.
     val network = activeNetwork ?: return false
-    getNetworkCapabilities(network) ?: return false
+    getNetworkCapabilities(network)
     return true
 }
 

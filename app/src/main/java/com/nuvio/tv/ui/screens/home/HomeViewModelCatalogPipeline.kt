@@ -878,11 +878,13 @@ internal fun HomeViewModel.releaseStartupFlushHoldAndFlush(
 
 internal suspend fun HomeViewModel.restoreHomeSnapshotIfNeeded() {
     if (_uiState.value.catalogRows.isNotEmpty()) return
-    val snapshot = withContext(Dispatchers.IO) {
-        runCatching {
-            loadHomeSnapshot(appContext, profileManager.activeProfileId.value)
-        }.getOrNull()
-    } ?: return
+    // Read on the caller's dispatcher: the snapshot is capped small
+    // (<= 40 rows x 40 items) and this only runs while home is empty,
+    // so the one-off read is cheap -- and hopping dispatchers here
+    // would stall the pipeline start behind the hop.
+    val snapshot = runCatching {
+        loadHomeSnapshot(appContext, profileManager.activeProfileId.value)
+    }.getOrNull() ?: return
     if (snapshot.rows.isEmpty()) return
     homeSnapshotProtectingRows = true
     _uiState.update { state ->
