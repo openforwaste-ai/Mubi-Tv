@@ -254,14 +254,12 @@ data class BufferSettings(
 ) {
     companion object {
         const val DEFAULT_MIN_BUFFER_MS = 15_000
-        // 24h: effectively unbounded -- the byte budget (MemoryBudget) is
-        // the real cap, so the loader keeps downloading ahead (into the
-        // disk cache) for the whole title instead of stopping at ~500s.
+        // ~500s ahead; the byte budget (MemoryBudget) caps downloaded bytes.
         const val DEFAULT_MAX_BUFFER_MS = 500_000
-        const val DEFAULT_BUFFER_FOR_PLAYBACK_MS = 5_000
-        const val DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 3_000
-        const val DEFAULT_TARGET_BUFFER_SIZE_MB: Int = 512
-        const val DEFAULT_BACK_BUFFER_DURATION_MS = 0
+        const val DEFAULT_BUFFER_FOR_PLAYBACK_MS = 10_000
+        const val DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 10_000
+        const val DEFAULT_TARGET_BUFFER_SIZE_MB: Int = 1800
+        const val DEFAULT_BACK_BUFFER_DURATION_MS = 120_000
     }
 }
 
@@ -366,7 +364,7 @@ data class PlayerSettings(
     val skipIntroEnabled: Boolean = true,
     val skipButtonEnabled: Boolean = true,
     val skipButtonLengthSeconds: Int = 30,
-    val priorityStreamSources: List<String> = emptyList(),
+    val priorityStreamSources: List<String> = listOf("PenguPlay"),
     val parentalGuideEnabled: Boolean = true,
     val autoSkipSegmentTypes: Set<AutoSkipSegmentType> = setOf(
         AutoSkipSegmentType.INTRO,
@@ -420,7 +418,7 @@ data class PlayerSettings(
     val streamAutoPlayFallbackStartupTimeoutSeconds: Int = DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS,
     val streamAutoPlayPreferBingeGroupForNextEpisode: Boolean = true,
     val streamAutoPlayReuseBingeGroup: Boolean = false,
-    val streamAutoPlayTimeoutSeconds: Int = 5,
+    val streamAutoPlayTimeoutSeconds: Int = 10,
     val preloadNextEpisodeSources: Boolean = true,
     val openExternalStreamsInBrowser: Boolean = false,
     val stillWatchingEnabled: Boolean = false,
@@ -435,7 +433,7 @@ data class PlayerSettings(
     val subtitleOrganizationMode: SubtitleOrganizationMode = SubtitleOrganizationMode.NONE,
 
     // Networking
-    val bufferEngineEnabled: Boolean = false,
+    val bufferEngineEnabled: Boolean = true,
     val parallelNetworkEnabled: Boolean = false,
     /** When true the device memory budget caps the buffer; when false Target Buffer Size drives it. */
     val bufferBudgetManaged: Boolean = DEFAULT_BUFFER_BUDGET_MANAGED,
@@ -486,11 +484,11 @@ data class PlayerSettings(
 
     companion object {
         /** How many further sources falling back may try after the auto-selected one fails. */
-        const val DEFAULT_SOURCE_FALLBACK_MAX_SOURCES = 6
+        const val DEFAULT_SOURCE_FALLBACK_MAX_SOURCES = 7
         const val MIN_SOURCE_FALLBACK_MAX_SOURCES = 1
         const val MAX_SOURCE_FALLBACK_MAX_SOURCES = 10
         /** How long a source may take to start before falling back treats it as failed, in seconds. */
-        const val DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS = 15
+        const val DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS = 20
         const val MIN_SOURCE_STARTUP_TIMEOUT_SECONDS = 5
         const val MAX_SOURCE_STARTUP_TIMEOUT_SECONDS = 45
         const val SOURCE_STARTUP_TIMEOUT_SECONDS_STEP = 5
@@ -516,7 +514,7 @@ data class PlayerSettings(
             listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, STREAM_AUTOPLAY_TIMEOUT_UNLIMITED)
 
         fun applyLegacyTimeoutSentinelMigration(stored: Int?): Int {
-            val raw = stored ?: 5
+            val raw = stored ?: 10
             if (raw == 11) return STREAM_AUTOPLAY_TIMEOUT_UNLIMITED
             if (raw in STREAM_AUTOPLAY_TIMEOUT_VALUES) return raw
             return STREAM_AUTOPLAY_TIMEOUT_VALUES
@@ -528,7 +526,7 @@ data class PlayerSettings(
             timeoutSeconds > 0 && timeoutSeconds != STREAM_AUTOPLAY_TIMEOUT_UNLIMITED
 
         const val DEFAULT_BUFFER_BUDGET_MANAGED = false
-        const val DEFAULT_ALLOW_LARGE_TARGET_BUFFER = false
+        const val DEFAULT_ALLOW_LARGE_TARGET_BUFFER = true
         const val LARGE_TARGET_BUFFER_MAX_MB = 2048
         const val DEFAULT_VOD_CACHE_ENABLED = true
         const val DEFAULT_VOD_CACHE_SIZE_MB = 500
@@ -543,7 +541,7 @@ data class PlayerSettings(
         const val MIN_PARALLEL_CHUNK_SIZE_KB = 256
         const val MAX_PARALLEL_CHUNK_SIZE_KB = 128 * 1024
         const val DEFAULT_ENABLE_HTTP2 = false
-        const val DEFAULT_NUVIO_PERFORMANCE_MODE_ENABLED = false
+        const val DEFAULT_NUVIO_PERFORMANCE_MODE_ENABLED = true
     }
 }
 
@@ -889,6 +887,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val migrationAllowLargeTargetBufferOffDoneKey = booleanPreferencesKey("migration_allow_large_target_buffer_off_done")
     private val migrationBufferBudgetManagedExoDoneKey = booleanPreferencesKey("migration_buffer_budget_managed_exo_done")
     private val migrationVodCacheBackBufferZeroedDoneKey = booleanPreferencesKey("migration_vod_cache_back_buffer_zeroed_done")
+    private val migrationExportedSettingsDefaultsDoneKey = booleanPreferencesKey("migration_exported_settings_defaults_done")
     init {
         ioScope.launch {
             profileManager.activeProfileId.collect { pid ->
@@ -1112,6 +1111,44 @@ class PlayerSettingsDataStore @Inject constructor(
                     prefs[migrationVodCacheBackBufferZeroedDoneKey] = true
                 }
 
+                // Exported-settings defaults (personal backup): installs still on
+                // the previous built-in defaults move to the exported values.
+                // Custom values are left untouched; absent keys already resolve
+                // to the new defaults. Runs last so it also wins over the VOD
+                // back-buffer zeroing above when that fired in the same pass.
+                val exportedDefaultsDone = prefs[migrationExportedSettingsDefaultsDoneKey] ?: false
+                if (!exportedDefaultsDone) {
+                    if (prefs[bufferForPlaybackMsKey] == 5_000) {
+                        prefs[bufferForPlaybackMsKey] = BufferSettings.DEFAULT_BUFFER_FOR_PLAYBACK_MS
+                    }
+                    if (prefs[bufferForPlaybackAfterRebufferMsKey] == 3_000) {
+                        prefs[bufferForPlaybackAfterRebufferMsKey] = BufferSettings.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+                    }
+                    if (prefs[targetBufferSizeMbKey] == 512) {
+                        prefs[targetBufferSizeMbKey] = BufferSettings.DEFAULT_TARGET_BUFFER_SIZE_MB
+                    }
+                    if (prefs[backBufferDurationMsKey] == 0) {
+                        prefs[backBufferDurationMsKey] = BufferSettings.DEFAULT_BACK_BUFFER_DURATION_MS
+                    }
+                    if (prefs[bufferEngineEnabledKey] == false) prefs[bufferEngineEnabledKey] = true
+                    if (prefs[allowLargeTargetBufferKey] == false) prefs[allowLargeTargetBufferKey] = true
+                    if (prefs[nuvioPerformanceModeEnabledKey] == false) prefs[nuvioPerformanceModeEnabledKey] = true
+                    if (prefs[streamAutoPlayTimeoutSecondsKey] == 5) prefs[streamAutoPlayTimeoutSecondsKey] = 10
+                    if (prefs[streamAutoPlayFallbackStartupTimeoutSecondsKey] == 15) {
+                        prefs[streamAutoPlayFallbackStartupTimeoutSecondsKey] = PlayerSettings.DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS
+                    }
+                    if (prefs[streamAutoPlayFallbackMaxSourcesKey] == 6) {
+                        prefs[streamAutoPlayFallbackMaxSourcesKey] = PlayerSettings.DEFAULT_SOURCE_FALLBACK_MAX_SOURCES
+                    }
+                    if (prefs[priorityStreamSourcesKey].isNullOrBlank()) {
+                        prefs[priorityStreamSourcesKey] = "PenguPlay"
+                    }
+                    if (prefs[subtitleSizeKey] == 100 || prefs[subtitleSizeKey] == 120) prefs[subtitleSizeKey] = 140
+                    if (prefs[subtitleVerticalOffsetKey] == 5) prefs[subtitleVerticalOffsetKey] = 10
+                    if (prefs[subtitleBackgroundColorKey] == 0) prefs[subtitleBackgroundColorKey] = 0x4D000000
+                    prefs[migrationExportedSettingsDefaultsDoneKey] = true
+                }
+
                 val min = prefs[minBufferMsKey]
                 val max = prefs[maxBufferMsKey]
                 if (min != null && max != null && max < min) prefs[maxBufferMsKey] = min
@@ -1247,7 +1284,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 skipButtonEnabled = prefs[skipButtonEnabledKey] ?: true,
                 skipButtonLengthSeconds = prefs[skipButtonLengthSecondsKey] ?: 30,
                 priorityStreamSources = prefs[priorityStreamSourcesKey]
-                    ?.split("\n")?.filter { it.isNotBlank() } ?: emptyList(),
+                    ?.split("\n")?.filter { it.isNotBlank() } ?: listOf("PenguPlay"),
                 parentalGuideEnabled = prefs[parentalGuideEnabledKey] ?: true,
                 autoSkipSegmentTypes = prefs[autoSkipSegmentTypesKey]
                     ?.mapNotNull(AutoSkipSegmentType::fromStoredValue)
@@ -1354,7 +1391,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 } ?: PlayerSettings.DEFAULT_VOD_CACHE_SIZE_MODE,
                 vodCacheSizeMb = (prefs[vodCacheSizeMbKey] ?: PlayerSettings.DEFAULT_VOD_CACHE_SIZE_MB).coerceIn(PlayerSettings.MIN_VOD_CACHE_SIZE_MB, PlayerSettings.MAX_VOD_CACHE_SIZE_MB),
                 useParallelConnections = prefs[useParallelConnectionsKey] ?: PlayerSettings.DEFAULT_USE_PARALLEL_CONNECTIONS,
-                bufferEngineEnabled = prefs[bufferEngineEnabledKey] ?: false,
+                bufferEngineEnabled = prefs[bufferEngineEnabledKey] ?: true,
                 parallelNetworkEnabled = prefs[parallelNetworkEnabledKey] ?: false,
                 allowLargeTargetBuffer = prefs[allowLargeTargetBufferKey] ?: PlayerSettings.DEFAULT_ALLOW_LARGE_TARGET_BUFFER,
                 bufferBudgetManaged = prefs[bufferBudgetManagedKey] ?: PlayerSettings.DEFAULT_BUFFER_BUDGET_MANAGED,
@@ -1394,11 +1431,11 @@ class PlayerSettingsDataStore @Inject constructor(
                             prefs[subtitleSecondaryLanguageKey]?.let(::normalizeSelectableLanguageCode) == SUBTITLE_LANGUAGE_FORCED,
                         showOnlyPreferredLanguages = prefs[subtitleShowOnlyPreferredLanguagesKey] ?: false,
                         stripSdh = prefs[subtitleStripSdhKey] ?: false,
-                        size = prefs[subtitleSizeKey] ?: 100,
-                        verticalOffset = prefs[subtitleVerticalOffsetKey] ?: 5,
+                        size = prefs[subtitleSizeKey] ?: 140,
+                        verticalOffset = prefs[subtitleVerticalOffsetKey] ?: 10,
                         bold = prefs[subtitleBoldKey] ?: true,
                         textColor = prefs[subtitleTextColorKey] ?: Color.White.toArgb(),
-                        backgroundColor = prefs[subtitleBackgroundColorKey] ?: Color.Transparent.toArgb(),
+                        backgroundColor = prefs[subtitleBackgroundColorKey] ?: 0x4D000000,
                         outlineEnabled = prefs[subtitleOutlineEnabledKey] ?: true,
                         outlineColor = prefs[subtitleOutlineColorKey] ?: Color.Black.toArgb(),
                         outlineWidth = (prefs[subtitleOutlineWidthKey] ?: SubtitleStyleSettings.OUTLINE_WIDTH_DEFAULT)
@@ -2147,8 +2184,8 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun resetSubtitleAppearance(resetHdrText: Boolean = false) {
         val defaults = SubtitleStyleSettings()
         store().edit { prefs ->
-            prefs[subtitleSizeKey] = defaults.size
-            prefs[subtitleVerticalOffsetKey] = defaults.verticalOffset
+            prefs[subtitleSizeKey] = 140
+            prefs[subtitleVerticalOffsetKey] = 10
             prefs[subtitleBoldKey] = defaults.bold
             if (resetHdrText) {
                 prefs[subtitleHdrTextColorKey] = defaults.hdrTextColor
@@ -2156,7 +2193,7 @@ class PlayerSettingsDataStore @Inject constructor(
             } else {
                 prefs[subtitleTextColorKey] = defaults.textColor
             }
-            prefs[subtitleBackgroundColorKey] = defaults.backgroundColor
+            prefs[subtitleBackgroundColorKey] = 0x4D000000
             prefs[subtitleOutlineEnabledKey] = defaults.outlineEnabled
             prefs[subtitleOutlineColorKey] = defaults.outlineColor
             prefs[subtitleOutlineWidthKey] = defaults.outlineWidth
