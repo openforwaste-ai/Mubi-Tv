@@ -525,6 +525,7 @@ class HomeStartupReviewFixesTest {
             // so the result does not depend on eager-vs-queued dispatch timing.
             runCurrent()
             var queuedAfterLoad = false
+            var generationAtHeroLaunch = -1L
             var placeholderAfterLoad = false
             if (startedByHero) {
                 // The hero needs a Home row that is still a lazy placeholder.
@@ -532,6 +533,7 @@ class HomeStartupReviewFixesTest {
                 viewModel.currentHeroCatalogKeys = listOf(key("cat1"))
                 synchronized(viewModel.catalogStateLock) { viewModel.catalogOrder.add(key("cat1")) }
                 viewModel.addPlaceholder("cat1")
+                generationAtHeroLaunch = viewModel.catalogLoadGeneration
                 viewModel.loadHeroCatalogsPipeline()
                 // Capture synchronously: with the eager test dispatcher the
                 // discarded-load re-queue happens in the load's finally during
@@ -593,8 +595,27 @@ class HomeStartupReviewFixesTest {
             if (!placeholderAfterLoad) {
                 placeholderAfterLoad = viewModel.hasPlaceholder("cat1")
             }
-            assertTrue("queued startedByHero=$startedByHero", queuedAfterLoad)
-            assertTrue("placeholder startedByHero=$startedByHero", placeholderAfterLoad)
+            val diag = buildString {
+                append("startedByHero=").append(startedByHero)
+                append(" calls=").append(calls.get())
+                append(" gen=").append(viewModel.catalogLoadGeneration)
+                append(" genAtLaunch=").append(generationAtHeroLaunch)
+                append(" pendingLoads=").append(viewModel.pendingCatalogLoads)
+                append(" pendingLazy=").append(
+                    synchronized(viewModel.catalogStateLock) { viewModel.pendingLazyCatalogs.keys.toList() }
+                )
+                append(" placeholders=").append(
+                    synchronized(viewModel.catalogStateLock) { viewModel.placeholderDescriptors.map { it.catalogKey } }
+                )
+                append(" loadedRows=").append(viewModel.snapshotCatalogKeys())
+                append(" inFlight=").append(
+                    synchronized(viewModel.catalogStateLock) { viewModel.inFlightCatalogLoadJobsByKey.keys.toList() }
+                )
+                append(" homeLayout=").append(viewModel._uiState.value.homeLayout)
+                append(" isLoading=").append(viewModel._uiState.value.isLoading)
+            }
+            assertTrue("queued $diag", queuedAfterLoad)
+            assertTrue("placeholder $diag", placeholderAfterLoad)
             assertFalse("The last discarded load must end the loader", viewModel._uiState.value.isLoading)
 
             viewModel.requestLazyCatalogLoad(key("cat1"))
