@@ -550,6 +550,23 @@ class HomeStartupReviewFixesTest {
             if (!placeholderAfterLoad) {
                 placeholderAfterLoad = viewModel.hasPlaceholder("cat1")
             }
+            if (!queuedAfterLoad) {
+                // The discarded load finishes on a real compute thread behind
+                // the fake repo flow, so give it wall-clock time to land (and
+                // capture the re-queue the moment it appears) instead of only
+                // advancing virtual time, which can also let a superseding
+                // presentation load clear the queue first.
+                var realAttempts = 0
+                while (!queuedAfterLoad && realAttempts < 300) {
+                    runCurrent()
+                    Thread.sleep(10)
+                    queuedAfterLoad = viewModel.isQueuedAsLazy("cat1")
+                    if (!placeholderAfterLoad) {
+                        placeholderAfterLoad = viewModel.hasPlaceholder("cat1")
+                    }
+                    realAttempts++
+                }
+            }
             // The loader flag is published by an async catalog update (real
             // compute thread in production), so poll with virtual advances
             // plus brief real waits until it ends.
