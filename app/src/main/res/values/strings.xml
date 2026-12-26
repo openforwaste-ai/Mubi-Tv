@@ -2290,6 +2290,13 @@
     <string name="library_filter_genre">Genre</string>
     <string name="library_filter_year">Year</string>
     <string name="library_filter_watched">Watched</string>
+    <string name="history_filter_hint">Filter this list</string>
+    <string name="history_sort_recent">Recently watched</string>
+    <string name="history_sort_name">Name A-Z</string>
+    <string name="history_empty_title">No history yet</string>
+    <string name="history_empty_body">Movies and shows you watch will appear here.</string>
+    <string name="history_clear_body">Remove every title from your watch history? Continue Watching will be cleared too.</string>
+    <string name="history_clear_action">Clear history</string>
     <string name="library_watched_filter_all">All</string>
     <string name="library_watched_filter_watched">Watched</string>
     <string name="library_watched_filter_unwatched">Unwatched</string>
@@ -2663,6 +2670,7 @@
     <string name="nav_discover">Discover</string>
     <string name="nav_search">Search</string>
     <string name="nav_library">Library</string>
+    <string name="nav_history">History</string>
     <string name="nav_live_tv">Live TV</string>
     <string name="live_tv_favorites">Favorites</string>
     <string name="live_tv_all">All</string>

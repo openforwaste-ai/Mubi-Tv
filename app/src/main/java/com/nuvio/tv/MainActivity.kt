@@ -1113,6 +1113,7 @@ open class MainActivity : ComponentActivity() {
                             add(Screen.Search.route)
                             add(Screen.LiveTv.route)
                             add(Screen.Library.route)
+                            add(Screen.History.route)
                             if (!hideCalendar) {
                                 add(Screen.Calendar.route)
                             }
@@ -1128,6 +1129,7 @@ open class MainActivity : ComponentActivity() {
                     val strNavSearch = stringResource(R.string.nav_search)
                     val strNavLibrary = stringResource(R.string.nav_library)
                     val strNavLiveTv = stringResource(R.string.nav_live_tv)
+                    val strNavHistory = stringResource(R.string.nav_history)
                     val strNavCalendar = stringResource(R.string.nav_calendar)
                     val strNavSettings = stringResource(R.string.nav_settings)
                     val drawerItems = remember(
@@ -1136,6 +1138,7 @@ open class MainActivity : ComponentActivity() {
                         strNavSearch,
                         strNavLibrary,
                         strNavLiveTv,
+                        strNavHistory,
                         strNavCalendar,
                         strNavSettings,
                         discoverLocation,
@@ -1179,6 +1182,13 @@ open class MainActivity : ComponentActivity() {
                                     route = Screen.Library.route,
                                     label = strNavLibrary,
                                     iconRes = R.raw.sidebar_library
+                                )
+                            )
+                            add(
+                                DrawerItem(
+                                    route = Screen.History.route,
+                                    label = strNavHistory,
+                                    icon = CinemaGlyphs.History
                                 )
                             )
                             if (!hideCalendar) {
@@ -1625,7 +1635,7 @@ private fun LegacySidebarScaffold(
 
     val sidebarTokens = NuvioComponents.tokens.sidebar
     val legacyWidthScale = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 1f else sidebarWidthScale
-    val closedDrawerWidth = if (sidebarCollapsed && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) NuvioTheme.spacing.none else sidebarTokens.legacyCollapsedWidth * legacyWidthScale
+    val closedDrawerWidth = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 104.dp else if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.legacyCollapsedWidth * legacyWidthScale
     val openDrawerWidth = sidebarTokens.legacyExpandedWidth * legacyWidthScale
     val openDrawerItemWidth = sidebarTokens.itemWidth
 
@@ -1693,7 +1703,7 @@ private fun LegacySidebarScaffold(
                     modifier = Modifier
                         .fillMaxHeight()
                         .width(drawerWidth)
-                        .background(NuvioTheme.colors.Background)
+                        .background(if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && drawerValue == DrawerValue.Closed) Color.Transparent else NuvioTheme.colors.Background)
                         .padding(NuvioTheme.spacing.card.outer)
                         .selectableGroup()
                         .onFocusChanged { drawerHasFocus = it.hasFocus }
@@ -1794,6 +1804,28 @@ private fun LegacySidebarScaffold(
                         }
                     }
 
+                    val onLegacyItemClick: (String) -> Unit = { route ->
+                        keyboardController?.hide()
+                        onNavigate(route)
+                        navigateToDrawerRoute(
+                            navController = navController,
+                            currentRoute = currentRoute,
+                            targetRoute = route
+                        )
+                        drawerState.setValue(DrawerValue.Closed)
+                        pendingContentFocusTransfer = currentRoute == route
+                    }
+                    if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && !isExpanded) {
+                        // TV closed drawer: the floating pill rail (ClipBox-style),
+                        // our own icons. Further Left opens the full drawer.
+                        TvFloatingPillRail(
+                            drawerItems = drawerItems,
+                            selectedDrawerRoute = selectedDrawerRoute,
+                            drawerItemFocusRequesters = drawerItemFocusRequesters,
+                            onItemClick = { item -> onLegacyItemClick(item.route) },
+                            modifier = Modifier.align(Alignment.CenterStart)
+                        )
+                    } else {
                     Column(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
@@ -1810,17 +1842,7 @@ private fun LegacySidebarScaffold(
                                     icon = item.icon,
                                     selected = selectedDrawerRoute == item.route,
                                     expanded = isExpanded,
-                                    onClick = {
-                                        keyboardController?.hide()
-                                        onNavigate(item.route)
-                                        navigateToDrawerRoute(
-                                            navController = navController,
-                                            currentRoute = currentRoute,
-                                            targetRoute = item.route
-                                        )
-                                        drawerState.setValue(DrawerValue.Closed)
-                                        pendingContentFocusTransfer = currentRoute == item.route
-                                    },
+                                    onClick = { onLegacyItemClick(item.route) },
                                     heightScale = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 1f else sidebarHeightScale,
                                     modifier = Modifier.focusRequester(
                                         drawerItemFocusRequesters.getValue(item.route)
@@ -1828,6 +1850,7 @@ private fun LegacySidebarScaffold(
                                         .width(itemWidth)
                                         .offset(x = NuvioTheme.spacing.md)
                                 )
+                    }
                         }
                     }
                 }
@@ -2545,55 +2568,34 @@ private fun ModernSidebarScaffold(
             }
 
             if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && !cinema && !isSidebarExpanded) {
-                // TV rail: every drawer destination as an icon pill down the
-                // left edge. Left from content lands here; Down walks
-                // Home -> Search -> Live TV -> Library -> Settings.
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset {
-                            IntOffset(
-                                (NuvioTheme.spacing.lg - NuvioTheme.spacing.xxs).roundToPx(),
-                                NuvioTheme.spacing.lg.roundToPx()
-                            )
-                        }
-                        .onPreviewKeyEvent { event ->
-                            // Further Left at the rail opens the full sidebar,
-                            // like the phone app (focus lands on the current item).
-                            val openKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
-                            if (event.type == KeyEventType.KeyDown && event.key == openKey) {
-                                isSidebarExpanded = true
-                                sidebarCollapsePending = false
-                                pendingSidebarFocusRequest = true
-                                true
-                            } else {
-                                false
-                            }
-                        },
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    drawerItems.forEach { item ->
-                        CollapsedSidebarPill(
-                            label = item.label,
-                            iconRes = item.iconRes,
-                            icon = item.icon,
-                            iconOnly = true,
-                            blurEnabled = modernSidebarBlurEnabled,
-                            hazeState = if (modernSidebarBlurEnabled) sidebarHazeState else null,
-                            tvRail = true,
-                            modifier = Modifier.focusRequester(drawerItemFocusRequesters.getValue(item.route)),
-                            onExpand = {
-                                onNavigate(item.route)
-                                navigateToDrawerRoute(
-                                    navController = navController,
-                                    currentRoute = currentRoute,
-                                    targetRoute = item.route
-                                )
-                                pendingContentFocusTransfer = currentRoute == item.route
-                            }
+                // TV rail: one floating pill down the left edge (ClipBox-style),
+                // our own icons. Left from content lands here; Down walks the
+                // destinations; further Left opens the full sidebar.
+                TvFloatingPillRail(
+                    drawerItems = drawerItems,
+                    selectedDrawerRoute = selectedDrawerRoute,
+                    drawerItemFocusRequesters = drawerItemFocusRequesters,
+                    onItemClick = { item ->
+                        onNavigate(item.route)
+                        navigateToDrawerRoute(
+                            navController = navController,
+                            currentRoute = currentRoute,
+                            targetRoute = item.route
                         )
-                    }
-                }
+                        pendingContentFocusTransfer = currentRoute == item.route
+                    },
+                    onItemFocused = { focusedDrawerIndex = it },
+                    onFurtherLeft = {
+                        isSidebarExpanded = true
+                        sidebarCollapsePending = false
+                        pendingSidebarFocusRequest = true
+                    },
+                    isRtl = isRtl,
+                    hazeState = if (modernSidebarBlurEnabled) sidebarHazeState else null,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 18.dp)
+                )
             } else if (
                 !sidebarCollapsed &&
                 sidebarShowCollapsedPill &&
@@ -2790,7 +2792,7 @@ private fun isBlockedContentKey(key: Key): Boolean {
 }
 
 @Composable
-private fun DrawerItemIcon(
+internal fun DrawerItemIcon(
     iconRes: Int?,
     icon: ImageVector?,
     modifier: Modifier = Modifier,

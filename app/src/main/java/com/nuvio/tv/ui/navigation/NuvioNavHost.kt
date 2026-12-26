@@ -54,6 +54,7 @@ import com.nuvio.tv.ui.screens.addon.AddonManagerScreen
 import com.nuvio.tv.ui.screens.addon.CatalogOrderScreen
 import com.nuvio.tv.ui.screens.calendar.CalendarScreen
 import com.nuvio.tv.ui.screens.library.LibraryScreen
+import com.nuvio.tv.ui.screens.history.HistoryScreen
 import com.nuvio.tv.ui.screens.player.PlayerExitReason
 import com.nuvio.tv.ui.screens.player.PlayerScreen
 import com.nuvio.tv.ui.screens.player.PostPlayRecommendation
@@ -197,7 +198,7 @@ private fun PlaybackNavHost(
 
     val cinema = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
     val libraryPages = remember {
-        setOf(Screen.Library.route, Screen.Calendar.route, Screen.Discover.route)
+        setOf(Screen.Library.route, Screen.Calendar.route, Screen.Discover.route, Screen.History.route)
     }
     fun sidebarSwap(from: String, to: String): Boolean {
         fun root(route: String) = route in libraryPages || route == Screen.Home.route || route == Screen.LiveTv.route ||
@@ -1549,6 +1550,15 @@ private fun PlaybackNavHost(
                             cloudSessionToken = info.sessionToken
                         )
                     )
+                }
+            )
+        }
+
+        rootComposable(Screen.History.route) {
+            HistoryScreen(
+                showBuiltInHeader = !hideBuiltInHeaders,
+                onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
+                    navController.navigate(Screen.Detail.createRoute(itemId, itemType, addonBaseUrl))
                 }
             )
         }

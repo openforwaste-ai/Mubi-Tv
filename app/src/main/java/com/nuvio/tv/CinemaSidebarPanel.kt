@@ -170,6 +170,9 @@ internal fun CinemaSidebar(
     // TV builds: the collapsed entry rail IS the navigation, so it stays
     // visible (and focusable) at all times instead of stepping aside.
     val visible = isTvFlavorBuild || expanded || switcherOpen || (settled && !place.hidden)
+    // Collapsed on TV: the floating pill rail replaces the panel frame, title
+    // and avatar — one ClipBox-style pill with our own icons.
+    val tvCollapsedRail = isTvFlavorBuild && !expanded && !switcherOpen
     val shown = animateFloatAsState(if (visible) 1f else 0f, CinemaTokens.sidebar, label = "placeShown")
     val lit = animateFloatAsState(
         if (!isTvFlavorBuild && place.labelFocused && !expanded && !switcherOpen) 1f else 0f, tween(140), label = "placeLit"
@@ -194,6 +197,7 @@ internal fun CinemaSidebar(
                 transformOrigin = TransformOrigin(if (rtl) 1f - 44.dp.toPx() / size.width else 44.dp.toPx() / size.width, 44.dp.toPx() / size.height)
             }
     ) {
+        if (!tvCollapsedRail) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -240,7 +244,10 @@ internal fun CinemaSidebar(
                 }
         )
 
+        }
+
         // The entries, seen through the growing outline.
+        if (!tvCollapsedRail) {
         Box(
             Modifier
                 .size(PanelLeft + PanelWidth, PanelTop + panelHeight)
@@ -289,11 +296,43 @@ internal fun CinemaSidebar(
             }
         }
 
+        }
+
+        if (tvCollapsedRail) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .onPreviewKeyEvent { event ->
+                        // Further Left at the rail opens the full sidebar,
+                        // like the phone app.
+                        val openKey = if (rtl) Key.DirectionRight else Key.DirectionLeft
+                        if (event.type == KeyEventType.KeyDown && event.key == openKey) {
+                            onRequestExpand()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+            ) {
+                TvFloatingPillRail(
+                    drawerItems = drawerItems,
+                    selectedDrawerRoute = selectedDrawerRoute,
+                    drawerItemFocusRequesters = drawerItemFocusRequesters,
+                    onItemClick = { item -> onDrawerItemClick(item.route) },
+                    onItemFocused = { onDrawerItemFocused(it) },
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 18.dp)
+                )
+            }
+        }
+
         if (profile != null) {
             SidebarName(profile.name, progress, expanded, profileFocused)
         }
         SidebarClock(progress, hidden = profileFocused)
 
+        if (!tvCollapsedRail) {
         Box(
             Modifier
                 .offset(x = 32.dp, y = 32.dp)
@@ -355,6 +394,9 @@ internal fun CinemaSidebar(
             }
         }
 
+        }
+
+        if (!tvCollapsedRail) {
         Text(
             text = title,
             style = titleStyle,
@@ -369,6 +411,7 @@ internal fun CinemaSidebar(
                 .offset(x = LabelTextLeft, y = LabelTop + 6.dp)
                 .graphicsLayer { alpha = (1f - progress() * 3f).coerceIn(0f, 1f) }
         )
+        }
 
         val switcher = updateTransition(switcherOpen, label = "profileSwitcher")
         val grow = switcher.animateFloat(
@@ -410,6 +453,7 @@ private fun sidebarIcon(item: DrawerItem): ImageVector = when (item.route) {
     Screen.Library.route -> CinemaIcons.SideLibrary
     Screen.Settings.route -> CinemaIcons.SideSettings
     Screen.Calendar.route -> CinemaGlyphs.Calendar
+    Screen.History.route -> CinemaGlyphs.History
     Screen.LiveTv.route -> CinemaGlyphs.LiveTv
     "action:bottom_bar" -> com.nuvio.tv.ui.mobile.BottomBarGlyph
     else -> CinemaGlyphs.Compass
