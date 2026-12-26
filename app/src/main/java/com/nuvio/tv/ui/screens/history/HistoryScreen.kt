@@ -56,6 +56,9 @@ import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.ui.components.LightweightBoxCard
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.components.tvKeyClick
+import com.nuvio.tv.ui.components.FixedSheetWindow
+import com.nuvio.tv.ui.components.SheetOptionRow
+import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 import com.nuvio.tv.ui.screens.library.LibraryTop
 import com.nuvio.tv.ui.theme.CinemaGlyphs
@@ -80,6 +83,7 @@ fun HistoryScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val cinema = LocalCinemaStyle.current
     var showClearConfirm by remember { mutableStateOf(false) }
+    var showSortSheet by remember { mutableStateOf(false) }
     val firstPosterRequester = remember { FocusRequester() }
     var autoFocusDone by remember { mutableStateOf(false) }
 
@@ -170,12 +174,16 @@ fun HistoryScreen(
             )
             HistoryFilterChip(
                 label = stringResource(
-                    if (uiState.sort == HistorySort.RECENT) R.string.history_sort_recent else R.string.history_sort_name
+                    when (uiState.sort) {
+                        HistorySort.RECENT -> R.string.history_sort_recent
+                        HistorySort.NAME -> R.string.history_sort_name
+                        HistorySort.NAME_DESC -> R.string.history_sort_name_desc
+                    }
                 ),
                 selected = false,
                 showTick = false,
                 showChevron = true,
-                onClick = viewModel::cycleSort
+                onClick = { showSortSheet = true }
             )
         }
 
@@ -261,6 +269,34 @@ fun HistoryScreen(
             }
         }
     }
+
+    if (showSortSheet) {
+        val selectedRowFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { selectedRowFocus.requestFocusAfterFrames() }
+        FixedSheetWindow(
+            title = stringResource(R.string.history_sort_title),
+            onDismiss = { showSortSheet = false }
+        ) {
+            SheetOptionRow(
+                label = stringResource(R.string.history_sort_recent),
+                selected = uiState.sort == HistorySort.RECENT,
+                focusRequester = if (uiState.sort == HistorySort.RECENT) selectedRowFocus else null,
+                onClick = { viewModel.onSelectSort(HistorySort.RECENT); showSortSheet = false }
+            )
+            SheetOptionRow(
+                label = stringResource(R.string.history_sort_name),
+                selected = uiState.sort == HistorySort.NAME,
+                focusRequester = if (uiState.sort == HistorySort.NAME) selectedRowFocus else null,
+                onClick = { viewModel.onSelectSort(HistorySort.NAME); showSortSheet = false }
+            )
+            SheetOptionRow(
+                label = stringResource(R.string.history_sort_name_desc),
+                selected = uiState.sort == HistorySort.NAME_DESC,
+                focusRequester = if (uiState.sort == HistorySort.NAME_DESC) selectedRowFocus else null,
+                onClick = { viewModel.onSelectSort(HistorySort.NAME_DESC); showSortSheet = false }
+            )
+        }
+    }
 }
 
 @Composable
@@ -328,7 +364,7 @@ private fun HistoryFilterChip(
                     Modifier.border(1.dp, NuvioTheme.colors.Border, shape)
                 }
             )
-            .then(if (isTvFlavorBuild) Modifier.tvKeyClick { onClick() } else Modifier)
+            .tvKeyClick { onClick() }
             .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically

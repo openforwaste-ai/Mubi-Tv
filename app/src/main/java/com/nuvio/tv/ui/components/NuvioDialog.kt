@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -49,6 +51,7 @@ fun NuvioDialog(
     title: String,
     subtitle: String? = null,
     width: Dp = 520.dp,
+    fixedHeight: Dp? = null,
     titleTextAlign: TextAlign = TextAlign.Start,
     suppressFirstKeyUp: Boolean = true,
     usePlatformDefaultWidth: Boolean = true,
@@ -86,7 +89,13 @@ fun NuvioDialog(
         Box(
             modifier = Modifier
                 .width(width)
-                .heightIn(max = maxDialogHeight)
+                .then(
+                    if (fixedHeight != null) {
+                        Modifier.height(fixedHeight.coerceAtMost(maxDialogHeight))
+                    } else {
+                        Modifier.heightIn(max = maxDialogHeight)
+                    }
+                )
                 .cinemaPopIn()
                 .then(if (cinema) Modifier else Modifier.clip(containerShape))
                 .then(backgroundModifier)
@@ -114,6 +123,7 @@ fun NuvioDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (fixedHeight != null) Modifier.fillMaxHeight() else Modifier)
                     .padding(contentPadding),
                 verticalArrangement = Arrangement.spacedBy(contentSpacing)
             ) {

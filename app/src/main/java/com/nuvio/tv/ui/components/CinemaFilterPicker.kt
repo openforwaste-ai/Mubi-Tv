@@ -184,7 +184,7 @@ private fun FilterChoices(
             LazyColumn(
                 state = state,
                 modifier = Modifier.align(Alignment.TopCenter).absoluteOffset { IntOffset(x, y) }
-                    .then(if (tvFull) Modifier.fillMaxSize() else Modifier.width(width).heightIn(max = cap))
+                    .then(if (tvFull) Modifier.fillMaxSize() else Modifier.width(width).height(cap))
                     .semantics { paneTitle = title }
                     .graphicsLayer {
                         val t = progress.value.coerceIn(0f, 1f)

@@ -16,7 +16,8 @@ import javax.inject.Inject
 
 enum class HistorySort {
     RECENT,
-    NAME
+    NAME,
+    NAME_DESC
 }
 
 @Immutable
@@ -65,6 +66,7 @@ class HistoryViewModel @Inject constructor(
         val sorted = when (sort) {
             HistorySort.RECENT -> filtered
             HistorySort.NAME -> filtered.sortedBy { it.name.lowercase() }
+            HistorySort.NAME_DESC -> filtered.sortedByDescending { it.name.lowercase() }
         }
         HistoryUiState(
             items = sorted,
@@ -92,12 +94,8 @@ class HistoryViewModel @Inject constructor(
         showSeriesFlow.value = !showSeriesFlow.value
     }
 
-    fun cycleSort() {
-        sortFlow.value = if (sortFlow.value == HistorySort.RECENT) {
-            HistorySort.NAME
-        } else {
-            HistorySort.RECENT
-        }
+    fun onSelectSort(sort: HistorySort) {
+        sortFlow.value = sort
     }
 
     fun clearAll(onCleared: () -> Unit = {}) {

@@ -2293,6 +2293,9 @@
     <string name="history_filter_hint">Filter this list</string>
     <string name="history_sort_recent">Recently watched</string>
     <string name="history_sort_name">Name A-Z</string>
+    <string name="history_sort_name_desc">Name Z-A</string>
+    <string name="history_sort_title">Sort by</string>
+    <string name="sheet_filter_hint">Filter this list</string>
     <string name="history_empty_title">No history yet</string>
     <string name="history_empty_body">Movies and shows you watch will appear here.</string>
     <string name="history_clear_body">Remove every title from your watch history? Continue Watching will be cleared too.</string>
