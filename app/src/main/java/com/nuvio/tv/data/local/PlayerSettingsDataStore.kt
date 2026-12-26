@@ -15,6 +15,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.player.LastPlaybackDiagnostics
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_LABELS
 import com.nuvio.tv.core.player.SubtitleFonts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -412,8 +413,13 @@ data class PlayerSettings(
     val streamAutoPlayNextEpisodeEnabled: Boolean = false,
     val streamAutoPlayNextEpisodeFallbackEnabled: Boolean = true,
     val streamAutoPlayFallbackOnFailure: Boolean = true,
-    /** Preferred audio languages by display label (see selector); empty = all. */
-    val streamAutoPlayAudioLanguages: Set<String> = setOf("Original"),
+    /**
+     * Manually ranked preferred audio languages by display label (#1 first,
+     * max 3; see selector). Empty = no ranking — playback then follows the
+     * primary/secondary audio language settings. "Original" applies only
+     * when the user ranks it themselves.
+     */
+    val streamAutoPlayRankedAudioLanguages: List<String> = emptyList(),
     val streamAutoPlayFallbackMaxSources: Int = DEFAULT_SOURCE_FALLBACK_MAX_SOURCES,
     val streamAutoPlayFallbackStartupTimeoutSeconds: Int = DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS,
     val streamAutoPlayPreferBingeGroupForNextEpisode: Boolean = true,
@@ -782,6 +788,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val streamAutoPlayNextEpisodeFallbackEnabledKey = booleanPreferencesKey("stream_auto_play_next_episode_fallback_enabled")
     private val streamAutoPlayFallbackOnFailureKey = booleanPreferencesKey("stream_auto_play_fallback_on_failure")
     private val streamAutoPlayAudioLanguagesKey = stringSetPreferencesKey("stream_auto_play_audio_languages")
+    private val streamAutoPlayAudioRankingKey = stringPreferencesKey("stream_auto_play_audio_ranking")
     private val streamAutoPlayFallbackMaxSourcesKey = intPreferencesKey("stream_auto_play_fallback_max_sources")
     private val streamAutoPlayFallbackStartupTimeoutSecondsKey =
         intPreferencesKey("stream_auto_play_fallback_startup_timeout_seconds")
@@ -1334,7 +1341,15 @@ class PlayerSettingsDataStore @Inject constructor(
                 streamAutoPlayNextEpisodeEnabled = prefs[streamAutoPlayNextEpisodeEnabledKey] ?: false,
                 streamAutoPlayNextEpisodeFallbackEnabled = prefs[streamAutoPlayNextEpisodeFallbackEnabledKey] ?: true,
                 streamAutoPlayFallbackOnFailure = prefs[streamAutoPlayFallbackOnFailureKey] ?: true,
-                streamAutoPlayAudioLanguages = prefs[streamAutoPlayAudioLanguagesKey] ?: setOf("Original"),
+                streamAutoPlayRankedAudioLanguages = prefs[streamAutoPlayAudioRankingKey]
+                    ?.split(",")
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.take(3)
+                    ?: prefs[streamAutoPlayAudioLanguagesKey]?.let { legacy ->
+                        AUTO_PLAY_AUDIO_LANGUAGE_LABELS.filter { it in legacy }.take(3)
+                    }
+                    ?: emptyList(),
                 streamAutoPlayFallbackMaxSources = prefs[streamAutoPlayFallbackMaxSourcesKey]
                     ?.coerceIn(
                         PlayerSettings.MIN_SOURCE_FALLBACK_MAX_SOURCES,
@@ -1812,9 +1827,11 @@ class PlayerSettingsDataStore @Inject constructor(
         }
     }
 
-    suspend fun setStreamAutoPlayAudioLanguages(languages: Set<String>) {
+    suspend fun setStreamAutoPlayAudioLanguages(languages: List<String>) {
+        val ranked = languages.take(3)
         store().edit { prefs ->
-            prefs[streamAutoPlayAudioLanguagesKey] = languages
+            prefs[streamAutoPlayAudioRankingKey] = ranked.joinToString(",")
+            prefs[streamAutoPlayAudioLanguagesKey] = ranked.toSet()
         }
     }
 

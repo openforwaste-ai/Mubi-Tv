@@ -1149,7 +1149,7 @@ class StreamAutoPlaySelectorTest {
             selectedPlugins = emptySet(),
             maxQuality = "1080p",
             maxSizeMb = 3072L,
-            audioLanguages = setOf("Hindi")
+            audioLanguages = listOf("Hindi")
         )
 
         assertEquals(hindi, selected)
@@ -1178,7 +1178,7 @@ class StreamAutoPlaySelectorTest {
             selectedPlugins = emptySet(),
             maxQuality = "1080p",
             maxSizeMb = 3072L,
-            audioLanguages = setOf(AUTO_PLAY_AUDIO_MULTI_LABEL)
+            audioLanguages = listOf(AUTO_PLAY_AUDIO_MULTI_LABEL)
         )
 
         assertEquals(dual, selected)

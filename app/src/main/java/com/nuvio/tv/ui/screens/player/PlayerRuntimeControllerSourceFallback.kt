@@ -271,7 +271,7 @@ internal fun nextSourceFallbackCandidate(
         selectedPlugins = settings.streamAutoPlaySelectedPlugins,
         maxQuality = maxQuality,
         maxSizeMb = maxSizeMb,
-        audioLanguages = settings.streamAutoPlayAudioLanguages,
+        audioLanguages = settings.streamAutoPlayRankedAudioLanguages,
         originalAudioLanguage = originalAudioLanguage
     )
     // 1) Within the user's caps, regex, mode and source choice.

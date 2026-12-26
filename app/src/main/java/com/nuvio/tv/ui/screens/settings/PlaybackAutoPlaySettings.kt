@@ -124,20 +124,18 @@ internal fun PlaybackStreamSelectionSection(
             valueText = streamMaxSizeLabel(settings.streamAutoPlayMaxSizeMb),
             onValueChange = { sizeMb -> onUpdate { setStreamAutoPlayMaxSizeMb(sizeMb.toLong()) } }
         )
-        if (settings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH) {
-            SettingsActionRow(
-                title = stringResource(R.string.autoplay_audio_language),
-                subtitle = null,
-                value = if (settings.streamAutoPlayAudioLanguages.isEmpty()) {
-                    stringResource(R.string.autoplay_audio_language_all)
-                } else {
-                    AUTO_PLAY_AUDIO_LANGUAGE_LABELS
-                        .filter { it in settings.streamAutoPlayAudioLanguages }
-                        .joinToString(", ")
-                },
-                onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_AUDIO_LANGUAGES) }
-            )
-        }
+        SettingsActionRow(
+            title = stringResource(R.string.autoplay_audio_language),
+            subtitle = null,
+            value = if (settings.streamAutoPlayRankedAudioLanguages.isEmpty()) {
+                stringResource(R.string.autoplay_audio_language_all)
+            } else {
+                settings.streamAutoPlayRankedAudioLanguages
+                    .mapIndexed { index, label -> "${index + 1}. $label" }
+                    .joinToString(" > ")
+            },
+            onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_AUDIO_LANGUAGES) }
+        )
     }
 
     if (settings.streamAutoPlayMode != StreamAutoPlayMode.MANUAL) {
@@ -492,12 +490,11 @@ internal fun AutoPlaySettingsDialogs(
             onSelectionSaved = { selected -> onUpdate { setStreamAutoPlaySelectedPlugins(selected) } },
             onDismiss = onDismiss
         )
-        PlaybackDialog.STREAM_AUTO_PLAY_AUDIO_LANGUAGES -> StreamAutoPlayProviderSelectionDialog(
+        PlaybackDialog.STREAM_AUTO_PLAY_AUDIO_LANGUAGES -> StreamAutoPlayAudioRankingDialog(
             title = stringResource(R.string.autoplay_audio_language),
-            allLabel = stringResource(R.string.autoplay_audio_language_all),
             items = AUTO_PLAY_AUDIO_LANGUAGE_LABELS,
-            selectedItems = settings.streamAutoPlayAudioLanguages,
-            onSelectionSaved = { selected -> onUpdate { setStreamAutoPlayAudioLanguages(selected) } },
+            rankedAudioLanguages = settings.streamAutoPlayRankedAudioLanguages,
+            onRankedSaved = { ranked -> onUpdate { setStreamAutoPlayAudioLanguages(ranked) } },
             onDismiss = onDismiss
         )
         PlaybackDialog.REUSE_LAST_LINK_CACHE -> StreamReuseLastLinkCacheDurationDialog(
@@ -838,6 +835,161 @@ private fun StreamAutoPlayProviderSelectionDialog(
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (isSelected) {
+                                    Icon(
+                                        imageVector = CinemaGlyphs.Tick,
+                                        contentDescription = null,
+                                        tint = NuvioTheme.colors.Primary,
+                                        modifier = Modifier.height(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreamAutoPlayAudioRankingDialog(
+    title: String,
+    items: List<String>,
+    rankedAudioLanguages: List<String>,
+    onRankedSaved: (List<String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var ranked by remember(rankedAudioLanguages, items) {
+        mutableStateOf(rankedAudioLanguages.filter { it in items }.distinct().take(3))
+    }
+    val focusRequester = remember { FocusRequester() }
+    val focusedItem = remember(rankedAudioLanguages, items) {
+        items.firstOrNull { it in rankedAudioLanguages } ?: items.firstOrNull()
+    }
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+
+    NuvioDialog(
+        onDismiss = {
+            onRankedSaved(ranked)
+            onDismiss()
+        },
+        title = title,
+        width = 560.dp,
+        suppressFirstKeyUp = false
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp),
+            verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+        ) {
+            Text(
+                text = stringResource(R.string.autoplay_audio_ranking_hint),
+                color = NuvioTheme.colors.TextSecondary,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Card(
+                onClick = { ranked = emptyList() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (focusedItem == null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .semantics {
+                        role = Role.RadioButton
+                        this.selected = ranked.isEmpty()
+                    },
+                colors = CardDefaults.colors(
+                    containerColor = if (ranked.isEmpty()) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
+                    focusedContainerColor = NuvioTheme.colors.FocusBackground
+                ),
+                shape = CardDefaults.shape(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
+                scale = CardDefaults.scale(focusedScale = 1f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.autoplay_audio_language_all),
+                        color = if (ranked.isEmpty()) NuvioTheme.colors.Primary else NuvioTheme.colors.TextPrimary,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (ranked.isEmpty()) {
+                        Icon(
+                            imageVector = CinemaGlyphs.Tick,
+                            contentDescription = null,
+                            tint = NuvioTheme.colors.Primary,
+                            modifier = Modifier.height(20.dp)
+                        )
+                    }
+                }
+            }
+
+            if (items.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.autoplay_no_items),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NuvioTheme.colors.TextSecondary
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 300.dp),
+                    verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = NuvioTheme.spacing.xs)
+                ) {
+                    items(
+                        items = items,
+                        key = { it }
+                    ) { item ->
+                        val rankIndex = ranked.indexOf(item)
+                        val isRanked = rankIndex >= 0
+                        Card(
+                            onClick = {
+                                ranked = if (isRanked) {
+                                    ranked - item
+                                } else if (ranked.size < 3) {
+                                    ranked + item
+                                } else {
+                                    ranked
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (item == focusedItem) Modifier.focusRequester(focusRequester) else Modifier)
+                                .semantics {
+                                    role = Role.Checkbox
+                                    toggleableState = if (isRanked) ToggleableState.On else ToggleableState.Off
+                                },
+                            colors = CardDefaults.colors(
+                                containerColor = if (isRanked) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
+                                focusedContainerColor = NuvioTheme.colors.FocusBackground
+                            ),
+                            shape = CardDefaults.shape(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
+                            scale = CardDefaults.scale(focusedScale = 1f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = item,
+                                    color = if (isRanked) NuvioTheme.colors.Primary else NuvioTheme.colors.TextPrimary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isRanked) {
+                                    Text(
+                                        text = "#${rankIndex + 1}",
+                                        color = NuvioTheme.colors.Primary,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
                                     Icon(
                                         imageVector = CinemaGlyphs.Tick,
                                         contentDescription = null,

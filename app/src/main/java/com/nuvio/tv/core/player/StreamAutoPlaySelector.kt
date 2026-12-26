@@ -76,11 +76,14 @@ internal fun Stream.matchesStreamConstraints(maxQuality: String, maxSizeMb: Long
     return true
 }
 
-/** Display-list variant: falls back to the full list when nothing matches. */
+/**
+ * Display-list variant for the Sources page: only streams within the
+ * quality/size limit are shown (unknown size/quality still passes).
+ * No fallback — when nothing fits, the list is simply empty.
+ */
 internal fun List<Stream>.filterByStreamConstraints(maxQuality: String, maxSizeMb: Long): List<Stream> {
     if (maxQuality.equals("ANY", ignoreCase = true) && maxSizeMb <= 0L) return this
-    val filtered = filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
-    return filtered.ifEmpty { this }
+    return filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
 }
 
 /**
@@ -208,36 +211,36 @@ internal fun normalizeOriginalAudioLanguageCode(raw: String?): String? {
     return ORIGINAL_LANGUAGE_CODES[value]
 }
 
-/** Preference boost for [languages] against the selected labels; 0 = no preference/match. */
+/**
+ * Ranked preference boost for [languages] against the manually ranked
+ * [rankedLabels] (#1 beats #2 beats #3); 0 = no ranked match. "Original"
+ * only counts when the user ranked it themselves.
+ */
 internal fun audioLanguageScore(
     languages: Set<String>,
-    selectedLabels: Set<String>,
+    rankedLabels: List<String>,
     originalLanguageCode: String? = null
 ): Int {
-    if (selectedLabels.isEmpty() || languages.isEmpty()) return 0
-    var score = 0
-    var matched = 0
-    for ((label, code) in AUTO_PLAY_AUDIO_LANGUAGE_CODES) {
-        if (label in selectedLabels && code in languages) {
-            score += 2
-            matched++
+    if (rankedLabels.isEmpty() || languages.isEmpty()) return 0
+    val normalizedLanguages = languages.map { it.trim().lowercase() }.toSet()
+    var best = 0
+    rankedLabels.take(3).forEachIndexed { index, label ->
+        val rankScore = (3 - index) * 10
+        val matched = when {
+            label.equals(AUTO_PLAY_AUDIO_ORIGINAL_LABEL, ignoreCase = true) -> {
+                val code = normalizeOriginalAudioLanguageCode(originalLanguageCode)
+                code != null && code in normalizedLanguages
+            }
+            label.equals(AUTO_PLAY_AUDIO_MULTI_LABEL, ignoreCase = true) ->
+                "multi" in normalizedLanguages || "dual" in normalizedLanguages
+            else -> AUTO_PLAY_AUDIO_LANGUAGE_CODES[label]?.let { it in normalizedLanguages } == true
+        }
+        if (matched) {
+            val bonus = if (label.equals(AUTO_PLAY_AUDIO_MULTI_LABEL, ignoreCase = true)) languages.size else 0
+            best = maxOf(best, rankScore + bonus)
         }
     }
-    if (AUTO_PLAY_AUDIO_MULTI_LABEL in selectedLabels) {
-        if ("multi" in languages || "dual" in languages) {
-            score += 2
-        } else if (matched >= 2) {
-            score += 1
-        }
-    }
-    if (AUTO_PLAY_AUDIO_ORIGINAL_LABEL in selectedLabels) {
-        val code = normalizeOriginalAudioLanguageCode(originalLanguageCode)
-        if (code != null && code in languages) {
-            score += 2
-            matched++
-        }
-    }
-    return score
+    return best
 }
 
 object StreamAutoPlaySelector {
@@ -350,7 +353,7 @@ object StreamAutoPlaySelector {
      * beats a better-labelled one in a non-preferred language.
      */
     private fun bestMatchComparatorFor(
-        audioLanguages: Set<String>,
+        audioLanguages: List<String>,
         originalAudioLanguage: String? = null
     ): Comparator<BestMatchCandidate> =
         if (audioLanguages.isEmpty()) {
@@ -593,7 +596,7 @@ object StreamAutoPlaySelector {
         streams: List<Stream>,
         currentFilename: String?,
         preferredAddonName: String?,
-        audioLanguages: Set<String> = emptySet(),
+        audioLanguages: List<String> = emptyList(),
         originalAudioLanguage: String? = null,
         maxSizeMb: Long = 0L
     ): Stream? {
@@ -644,7 +647,7 @@ object StreamAutoPlaySelector {
         bingeGroupOnly: Boolean = false,
         maxQuality: String = "ANY",
         maxSizeMb: Long = 0L,
-        audioLanguages: Set<String> = emptySet(),
+        audioLanguages: List<String> = emptyList(),
         originalAudioLanguage: String? = null
     ): Stream? {
         if (streams.isEmpty()) return null

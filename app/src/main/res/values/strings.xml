@@ -1084,6 +1084,7 @@
     <string name="autoplay_allowed_addons">Allowed Addons</string>
     <string name="autoplay_audio_language">Audio language</string>
     <string name="autoplay_audio_language_all">All languages</string>
+    <string name="autoplay_audio_ranking_hint">Tap languages to rank them #1, #2, #3 — ranked audio plays first. Tap again to remove.</string>
     <string name="player_no_other_source_found">No other source found — continuing with this one</string>
     <string name="autoplay_all_addons">All installed addons</string>
     <string name="autoplay_allowed_plugins">Allowed Plugins</string>

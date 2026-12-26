@@ -602,7 +602,7 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setStreamAutoPlayFallbackOnFailure(enabled)
     }
 
-    suspend fun setStreamAutoPlayAudioLanguages(languages: Set<String>) {
+    suspend fun setStreamAutoPlayAudioLanguages(languages: List<String>) {
         playerSettingsDataStore.setStreamAutoPlayAudioLanguages(languages)
     }
 

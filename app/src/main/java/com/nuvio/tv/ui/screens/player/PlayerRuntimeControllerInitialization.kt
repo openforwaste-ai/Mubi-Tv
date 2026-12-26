@@ -62,6 +62,9 @@ import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.nuvio.tv.R
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_CODES
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_MULTI_LABEL
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_ORIGINAL_LABEL
 import com.nuvio.tv.core.player.DolbyVisionCodecFallback
 import com.nuvio.tv.core.player.DolbyVisionBaseLayerPolicy
 import com.nuvio.tv.core.player.BitrateAwareLoadControl
@@ -271,7 +274,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                 preferredAudioLanguage = playerSettings.preferredAudioLanguage,
                 secondaryPreferredAudioLanguage = playerSettings.secondaryPreferredAudioLanguage,
                 deviceLanguages = resolveDeviceAudioLanguages(),
-                contentOriginalLanguage = contentLanguage
+                contentOriginalLanguage = contentLanguage,
+                rankedAudioLabels = playerSettings.streamAutoPlayRankedAudioLanguages
             )
             mpvPreferredAudioLanguages = preferredAudioLanguages
             mpvHi10pGnextSoftwareFallbackEnabledSetting =
@@ -2148,7 +2152,8 @@ internal fun resolvePreferredAudioLanguages(
     preferredAudioLanguage: String,
     secondaryPreferredAudioLanguage: String?,
     deviceLanguages: List<String>,
-    contentOriginalLanguage: String? = null
+    contentOriginalLanguage: String? = null,
+    rankedAudioLabels: List<String> = emptyList()
 ): List<String> {
     fun normalize(language: String?): String? {
         val normalized = language?.trim()?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
@@ -2161,7 +2166,7 @@ internal fun resolvePreferredAudioLanguages(
         }
     }
 
-    return when (preferredAudioLanguage.trim().lowercase()) {
+    val basePreferences = when (preferredAudioLanguage.trim().lowercase()) {
         AudioLanguageOption.DEFAULT -> listOfNotNull(
             normalize(secondaryPreferredAudioLanguage)
         ).distinct()
@@ -2190,6 +2195,24 @@ internal fun resolvePreferredAudioLanguages(
             normalize(secondaryPreferredAudioLanguage)
         ).distinct()
     }
+
+    // Manually ranked languages (autoplay settings) play first: #1, then
+    // #2, then #3, then the regular primary/secondary preferences, then
+    // anything the stream offers.
+    if (rankedAudioLabels.isEmpty()) return basePreferences
+    val rankedCodes = rankedAudioLabels.take(3).mapNotNull { label ->
+        when {
+            label.equals(AUTO_PLAY_AUDIO_ORIGINAL_LABEL, ignoreCase = true) ->
+                normalize(contentOriginalLanguage)
+            label.equals(AUTO_PLAY_AUDIO_MULTI_LABEL, ignoreCase = true) -> null
+            else -> AUTO_PLAY_AUDIO_LANGUAGE_CODES[label]
+                ?.trim()
+                ?.lowercase()
+                ?.takeIf { it.isNotBlank() }
+        }
+    }
+    if (rankedCodes.isEmpty()) return basePreferences
+    return (rankedCodes + basePreferences).distinct()
 }
 
 internal fun resolveDeviceAudioLanguages(): List<String> {
