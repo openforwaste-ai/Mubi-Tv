@@ -76,7 +76,7 @@ import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusGroup
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -510,6 +510,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val playFocusRequester = remember { FocusRequester() }
     val tvLockFocusRequester = remember { FocusRequester() }
     var rootSelfFocused by remember { mutableStateOf(false) }
+    var rootHasFocus by remember { mutableStateOf(false) }
     var rootChildFocused by remember { mutableStateOf(false) }
     var playerTopPx by remember { mutableFloatStateOf(0f) }
     var seekBarFocused by remember { mutableStateOf(false) }
@@ -642,6 +643,14 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             playFocusRequester.requestFocusAfterFrames()
         }
     }
+    // TV focus containment: if focus ever leaves the player chrome while
+    // the controls are shown (edge escape), pull it straight back to Play
+    // so the pointer can never vanish or freeze.
+    LaunchedEffect(visible, rootHasFocus, panelOpen) {
+        if (tvBuild && visible && !rootHasFocus && !panelOpen) {
+            runCatching { playFocusRequester.requestFocus() }
+        }
+    }
     fun send(event: PlayerEvent) {
         touches++
         viewModel.onEvent(event)
@@ -698,6 +707,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     .focusRequester(rootFocusRequester)
                     .focusable()
                     .onFocusChanged { focusState ->
+                        rootHasFocus = focusState.hasFocus
                         rootSelfFocused = focusState.isFocused
                         rootChildFocused = focusState.hasFocus && !focusState.isFocused
                         if (focusState.hasFocus) touches++
@@ -857,7 +867,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                     if (!select) {
                                         false
                                     } else if (event.type == KeyEventType.KeyDown) {
-                                        if (event.repeatCount == 0 && tvUnlockJob == null) {
+                                        if (event.nativeKeyEvent.repeatCount == 0 && tvUnlockJob == null) {
                                             tvUnlockJob = unlockScope.launch {
                                                 unlockRemaining = 3
                                                 delay(1_000)
@@ -1133,8 +1143,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                     if (event.type != KeyEventType.KeyDown) {
                                         false
                                     } else when (event.key) {
-                                        Key.DirectionLeft -> { send(PlayerEvent.OnSeekBy(if (event.repeatCount == 0) -10_000L else -30_000L)); true }
-                                        Key.DirectionRight -> { send(PlayerEvent.OnSeekBy(if (event.repeatCount == 0) 10_000L else 30_000L)); true }
+                                        Key.DirectionLeft -> { send(PlayerEvent.OnSeekBy(if (event.nativeKeyEvent.repeatCount == 0) -10_000L else -30_000L)); true }
+                                        Key.DirectionRight -> { send(PlayerEvent.OnSeekBy(if (event.nativeKeyEvent.repeatCount == 0) 10_000L else 30_000L)); true }
                                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { send(PlayerEvent.OnPlayPause); true }
                                         else -> false
                                     }
@@ -1143,8 +1153,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                     if (event.type != KeyEventType.KeyDown) {
                                         false
                                     } else when (event.key) {
-                                        Key.DirectionLeft -> { send(PlayerEvent.OnSeekBy(if (event.repeatCount == 0) -10_000L else -30_000L)); true }
-                                        Key.DirectionRight -> { send(PlayerEvent.OnSeekBy(if (event.repeatCount == 0) 10_000L else 30_000L)); true }
+                                        Key.DirectionLeft -> { send(PlayerEvent.OnSeekBy(if (event.nativeKeyEvent.repeatCount == 0) -10_000L else -30_000L)); true }
+                                        Key.DirectionRight -> { send(PlayerEvent.OnSeekBy(if (event.nativeKeyEvent.repeatCount == 0) 10_000L else 30_000L)); true }
                                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { send(PlayerEvent.OnPlayPause); true }
                                         else -> false
                                     }
