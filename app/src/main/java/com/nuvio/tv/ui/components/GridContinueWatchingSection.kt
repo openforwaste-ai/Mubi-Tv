@@ -176,12 +176,12 @@ fun GridContinueWatchingSection(
                                 onItemFocused(index)
                             }
                         },
-                    cardWidth = when (if (isTvFlavorBuild) ContinueWatchingCardStyle.POSTER else cardStyle) {
+                    cardWidth = when (cardStyle) {
                         ContinueWatchingCardStyle.POSTER -> posterCardWidth ?: posterCardHeight?.let { it * (2f / 3f) } ?: 120.dp
                         ContinueWatchingCardStyle.WIDE -> 320.dp
                         ContinueWatchingCardStyle.CARD -> 220.dp
                     },
-                    imageHeight = when (if (isTvFlavorBuild) ContinueWatchingCardStyle.POSTER else cardStyle) {
+                    imageHeight = when (cardStyle) {
                         ContinueWatchingCardStyle.POSTER -> posterCardHeight ?: posterCardWidth?.let { it * 1.5f } ?: 180.dp
                         ContinueWatchingCardStyle.WIDE -> 128.dp
                         ContinueWatchingCardStyle.CARD -> 124.dp

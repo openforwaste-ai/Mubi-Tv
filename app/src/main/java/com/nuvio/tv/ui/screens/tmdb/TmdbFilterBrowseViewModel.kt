@@ -52,6 +52,8 @@ data class TmdbFilterBrowseUiState(
     val ratingMin: Float = 0f,
     val ratingMax: Float = 10f,
     val language: String? = null,
+    val companyId: Int? = null,
+    val networkId: Int? = null,
     val sort: TmdbFilterSort = TmdbFilterSort.HOTTEST,
     val movieGenres: Map<Int, String> = emptyMap(),
     val tvGenres: Map<Int, String> = emptyMap()
@@ -120,7 +122,9 @@ class TmdbFilterBrowseViewModel @Inject constructor(
             ratingMin = initialRatingGte ?: 0f,
             ratingMax = initialRatingLte ?: 10f,
             language = initialLanguage?.takeIf { !(initialTab == TmdbFilterTab.ANIME && it == "ja") },
-            sort = initialSort
+            sort = initialSort,
+            companyId = companyId,
+            networkId = networkId
         )
     )
     val uiState: StateFlow<TmdbFilterBrowseUiState> = _uiState.asStateFlow()
@@ -171,6 +175,36 @@ class TmdbFilterBrowseViewModel @Inject constructor(
     fun onMoreFiltersConfirmed(sort: TmdbFilterSort, ratingMin: Float, ratingMax: Float, language: String?) {
         _uiState.update {
             it.copy(sort = sort, ratingMin = ratingMin, ratingMax = ratingMax, language = language)
+        }
+        load(reset = true)
+    }
+
+    /** Applies a See All preset in one update (single reload). */
+    fun applyDiscoverPreset(
+        tab: TmdbFilterTab,
+        genreId: Int?,
+        countryCode: String?,
+        year: Int?,
+        sort: TmdbFilterSort,
+        ratingMin: Float,
+        ratingMax: Float,
+        language: String?,
+        companyId: Int?,
+        networkId: Int?
+    ) {
+        _uiState.update {
+            it.copy(
+                tab = tab,
+                genreId = genreId?.takeIf { id -> !(tab == TmdbFilterTab.ANIME && id == ANIME_GENRE_ID) },
+                countryCode = countryCode,
+                year = year,
+                sort = sort,
+                ratingMin = ratingMin,
+                ratingMax = ratingMax,
+                language = language?.takeIf { lang -> !(tab == TmdbFilterTab.ANIME && lang == "ja") },
+                companyId = companyId,
+                networkId = networkId
+            )
         }
         load(reset = true)
     }
@@ -256,7 +290,7 @@ class TmdbFilterBrowseViewModel @Inject constructor(
                 language = language,
                 page = page,
                 sortBy = sortBy,
-                withCompanies = companyId?.toString(),
+                withCompanies = state.companyId?.toString(),
                 voteCountGte = voteCountGte,
                 withGenres = genreIds,
                 voteAverageGte = ratingGte,
@@ -271,8 +305,8 @@ class TmdbFilterBrowseViewModel @Inject constructor(
                 language = language,
                 page = page,
                 sortBy = sortBy,
-                withCompanies = companyId?.toString(),
-                withNetworks = if (state.tab == TmdbFilterTab.MOVIE) null else networkId?.toString(),
+                withCompanies = state.companyId?.toString(),
+                withNetworks = if (state.tab == TmdbFilterTab.MOVIE) null else state.networkId?.toString(),
                 voteCountGte = voteCountGte,
                 withGenres = genreIds,
                 voteAverageGte = ratingGte,

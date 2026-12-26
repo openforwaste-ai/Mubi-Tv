@@ -1,5 +1,23 @@
 package com.nuvio.tv.ui.screens.tmdb
 
+import com.nuvio.tv.ui.screens.livetv.LiveTvScreen
+
+import com.nuvio.tv.data.local.LiveChannel
+
+import com.nuvio.tv.domain.model.TmdbCollectionSourceType
+
+import com.nuvio.tv.domain.model.TmdbCollectionSource
+
+import com.nuvio.tv.domain.model.TmdbCollectionMediaType
+
+import androidx.compose.animation.core.animateFloatAsState
+
+import androidx.compose.ui.draw.alpha
+
+import androidx.compose.ui.graphics.graphicsLayer
+
+import androidx.compose.foundation.horizontalScroll
+
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.components.tvKeyClick
 import com.nuvio.tv.ui.components.LightweightBoxCard
@@ -95,17 +113,39 @@ private enum class TmdbDropdownSheet { GENRE, COUNTRY, YEAR }
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TmdbFilterBrowseScreen(
-    onBackPress: () -> Unit,
+fun DiscoverBrowseScreen(
     onNavigateToDetail: (String, String, String) -> Unit,
-    onSearchClick: () -> Unit,
+    onPlayLiveChannel: (LiveChannel) -> Unit,
     viewModel: TmdbFilterBrowseViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
     var dropdownSheet by remember { mutableStateOf<TmdbDropdownSheet?>(null) }
     var showMoreFilters by remember { mutableStateOf(false) }
+    var showTypeSheet by remember { mutableStateOf(false) }
+    var liveTv by remember { mutableStateOf(false) }
+    val typePillFocusRequester = remember { FocusRequester() }
 
-    BackHandler { onBackPress() }
+    // See All presets (handed over by NavHost) + initial TV focus on the Type pill.
+    LaunchedEffect(Unit) {
+        DiscoverPresets.consume()?.let { preset ->
+            liveTv = false
+            viewModel.applyDiscoverPreset(
+                tab = preset.tab,
+                genreId = preset.genreId,
+                countryCode = preset.countryCode,
+                year = preset.year,
+                sort = preset.sort,
+                ratingMin = preset.ratingMin,
+                ratingMax = preset.ratingMax,
+                language = preset.language,
+                companyId = preset.companyId,
+                networkId = preset.networkId
+            )
+        }
+        if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+            runCatching { typePillFocusRequester.requestFocus() }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -113,74 +153,58 @@ fun TmdbFilterBrowseScreen(
             .background(NuvioTheme.colors.Background)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header
+            // Type / Genre / Country / Year pills + filters & sort symbol pill,
+            // styled like the Discover page pickers (card surface, hairline
+            // border, inverted + zoomed when focused so the remote shows).
+            val typeLabel = when {
+                liveTv -> stringResource(R.string.nav_live_tv)
+                state.tab == TmdbFilterTab.MOVIE -> stringResource(R.string.type_movie)
+                state.tab == TmdbFilterTab.ANIME -> stringResource(R.string.tmdb_filter_anime)
+                else -> stringResource(R.string.type_series)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TmdbPillIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back)) { onBackPress() }
-                Text(
-                    text = state.title,
-                    color = NuvioTheme.colors.TextPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                TmdbPillIconButton(Icons.Filled.Search, stringResource(R.string.search_title)) { onSearchClick() }
-            }
-
-            // Movie / Anime / TV tabs
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(26.dp)
-            ) {
-                TmdbFilterTabItem(
-                    label = stringResource(R.string.type_movie),
-                    selected = state.tab == TmdbFilterTab.MOVIE,
-                    onClick = { viewModel.onTabSelected(TmdbFilterTab.MOVIE) }
-                )
-                TmdbFilterTabItem(
-                    label = stringResource(R.string.tmdb_filter_anime),
-                    selected = state.tab == TmdbFilterTab.ANIME,
-                    onClick = { viewModel.onTabSelected(TmdbFilterTab.ANIME) }
-                )
-                TmdbFilterTabItem(
-                    label = stringResource(R.string.tmdb_filter_tv),
-                    selected = state.tab == TmdbFilterTab.TV,
-                    onClick = { viewModel.onTabSelected(TmdbFilterTab.TV) }
-                )
-            }
-
-            // Filter chips + more-filters button
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                TmdbFilterChip(
-                    label = state.selectedGenreName ?: stringResource(R.string.tmdb_filter_genre)
+                DiscoverPill(
+                    label = typeLabel,
+                    selected = true,
+                    focusRequester = typePillFocusRequester,
+                    onClick = { showTypeSheet = true }
+                )
+                DiscoverPill(
+                    label = state.selectedGenreName ?: stringResource(R.string.tmdb_filter_genre),
+                    selected = state.genreId != null,
+                    enabled = !liveTv
                 ) { dropdownSheet = TmdbDropdownSheet.GENRE }
-                TmdbFilterChip(
+                DiscoverPill(
                     label = state.countryCode?.let { code ->
                         tmdbFilterCountryOptions.firstOrNull { it.code == code }?.name ?: code
-                    } ?: stringResource(R.string.tmdb_filter_country)
+                    } ?: stringResource(R.string.tmdb_filter_country),
+                    selected = state.countryCode != null,
+                    enabled = !liveTv
                 ) { dropdownSheet = TmdbDropdownSheet.COUNTRY }
-                TmdbFilterChip(
-                    label = state.year?.toString() ?: stringResource(R.string.tmdb_filter_year)
+                DiscoverPill(
+                    label = state.year?.toString() ?: stringResource(R.string.tmdb_filter_year),
+                    selected = state.year != null,
+                    enabled = !liveTv
                 ) { dropdownSheet = TmdbDropdownSheet.YEAR }
-                Spacer(modifier = Modifier.weight(1f))
-                TmdbPillIconButton(Icons.Filled.FilterList, stringResource(R.string.tmdb_filter_more_filters)) { showMoreFilters = true }
+                DiscoverIconPill(
+                    imageVector = Icons.Filled.FilterList,
+                    contentDescription = stringResource(R.string.tmdb_filter_more_filters),
+                    enabled = !liveTv
+                ) { showMoreFilters = true }
             }
 
-            // Results grid / states
-            when {
+            // Live TV type swaps the TMDB grid for the channel browser.
+            if (liveTv) {
+                LiveTvScreen(onPlay = onPlayLiveChannel)
+            } else when {
+                // Results grid / states
                 state.error && state.items.isEmpty() -> {
                     Column(
                         modifier = Modifier
@@ -284,6 +308,45 @@ fun TmdbFilterBrowseScreen(
             null -> Unit
         }
 
+        if (showTypeSheet) {
+            TmdbOptionSheet(
+                title = stringResource(R.string.discover_filter_type),
+                onDismiss = { showTypeSheet = false }
+            ) {
+                SheetOptionRow(
+                    label = stringResource(R.string.type_movie),
+                    selected = !liveTv && state.tab == TmdbFilterTab.MOVIE
+                ) {
+                    viewModel.onTabSelected(TmdbFilterTab.MOVIE)
+                    liveTv = false
+                    showTypeSheet = false
+                }
+                SheetOptionRow(
+                    label = stringResource(R.string.type_series),
+                    selected = !liveTv && state.tab == TmdbFilterTab.TV
+                ) {
+                    viewModel.onTabSelected(TmdbFilterTab.TV)
+                    liveTv = false
+                    showTypeSheet = false
+                }
+                SheetOptionRow(
+                    label = stringResource(R.string.tmdb_filter_anime),
+                    selected = !liveTv && state.tab == TmdbFilterTab.ANIME
+                ) {
+                    viewModel.onTabSelected(TmdbFilterTab.ANIME)
+                    liveTv = false
+                    showTypeSheet = false
+                }
+                SheetOptionRow(
+                    label = stringResource(R.string.nav_live_tv),
+                    selected = liveTv
+                ) {
+                    liveTv = true
+                    showTypeSheet = false
+                }
+            }
+        }
+
         if (showMoreFilters) {
             TmdbMoreFiltersSheet(
                 state = state,
@@ -297,120 +360,8 @@ fun TmdbFilterBrowseScreen(
     }
 }
 
-@Composable
-private fun TmdbFilterTabItem(label: String, selected: Boolean, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    // TV builds invert the focused tab (black on white) so D-pad position is obvious.
-    val inverted = isTvFlavorBuild && focused
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .onFocusChanged { focused = it.isFocused }
-            .clip(if (isTvFlavorBuild) RoundedCornerShape(50) else RoundedCornerShape(10.dp))
-            .background(
-                if (inverted) Color.White
-                else if (isTvFlavorBuild && selected) Color.White.copy(alpha = 0.16f)
-                else Color.Transparent
-            )
-            .then(
-                if (isTvFlavorBuild && !inverted) Modifier.border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(50))
-                else Modifier
-            )
-            .then(if (isTvFlavorBuild) Modifier.tvKeyClick(onClick = onClick) else Modifier)
-            .clickable { onClick() }
-            .padding(horizontal = if (inverted) 12.dp else if (isTvFlavorBuild) 16.dp else 0.dp, vertical = 8.dp)
-    ) {
-        Text(
-            text = label,
-            color = if (inverted) Color.Black else if (selected) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary,
-            fontSize = 16.sp,
-            fontWeight = if (selected || inverted) FontWeight.Bold else FontWeight.Normal
-        )
-        if (!isTvFlavorBuild) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Box(
-                modifier = Modifier
-                    .width(30.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (inverted) Color.Black else if (selected) NuvioTheme.colors.TextPrimary else Color.Transparent)
-            )
-        }
-    }
-}
 
-/**
- * Icon button in a pill (TV): focused = white pill/black glyph so the remote
- * position is always visible; unfocused gets a faint outline on TV.
- */
-@Composable
-private fun TmdbPillIconButton(
-    icon: ImageVector,
-    contentDescription: String?,
-    tint: Color = NuvioTheme.colors.TextPrimary,
-    onClick: () -> Unit
-) {
-    var focused by remember { mutableStateOf(false) }
-    val inverted = isTvFlavorBuild && focused
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(48.dp)
-            .onFocusChanged { focused = it.isFocused }
-            .then(if (isTvFlavorBuild) Modifier.tvKeyClick(onClick = onClick) else Modifier)
-            .clip(RoundedCornerShape(50))
-            .background(
-                if (inverted) Color.White
-                else if (isTvFlavorBuild) Color.White.copy(alpha = 0.08f)
-                else Color.Transparent
-            )
-            .then(
-                if (isTvFlavorBuild && !inverted) Modifier.border(1.dp, NuvioTheme.colors.Border, RoundedCornerShape(50))
-                else Modifier
-            )
-            .clickable(onClick = onClick)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (inverted) Color.Black else tint,
-            modifier = Modifier.size(24.dp)
-        )
-    }
-}
 
-@Composable
-private fun TmdbFilterChip(label: String, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    // TV builds invert the focused chip (black on white) so D-pad position is obvious.
-    val inverted = isTvFlavorBuild && focused
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (inverted) Color.White else Color.Transparent)
-            .border(1.dp, if (inverted) Color.Transparent else NuvioTheme.colors.Border, RoundedCornerShape(20.dp))
-            .then(if (isTvFlavorBuild) Modifier.tvKeyClick(onClick = onClick) else Modifier)
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    ) {
-        Text(
-            text = label,
-            color = if (inverted) Color.Black else NuvioTheme.colors.TextPrimary,
-            fontSize = 14.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Icon(
-            imageVector = Icons.Filled.KeyboardArrowDown,
-            contentDescription = null,
-            tint = if (inverted) Color.Black else NuvioTheme.colors.TextSecondary,
-            modifier = Modifier.size(16.dp)
-        )
-    }
-}
 
 @Composable
 private fun TmdbFilterGridItem(item: TmdbFilterItem, onClick: (TmdbFilterItem) -> Unit) {
@@ -846,5 +797,175 @@ private fun TmdbFilterPill(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun DiscoverPill(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    focusRequester: FocusRequester? = null,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val focusScale by animateFloatAsState(
+        targetValue = if (focused) 1.06f else 1f,
+        label = "discoverPillFocus"
+    )
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .graphicsLayer {
+                scaleX = focusScale
+                scaleY = focusScale
+            }
+            .alpha(if (enabled) 1f else 0.38f)
+            .height(44.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (focused) Color.White else NuvioTheme.colors.BackgroundCard)
+            .border(
+                width = 1.dp,
+                color = if (focused) Color.Transparent else NuvioTheme.colors.Border,
+                shape = RoundedCornerShape(50)
+            )
+            .then(if (enabled) Modifier.tvKeyClick(onClick = onClick) else Modifier)
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 18.dp)
+    ) {
+        Text(
+            text = label,
+            color = when {
+                focused -> Color.Black
+                selected -> NuvioTheme.colors.TextPrimary
+                else -> NuvioTheme.colors.TextSecondary
+            },
+            fontSize = 15.sp,
+            fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun DiscoverIconPill(
+    imageVector: ImageVector,
+    contentDescription: String?,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val focusScale by animateFloatAsState(
+        targetValue = if (focused) 1.06f else 1f,
+        label = "discoverIconPillFocus"
+    )
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .onFocusChanged { focused = it.isFocused }
+            .graphicsLayer {
+                scaleX = focusScale
+                scaleY = focusScale
+            }
+            .alpha(if (enabled) 1f else 0.38f)
+            .height(44.dp)
+            .width(56.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (focused) Color.White else NuvioTheme.colors.BackgroundCard)
+            .border(
+                width = 1.dp,
+                color = if (focused) Color.Transparent else NuvioTheme.colors.Border,
+                shape = RoundedCornerShape(50)
+            )
+            .then(if (enabled) Modifier.tvKeyClick(onClick = onClick) else Modifier)
+            .clickable(enabled = enabled) { onClick() }
+    ) {
+        Icon(
+            imageVector = imageVector,
+            contentDescription = contentDescription,
+            tint = if (focused) Color.Black else NuvioTheme.colors.TextPrimary,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+/**
+ * One-shot preset handed from a home See All tap to the Discover page.
+ * Mirrors the old TmdbFilterBrowse route-arg mapping (Screen.createRoute):
+ * type from the row's media type (network rows and ja+genre-16 discover rows
+ * become Series/Anime), sort from the row's sort (trending/popular fall back
+ * to Hottest, release-date rows to Latest, vote rows to Top Rated / Most
+ * Voted), plus genre / country / year / ratings / company / network.
+ */
+internal object DiscoverPresets {
+    internal data class Preset(
+        val tab: TmdbFilterTab,
+        val genreId: Int?,
+        val countryCode: String?,
+        val year: Int?,
+        val sort: TmdbFilterSort,
+        val ratingMin: Float,
+        val ratingMax: Float,
+        val language: String?,
+        val companyId: Int?,
+        val networkId: Int?
+    )
+
+    private var pending: Preset? = null
+
+    fun set(source: TmdbCollectionSource) {
+        val filters = source.filters
+        fun firstInt(csv: String?): Int? =
+            csv?.split(",")?.firstNotNullOfOrNull { it.trim().toIntOrNull() }?.takeIf { it > 0 }
+        val tab = when {
+            source.sourceType == TmdbCollectionSourceType.NETWORK -> TmdbFilterTab.TV
+            source.sourceType == TmdbCollectionSourceType.DISCOVER &&
+                filters.withOriginalLanguage == "ja" &&
+                filters.withGenres?.split(",")?.map { it.trim() }?.contains("16") == true -> TmdbFilterTab.ANIME
+            source.mediaType == TmdbCollectionMediaType.TV -> TmdbFilterTab.TV
+            else -> TmdbFilterTab.MOVIE
+        }
+        val genreId = firstInt(filters.withGenres)
+            ?.takeIf { !(tab == TmdbFilterTab.ANIME && it == 16) }
+        val language = filters.withOriginalLanguage?.takeIf { it.isNotBlank() }
+            ?.takeIf { !(tab == TmdbFilterTab.ANIME && it == "ja") }
+        val companyId = if (source.sourceType == TmdbCollectionSourceType.COMPANY) {
+            source.tmdbId?.takeIf { it > 0 }
+        } else {
+            firstInt(filters.withCompanies)
+        }
+        val networkId = if (source.sourceType == TmdbCollectionSourceType.NETWORK) {
+            source.tmdbId?.takeIf { it > 0 }
+        } else {
+            firstInt(filters.withNetworks)
+        }
+        val sort = when (source.sortBy) {
+            "vote_average.desc" -> TmdbFilterSort.TOP_RATED
+            "vote_count.desc" -> TmdbFilterSort.MOST_VOTED
+            "primary_release_date.desc", "first_air_date.desc",
+            "primary_release_date.asc", "first_air_date.asc" -> TmdbFilterSort.LATEST
+            else -> TmdbFilterSort.HOTTEST
+        }
+        pending = Preset(
+            tab = tab,
+            genreId = genreId,
+            countryCode = filters.withOriginCountry?.takeIf { it.isNotBlank() },
+            year = filters.year,
+            sort = sort,
+            ratingMin = filters.voteAverageGte?.toFloat() ?: 0f,
+            ratingMax = filters.voteAverageLte?.toFloat() ?: 10f,
+            language = language,
+            companyId = companyId,
+            networkId = networkId
+        )
+    }
+
+    fun consume(): Preset? {
+        val result = pending
+        pending = null
+        return result
     }
 }

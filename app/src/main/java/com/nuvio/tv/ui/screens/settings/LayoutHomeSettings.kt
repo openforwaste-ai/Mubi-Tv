@@ -232,39 +232,43 @@ internal fun LayoutSidebarSection(
     uiState: LayoutSettingsUiState,
     onEvent: (LayoutSettingsEvent) -> Unit
 ) {
-    // Cinema always uses its own hidden glass sidebar, so these choices only apply elsewhere.
-    if (uiState.selectedLayout != HomeLayout.CINEMA) SettingsToggleRow(
-        title = stringResource(R.string.layout_modern_sidebar),
-        subtitle = stringResource(R.string.layout_modern_sidebar_sub),
-        checked = uiState.modernSidebarEnabled,
-        onToggle = { onEvent(LayoutSettingsEvent.SetModernSidebarEnabled(!uiState.modernSidebarEnabled)) }
-    )
-    if (uiState.selectedLayout == HomeLayout.CINEMA) {
-        Unit
-    } else if (uiState.modernSidebarEnabled) {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+    // Modern sidebar choices are phone/tablet only; on TV the floating pill
+    // rail is the only sidebar. Cinema always uses its own hidden glass sidebar.
+    if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+        if (uiState.selectedLayout != HomeLayout.CINEMA) SettingsToggleRow(
+            title = stringResource(R.string.layout_modern_sidebar),
+            subtitle = stringResource(R.string.layout_modern_sidebar_sub),
+            checked = uiState.modernSidebarEnabled,
+            onToggle = { onEvent(LayoutSettingsEvent.SetModernSidebarEnabled(!uiState.modernSidebarEnabled)) }
+        )
+        if (uiState.selectedLayout == HomeLayout.CINEMA) {
+            Unit
+        } else if (uiState.modernSidebarEnabled) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                SettingsToggleRow(
+                    title = stringResource(R.string.layout_modern_sidebar_blur),
+                    subtitle = stringResource(R.string.layout_modern_sidebar_blur_sub),
+                    checked = uiState.modernSidebarBlurEnabled,
+                    onToggle = { onEvent(LayoutSettingsEvent.SetModernSidebarBlurEnabled(!uiState.modernSidebarBlurEnabled)) }
+                )
+            }
             SettingsToggleRow(
-                title = stringResource(R.string.layout_modern_sidebar_blur),
-                subtitle = stringResource(R.string.layout_modern_sidebar_blur_sub),
-                checked = uiState.modernSidebarBlurEnabled,
-                onToggle = { onEvent(LayoutSettingsEvent.SetModernSidebarBlurEnabled(!uiState.modernSidebarBlurEnabled)) }
+                title = stringResource(R.string.layout_hide_floating_pill),
+                subtitle = stringResource(R.string.layout_hide_floating_pill_sub),
+                checked = uiState.sidebarCollapsedByDefault,
+                onToggle = { onEvent(LayoutSettingsEvent.SetSidebarCollapsed(!uiState.sidebarCollapsedByDefault)) }
+            )
+        } else {
+            SettingsToggleRow(
+                title = stringResource(R.string.layout_collapse_sidebar),
+                subtitle = stringResource(R.string.layout_collapse_sidebar_sub),
+                checked = uiState.sidebarCollapsedByDefault,
+                onToggle = { onEvent(LayoutSettingsEvent.SetSidebarCollapsed(!uiState.sidebarCollapsedByDefault)) }
             )
         }
-        SettingsToggleRow(
-            title = stringResource(R.string.layout_hide_floating_pill),
-            subtitle = stringResource(R.string.layout_hide_floating_pill_sub),
-            checked = uiState.sidebarCollapsedByDefault,
-            onToggle = { onEvent(LayoutSettingsEvent.SetSidebarCollapsed(!uiState.sidebarCollapsedByDefault)) }
-        )
-    } else {
-        SettingsToggleRow(
-            title = stringResource(R.string.layout_collapse_sidebar),
-            subtitle = stringResource(R.string.layout_collapse_sidebar_sub),
-            checked = uiState.sidebarCollapsedByDefault,
-            onToggle = { onEvent(LayoutSettingsEvent.SetSidebarCollapsed(!uiState.sidebarCollapsedByDefault)) }
-        )
     }
-    // Navigation sizes are phone/tablet-only controls.
+    // Navigation sizes. The bottom bar is phone/tablet only; sidebar sizes
+    // apply on every build (they drive the TV pill rail too).
     if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
         SliderSettingsItem(
             title = stringResource(R.string.layout_bottom_bar_width),
@@ -284,31 +288,26 @@ internal fun LayoutSidebarSection(
             step = 5,
             onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetBottomBarHeightScale(percent / 100f)) }
         )
-        SliderSettingsItem(
-            title = stringResource(R.string.layout_sidebar_width),
-            value = (uiState.sidebarWidthScale * 100).roundToInt(),
-            valueText = "${(uiState.sidebarWidthScale * 100).roundToInt()}%",
-            minValue = 70,
-            maxValue = 160,
-            step = 5,
-            onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetSidebarWidthScale(percent / 100f)) }
-        )
-        SliderSettingsItem(
-            title = stringResource(R.string.layout_sidebar_height),
-            value = (uiState.sidebarHeightScale * 100).roundToInt(),
-            valueText = "${(uiState.sidebarHeightScale * 100).roundToInt()}%",
-            minValue = 70,
-            maxValue = 160,
-            step = 5,
-            onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetSidebarHeightScale(percent / 100f)) }
-        )
     }
+    SliderSettingsItem(
+        title = stringResource(R.string.layout_sidebar_width),
+        value = (uiState.sidebarWidthScale * 100).roundToInt(),
+        valueText = "${(uiState.sidebarWidthScale * 100).roundToInt()}%",
+        minValue = 70,
+        maxValue = 160,
+        step = 5,
+        onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetSidebarWidthScale(percent / 100f)) }
+    )
+    SliderSettingsItem(
+        title = stringResource(R.string.layout_sidebar_height),
+        value = (uiState.sidebarHeightScale * 100).roundToInt(),
+        valueText = "${(uiState.sidebarHeightScale * 100).roundToInt()}%",
+        minValue = 70,
+        maxValue = 160,
+        step = 5,
+        onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetSidebarHeightScale(percent / 100f)) }
+    )
     if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
-        DiscoverLocationRow(
-            selectedLocation = uiState.discoverLocation,
-            rememberedLocation = uiState.lastNonOffDiscoverLocation,
-            onLocationSelected = { location -> onEvent(LayoutSettingsEvent.SetDiscoverLocation(location)) }
-        )
         SettingsToggleRow(
             title = stringResource(R.string.layout_hide_calendar),
             subtitle = stringResource(R.string.layout_hide_calendar_sub),

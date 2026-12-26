@@ -61,7 +61,6 @@ import com.nuvio.tv.ui.screens.player.PostPlayRecommendation
 import com.nuvio.tv.ui.screens.player.playerBackOpensCurrentEpisodeStreams
 import com.nuvio.tv.ui.screens.party.PartyScreen
 import com.nuvio.tv.ui.screens.plugin.PluginScreen
-import com.nuvio.tv.ui.screens.search.DiscoverScreen
 import com.nuvio.tv.ui.screens.search.SearchScreen
 import com.nuvio.tv.ui.screens.settings.AboutScreen
 import com.nuvio.tv.ui.screens.settings.LayoutSettingsScreen
@@ -79,7 +78,8 @@ import com.nuvio.tv.ui.screens.cast.CastDetailScreen
 import com.nuvio.tv.ui.screens.profile.ProfileSelectionMode
 import com.nuvio.tv.ui.screens.profile.ProfileSelectionScreen
 import com.nuvio.tv.ui.screens.tmdb.TmdbEntityBrowseScreen
-import com.nuvio.tv.ui.screens.tmdb.TmdbFilterBrowseScreen
+import com.nuvio.tv.ui.screens.tmdb.DiscoverBrowseScreen
+import com.nuvio.tv.ui.screens.tmdb.DiscoverPresets
 import com.nuvio.tv.ui.screens.home.HeroBackdropState
 
 @Composable
@@ -428,7 +428,8 @@ private fun PlaybackNavHost(
                     navController.navigate(Screen.CatalogSeeAll.createRoute(catalogId, addonId, type))
                 },
                 onOpenTmdbBrowse = { source ->
-                    navController.navigate(Screen.TmdbFilterBrowse.createRoute(source))
+                    DiscoverPresets.set(source)
+                    navController.navigate(Screen.Discover.route)
                 },
                 onNavigateToFolderDetail = { collectionId, folderId ->
                     navController.navigate(Screen.FolderDetail.createRoute(collectionId, folderId))
@@ -1460,22 +1461,37 @@ private fun PlaybackNavHost(
                         Screen.CatalogSeeAll.createRoute(catalogId, addonId, type, fromSearch = true)
                     )
                 },
-                onOpenDiscover = { navController.navigate(Screen.Discover.route) }
             )
         }
 
         rootComposable(Screen.Discover.route, withInset = discoverIsRoot) {
-            DiscoverScreen(
-                showBuiltInHeader = !hideBuiltInHeaders && !(cinema && discoverIsRoot),
-                onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
+            DiscoverBrowseScreen(
+                onNavigateToDetail = { itemId, itemType, _ ->
                     val heroBackdrop = HeroBackdropState.consumeAndClear()
                     navController.navigate(
                         Screen.Detail.createRoute(
                             itemId = itemId,
                             itemType = itemType,
-                            addonBaseUrl = addonBaseUrl,
+                            addonBaseUrl = "",
                             heroBackdropUrl = heroBackdrop
                         )
+                    )
+                },
+                onPlayLiveChannel = { channel ->
+                    navController.navigate(
+                        if (channel.type.equals("channel", true)) {
+                            Screen.Detail.createRoute(channel.id, channel.type, channel.addonBaseUrl)
+                        } else {
+                            Screen.Stream.createRoute(
+                                videoId = channel.id,
+                                contentType = channel.type,
+                                title = channel.name,
+                                poster = channel.logo,
+                                logo = channel.logo,
+                                contentId = channel.id,
+                                contentName = channel.name
+                            )
+                        }
                     )
                 }
             )
@@ -1707,7 +1723,8 @@ private fun PlaybackNavHost(
                 },
                 onBack = { navController.popBackStack() },
                 onOpenTmdbBrowse = { source ->
-                    navController.navigate(Screen.TmdbFilterBrowse.createRoute(source))
+                    DiscoverPresets.set(source)
+                    navController.navigate(Screen.Discover.route)
                 }
             )
         }
@@ -1840,29 +1857,6 @@ private fun PlaybackNavHost(
             )
         }
 
-        composable(
-            route = Screen.TmdbFilterBrowse.route,
-            arguments = listOf(
-                navArgument("tab") { type = NavType.StringType; defaultValue = "movie" },
-                navArgument("genreId") { type = NavType.IntType; defaultValue = -1 },
-                navArgument("language") { type = NavType.StringType; defaultValue = "" },
-                navArgument("companyId") { type = NavType.IntType; defaultValue = -1 },
-                navArgument("networkId") { type = NavType.IntType; defaultValue = -1 },
-                navArgument("sort") { type = NavType.StringType; defaultValue = "hottest" },
-                navArgument("year") { type = NavType.IntType; defaultValue = -1 },
-                navArgument("ratingGte") { type = NavType.FloatType; defaultValue = -1f },
-                navArgument("ratingLte") { type = NavType.FloatType; defaultValue = -1f },
-                navArgument("title") { type = NavType.StringType; defaultValue = "" }
-            )
-        ) {
-            TmdbFilterBrowseScreen(
-                onBackPress = { navController.popBackStack() },
-                onNavigateToDetail = { itemId, itemType, _ ->
-                    navController.navigate(Screen.Detail.createRoute(itemId, itemType, ""))
-                },
-                onSearchClick = { navController.navigate(Screen.Search.route) }
-            )
-        }
     }
 }
 

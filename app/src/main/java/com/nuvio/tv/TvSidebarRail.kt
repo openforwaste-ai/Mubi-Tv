@@ -66,8 +66,12 @@ internal fun TvFloatingPillRail(
     onFurtherLeft: (() -> Unit)? = null,
     isRtl: Boolean = false,
     hazeState: HazeState? = null,
+    widthScale: Float = 1f,
+    heightScale: Float = 1f,
     modifier: Modifier = Modifier
 ) {
+    val wScale = widthScale.coerceIn(0.7f, 1.6f)
+    val hScale = heightScale.coerceIn(0.7f, 1.6f)
     Column(
         modifier = modifier
             .clip(CircleShape)
@@ -100,9 +104,9 @@ internal fun TvFloatingPillRail(
                     Modifier
                 }
             )
-            .padding(horizontal = 10.dp, vertical = 12.dp),
+            .padding(horizontal = 10.dp * wScale, vertical = 12.dp * hScale),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp * hScale)
     ) {
         drawerItems.forEachIndexed { index, item ->
             if (index > 0 && (
@@ -112,7 +116,7 @@ internal fun TvFloatingPillRail(
             ) {
                 Box(
                     Modifier
-                        .width(26.dp)
+                        .width(26.dp * wScale)
                         .height(1.dp)
                         .background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
                 )
@@ -122,7 +126,9 @@ internal fun TvFloatingPillRail(
                 selected = selectedDrawerRoute == item.route,
                 focusRequester = drawerItemFocusRequesters.getValue(item.route),
                 onFocused = { onItemFocused(index) },
-                onClick = { onItemClick(item) }
+                onClick = { onItemClick(item) },
+                widthScale = wScale,
+                heightScale = hScale
             )
         }
     }
@@ -134,7 +140,9 @@ private fun TvRailItem(
     selected: Boolean,
     focusRequester: FocusRequester,
     onFocused: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    widthScale: Float = 1f,
+    heightScale: Float = 1f
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
@@ -143,7 +151,7 @@ private fun TvRailItem(
         label = "tvRailScale"
     )
     val circleSize by animateDpAsState(
-        targetValue = if (focused) 40.dp else 44.dp,
+        targetValue = if (focused) 40.dp * heightScale else 44.dp * heightScale,
         animationSpec = tween(durationMillis = 160),
         label = "tvRailCircleSize"
     )
@@ -161,7 +169,7 @@ private fun TvRailItem(
 
     Box(
         modifier = Modifier
-            .size(50.dp)
+            .size(50.dp * widthScale, 50.dp * heightScale)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -185,7 +193,7 @@ private fun TvRailItem(
         if (focused) {
             Box(
                 Modifier
-                    .size(48.dp)
+                    .size(48.dp * heightScale)
                     .border(3.5.dp, Color.White, CircleShape)
             )
         }
@@ -199,7 +207,7 @@ private fun TvRailItem(
                 iconRes = item.iconRes,
                 icon = item.icon,
                 tint = tint,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(22.dp * heightScale)
             )
         }
     }

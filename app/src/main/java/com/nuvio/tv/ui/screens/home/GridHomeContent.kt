@@ -600,7 +600,7 @@ fun GridHomeContent(
                         cornerRadius = posterCardStyle.cornerRadius,
                         posterCardWidth = posterCardStyle.width,
                         posterCardHeight = posterCardStyle.height,
-                        showBrowseCard = true,
+                        showBrowseCard = false,
                         onBrowseClick = {
                             onOpenTmdbBrowse(
                                 com.nuvio.tv.domain.model.TmdbCollectionSource(

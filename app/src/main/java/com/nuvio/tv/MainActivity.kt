@@ -1092,18 +1092,6 @@ open class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    LaunchedEffect(discoverLocation, currentRoute) {
-                        if (discoverLocation == null) return@LaunchedEffect
-                        val onDiscoverRoute = currentRoute == Screen.Discover.route ||
-                            currentRoute?.startsWith("${Screen.Discover.route}/") == true
-                        if (discoverLocation == DiscoverLocation.OFF && onDiscoverRoute) {
-                            navController.navigate(Screen.Home.route) {
-                                popUpTo(navController.graph.startDestinationId) { saveState = false }
-                                launchSingleTop = true
-                            }
-                        }
-                    }
-
                     LaunchedEffect(hideCalendar, currentRoute) {
                         if (hideCalendar && currentRoute == Screen.Calendar.route) {
                             navController.navigate(Screen.Home.route) {
@@ -1124,9 +1112,7 @@ open class MainActivity : ComponentActivity() {
                                 add(Screen.Calendar.route)
                             }
                             add(Screen.Settings.route)
-                            if (discoverLocation == DiscoverLocation.IN_SIDEBAR) {
-                                add(Screen.Discover.route)
-                            }
+                            add(Screen.Discover.route)
                         }
                     }
 
@@ -1166,15 +1152,13 @@ open class MainActivity : ComponentActivity() {
                                     icon = CinemaGlyphs.House
                                 )
                             )
-                            if (discoverLocation == DiscoverLocation.IN_SIDEBAR) {
-                                add(
-                                    DrawerItem(
-                                        route = Screen.Discover.route,
-                                        label = strNavDiscover,
-                                        icon = CinemaGlyphs.Compass
-                                    )
+                            add(
+                                DrawerItem(
+                                    route = Screen.Discover.route,
+                                    label = strNavDiscover,
+                                    icon = CinemaGlyphs.Compass
                                 )
-                            }
+                            )
                             if (!mainUiPrefs.cinemaLayout || com.nuvio.tv.ui.mobile.isTvFlavorBuild) add(search)
                             add(
                                 DrawerItem(
@@ -1354,8 +1338,8 @@ open class MainActivity : ComponentActivity() {
                                         activeProfileAvatarImageUrl = activeProfileAvatarImageUrl,
                                         showProfileSelector = profiles.size > 1,
                                         onSwitchProfile = handleSwitchProfile,
-                                        sidebarWidthScale = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 1f else sidebarWidthScale,
-                                        sidebarHeightScale = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 1f else sidebarHeightScale,
+                                        sidebarWidthScale = sidebarWidthScale,
+                                        sidebarHeightScale = sidebarHeightScale,
                                         startExpanded = touch && isTvDevice && mainUiPrefs.cinemaLayout && !pillOn,
                                         onNavigate = { if (!it.startsWith("action:")) optimisticRoute = it },
                                         onExitApp = handleExitApp
@@ -1370,8 +1354,8 @@ open class MainActivity : ComponentActivity() {
                                         drawerItems = if (navTouch && !pillOn && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) com.nuvio.tv.ui.mobile.withBottomBarToggle(drawerItems) else drawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         sidebarCollapsed = sidebarCollapsed,
-                                        sidebarWidthScale = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 1f else sidebarWidthScale,
-                                        sidebarHeightScale = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 1f else sidebarHeightScale,
+                                        sidebarWidthScale = sidebarWidthScale,
+                                        sidebarHeightScale = sidebarHeightScale,
                                         hideBuiltInHeaders = false,
                                         activeProfileName = activeProfile?.name ?: "",
                                         activeProfileColorHex = activeProfile?.avatarColorHex ?: "#1E88E5",
@@ -1652,7 +1636,7 @@ private fun LegacySidebarScaffold(
     }
 
     val sidebarTokens = NuvioComponents.tokens.sidebar
-    val legacyWidthScale = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 1f else sidebarWidthScale
+    val legacyWidthScale = sidebarWidthScale
     val closedDrawerWidth = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 104.dp else if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.legacyCollapsedWidth * legacyWidthScale
     val openDrawerWidth = sidebarTokens.legacyExpandedWidth * legacyWidthScale
     val openDrawerItemWidth = sidebarTokens.itemWidth
@@ -1847,12 +1831,14 @@ private fun LegacySidebarScaffold(
                     }
                     if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && !isExpanded) {
                         // TV closed drawer: the floating pill rail (ClipBox-style),
-                        // our own icons. Further Left opens the full drawer.
+                        // our own icons. The pill is the only sidebar on TV.
                         TvFloatingPillRail(
                             drawerItems = drawerItems,
                             selectedDrawerRoute = selectedDrawerRoute,
                             drawerItemFocusRequesters = drawerItemFocusRequesters,
                             onItemClick = { item -> onLegacyItemClick(item.route) },
+                            widthScale = legacyWidthScale,
+                            heightScale = sidebarHeightScale,
                             modifier = Modifier.align(Alignment.CenterStart)
                         )
                     } else {
@@ -1873,7 +1859,7 @@ private fun LegacySidebarScaffold(
                                     selected = selectedDrawerRoute == item.route,
                                     expanded = isExpanded,
                                     onClick = { onLegacyItemClick(item.route) },
-                                    heightScale = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 1f else sidebarHeightScale,
+                                    heightScale = sidebarHeightScale,
                                     modifier = Modifier.focusRequester(
                                         drawerItemFocusRequesters.getValue(item.route)
                                     )
@@ -2126,7 +2112,7 @@ private fun ModernSidebarScaffold(
 ) {
     val showSidebar = currentRoute in rootRoutes
     val sidebarTokens = NuvioComponents.tokens.sidebar
-    val navWidthScale = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 1f else sidebarWidthScale
+    val navWidthScale = sidebarWidthScale
     val collapsedSidebarWidth = if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.collapsedWidth * navWidthScale
     val openSidebarWidth = sidebarTokens.expandedWidth * navWidthScale
 
@@ -2583,7 +2569,7 @@ private fun ModernSidebarScaffold(
                         sidebarLabelAlpha = sidebarLabelAlpha,
                         sidebarIconScale = sidebarIconScale,
                         sidebarExpandProgress = sidebarExpandProgress,
-                        heightScale = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 1f else sidebarHeightScale,
+                        heightScale = sidebarHeightScale,
                         blurEnabled = modernSidebarBlurEnabled,
                         sidebarHazeState = sidebarHazeState,
                         panelShape = panelShape,
@@ -2617,6 +2603,8 @@ private fun ModernSidebarScaffold(
                         pendingContentFocusTransfer = currentRoute == item.route
                     },
                     onItemFocused = { focusedDrawerIndex = it },
+                    widthScale = navWidthScale,
+                    heightScale = sidebarHeightScale,
                     isRtl = isRtl,
                     hazeState = if (modernSidebarBlurEnabled && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) sidebarHazeState else null,
                     modifier = Modifier
