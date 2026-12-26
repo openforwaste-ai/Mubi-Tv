@@ -102,6 +102,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val bottomBarHeightScaleKey = floatPreferencesKey("bottom_bar_height_scale")
     private val sidebarWidthScaleKey = floatPreferencesKey("sidebar_width_scale")
     private val sidebarHeightScaleKey = floatPreferencesKey("sidebar_height_scale")
+    private val hiddenSidebarRoutesKey = stringSetPreferencesKey("hidden_sidebar_routes")
     private val modernSidebarEnabledKey = booleanPreferencesKey("modern_sidebar_enabled")
     private val legacyModernSidebarEnabledKey = booleanPreferencesKey("glass_sidepanel_enabled")
     private val modernSidebarBlurEnabledKey = booleanPreferencesKey("modern_sidebar_blur_enabled")
@@ -279,6 +280,10 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     val sidebarHeightScale: Flow<Float> = profileFlow { prefs ->
         (prefs[sidebarHeightScaleKey] ?: 1f).coerceIn(0.7f, 1.6f)
+    }
+
+    val hiddenSidebarRoutes: Flow<Set<String>> = profileFlow { prefs ->
+        prefs[hiddenSidebarRoutesKey] ?: emptySet()
     }
 
     val modernSidebarEnabled: Flow<Boolean> = profileFlow { prefs ->
@@ -710,6 +715,10 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     suspend fun setSidebarHeightScale(scale: Float) {
         store().edit { prefs -> prefs[sidebarHeightScaleKey] = scale.coerceIn(0.7f, 1.6f) }
+    }
+
+    suspend fun setHiddenSidebarRoutes(routes: Set<String>) {
+        store().edit { prefs -> prefs[hiddenSidebarRoutesKey] = routes }
     }
 
     suspend fun setModernSidebarEnabled(enabled: Boolean) {

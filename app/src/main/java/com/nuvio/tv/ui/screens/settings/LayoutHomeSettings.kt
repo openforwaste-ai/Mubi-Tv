@@ -3,6 +3,7 @@
 package com.nuvio.tv.ui.screens.settings
 
 import kotlin.math.roundToInt
+import com.nuvio.tv.ui.navigation.Screen
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -307,6 +308,42 @@ internal fun LayoutSidebarSection(
         step = 5,
         onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetSidebarHeightScale(percent / 100f)) }
     )
+    // Sidebar tabs: hide the destinations that are not used. Applies to
+    // every sidebar style and build variant; at least one tab stays shown.
+    val sidebarTabItems = listOf(
+        Screen.Home.route to stringResource(R.string.nav_home),
+        Screen.Discover.route to stringResource(R.string.nav_discover),
+        Screen.Search.route to stringResource(R.string.nav_search),
+        Screen.LiveTv.route to stringResource(R.string.nav_live_tv),
+        Screen.Library.route to stringResource(R.string.nav_library),
+        Screen.History.route to stringResource(R.string.nav_history),
+        Screen.Settings.route to stringResource(R.string.nav_settings)
+    )
+    val hiddenTabs = uiState.hiddenSidebarRoutes
+    val calendarTabShown = !uiState.hideCalendar
+    val visibleTabCount = sidebarTabItems.count { it.first !in hiddenTabs } +
+        if (calendarTabShown && Screen.Calendar.route !in hiddenTabs) 1 else 0
+    sidebarTabItems.forEach { (route, label) ->
+        val tabVisible = route !in hiddenTabs
+        SettingsToggleRow(
+            title = label,
+            subtitle = null,
+            checked = tabVisible,
+            enabled = tabVisible || visibleTabCount > 1,
+            onToggle = { onEvent(LayoutSettingsEvent.SetSidebarTabHidden(route, tabVisible)) }
+        )
+    }
+    if (calendarTabShown) {
+        val route = Screen.Calendar.route
+        val tabVisible = route !in hiddenTabs
+        SettingsToggleRow(
+            title = stringResource(R.string.nav_calendar),
+            subtitle = null,
+            checked = tabVisible,
+            enabled = tabVisible || visibleTabCount > 1,
+            onToggle = { onEvent(LayoutSettingsEvent.SetSidebarTabHidden(route, tabVisible)) }
+        )
+    }
     if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
         SettingsToggleRow(
             title = stringResource(R.string.layout_hide_calendar),

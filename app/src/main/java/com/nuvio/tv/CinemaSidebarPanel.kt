@@ -149,7 +149,7 @@ internal fun CinemaSidebar(
 ) {
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val section = drawerItems.firstOrNull { it.route == selectedDrawerRoute } ?: return
+    val section = drawerItems.firstOrNull { it.route == selectedDrawerRoute } ?: drawerItems.firstOrNull() ?: return
     val title = if (switcherOpen) stringResource(R.string.cinema_switch_profile) else section.label
     val titleStyle = if (switcherOpen) LabelStyle.copy(fontWeight = FontWeight.Medium) else LabelStyle
     val measurer = rememberTextMeasurer()

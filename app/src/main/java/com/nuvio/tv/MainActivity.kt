@@ -1124,6 +1124,7 @@ open class MainActivity : ComponentActivity() {
                     val strNavHistory = stringResource(R.string.nav_history)
                     val strNavCalendar = stringResource(R.string.nav_calendar)
                     val strNavSettings = stringResource(R.string.nav_settings)
+                    val hiddenSidebarRoutes by layoutPreferenceDataStore.hiddenSidebarRoutes.collectAsState(emptySet())
                     val drawerItems = remember(
                         strNavHome,
                         strNavDiscover,
@@ -1199,10 +1200,14 @@ open class MainActivity : ComponentActivity() {
                             )
                         }
                     }
-                    val selectedDrawerRoute = drawerItems.firstOrNull { item ->
+                    val visibleDrawerItems = remember(drawerItems, hiddenSidebarRoutes) {
+                        val filtered = drawerItems.filterNot { it.route in hiddenSidebarRoutes }
+                        if (filtered.isEmpty()) drawerItems else filtered
+                    }
+                    val selectedDrawerRoute = visibleDrawerItems.firstOrNull { item ->
                         currentRoute == item.route || currentRoute?.startsWith("${item.route}/") == true
                     }?.route
-                    val selectedDrawerItem = drawerItems.firstOrNull { it.route == selectedDrawerRoute } ?: drawerItems.first()
+                    val selectedDrawerItem = visibleDrawerItems.firstOrNull { it.route == selectedDrawerRoute } ?: visibleDrawerItems.first()
 
                     val confirmExitEnabled by profileManager.confirmExitEnabled.collectAsState()
                     var backPressedOnce by remember { mutableStateOf(false) }
@@ -1293,7 +1298,7 @@ open class MainActivity : ComponentActivity() {
                             val threeButtonNav = remember { com.nuvio.tv.ui.mobile.isThreeButtonNavigation(context) }
                             if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild && navTouch && (currentRoute in rootRoutes && currentRoute != Screen.Settings.route || currentRoute == Screen.Detail.route)) {
                                 com.nuvio.tv.ui.mobile.IconPillNav(
-                                    items = drawerItems,
+                                    items = visibleDrawerItems,
                                     selected = selectedDrawerRoute,
                                     expanded = pillOn,
                                     showToggle = showPillToggle,
@@ -1327,7 +1332,7 @@ open class MainActivity : ComponentActivity() {
                                         startDestination = startDestination,
                                         currentRoute = currentRoute,
                                         rootRoutes = if (navTouch && pillOn) emptySet() else rootRoutes,
-                                        drawerItems = if (navTouch && !pillOn && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) com.nuvio.tv.ui.mobile.withBottomBarToggle(drawerItems) else drawerItems,
+                                        drawerItems = if (navTouch && !pillOn && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) com.nuvio.tv.ui.mobile.withBottomBarToggle(visibleDrawerItems) else visibleDrawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         selectedDrawerItem = selectedDrawerItem,
                                         sidebarCollapsed = sidebarCollapsed,
@@ -1351,7 +1356,7 @@ open class MainActivity : ComponentActivity() {
                                         startDestination = startDestination,
                                         currentRoute = currentRoute,
                                         rootRoutes = if (navTouch && pillOn) emptySet() else rootRoutes,
-                                        drawerItems = if (navTouch && !pillOn && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) com.nuvio.tv.ui.mobile.withBottomBarToggle(drawerItems) else drawerItems,
+                                        drawerItems = if (navTouch && !pillOn && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) com.nuvio.tv.ui.mobile.withBottomBarToggle(visibleDrawerItems) else visibleDrawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         sidebarCollapsed = sidebarCollapsed,
                                         sidebarWidthScale = sidebarWidthScale,
