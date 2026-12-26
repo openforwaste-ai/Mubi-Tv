@@ -1565,7 +1565,7 @@ open class MainActivity : ComponentActivity() {
     // events (tool type MOUSE) pass through normally. Phone/tablet unaffected.
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
-            ev.toolType != MotionEvent.TOOL_TYPE_MOUSE
+            ev.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE
         ) {
             return true
         }
