@@ -88,20 +88,17 @@ internal fun TvFloatingPillRail(
             .background(Color(0xFF0D0F12).copy(alpha = 0.68f), CircleShape)
             .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
             .then(
-                if (onFurtherLeft != null) {
-                    Modifier.onPreviewKeyEvent { event ->
-                        // Further Left at the rail on TV this is unused — the pill is the only sidebar,
-                        // like the phone app.
-                        val openKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
-                        if (event.type == KeyEventType.KeyDown && event.key == openKey) {
-                            onFurtherLeft()
-                            true
-                        } else {
-                            false
-                        }
+                // Further Left at the rail is swallowed: the pill is the only
+                // sidebar on TV and never expands. Only Right leaves the
+                // rail back to content. (onFurtherLeft kept for parity.)
+                Modifier.onPreviewKeyEvent { event ->
+                    val openKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+                    if (event.type == KeyEventType.KeyDown && event.key == openKey) {
+                        onFurtherLeft?.invoke()
+                        true
+                    } else {
+                        false
                     }
-                } else {
-                    Modifier
                 }
             )
             .padding(horizontal = 10.dp * wScale, vertical = 12.dp * hScale),

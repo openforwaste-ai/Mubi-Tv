@@ -2556,7 +2556,8 @@ private fun ModernSidebarScaffold(
                             pendingContentFocusTransfer = true
                         },
                         onRequestExpand = {
-                            if (!isSidebarExpanded) {
+                            // TV: the pill rail is the only sidebar — never expand.
+                            if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild && !isSidebarExpanded) {
                                 isSidebarExpanded = true
                                 sidebarCollapsePending = false
                                 pendingSidebarFocusRequest = true

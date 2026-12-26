@@ -171,8 +171,10 @@ internal fun CinemaSidebar(
     // visible (and focusable) at all times instead of stepping aside.
     val visible = isTvFlavorBuild || expanded || switcherOpen || (settled && !place.hidden)
     // Collapsed on TV: the floating pill rail replaces the panel frame, title
-    // and avatar — one ClipBox-style pill with our own icons.
-    val tvCollapsedRail = isTvFlavorBuild && !expanded && !switcherOpen
+    // and avatar — one ClipBox-style pill with our own icons. On TV the pill
+    // is the ONLY sidebar: it never expands into the labelled panel, so this
+    // stays true even if `expanded` is somehow set.
+    val tvCollapsedRail = isTvFlavorBuild && !switcherOpen
     val shown = animateFloatAsState(if (visible) 1f else 0f, CinemaTokens.sidebar, label = "placeShown")
     val lit = animateFloatAsState(
         if (!isTvFlavorBuild && place.labelFocused && !expanded && !switcherOpen) 1f else 0f, tween(140), label = "placeLit"
@@ -256,7 +258,7 @@ internal fun CinemaSidebar(
                     // like the phone app.
                     val openKey = if (rtl) Key.DirectionRight else Key.DirectionLeft
                     if (event.type == KeyEventType.KeyDown && event.key == openKey) {
-                        onRequestExpand()
+                        if (!isTvFlavorBuild) onRequestExpand()
                         true
                     } else {
                         false
@@ -307,7 +309,7 @@ internal fun CinemaSidebar(
                         // like the phone app.
                         val openKey = if (rtl) Key.DirectionRight else Key.DirectionLeft
                         if (event.type == KeyEventType.KeyDown && event.key == openKey) {
-                            onRequestExpand()
+                            if (!isTvFlavorBuild) onRequestExpand()
                             true
                         } else {
                             false

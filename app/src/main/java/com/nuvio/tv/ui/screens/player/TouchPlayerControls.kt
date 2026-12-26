@@ -76,6 +76,7 @@ import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -507,11 +508,13 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val tvBuild = isTvFlavorBuild
     val rootFocusRequester = remember { FocusRequester() }
     val playFocusRequester = remember { FocusRequester() }
+    val tvLockFocusRequester = remember { FocusRequester() }
     var rootSelfFocused by remember { mutableStateOf(false) }
     var rootChildFocused by remember { mutableStateOf(false) }
     var playerTopPx by remember { mutableFloatStateOf(0f) }
     var seekBarFocused by remember { mutableStateOf(false) }
     var episodesBtnFocused by remember { mutableStateOf(false) }
+    var backBtnFocused by remember { mutableStateOf(false) }
     var speedChipFocused by remember { mutableStateOf(false) }
     var skipPillFocused by remember { mutableStateOf(false) }
     var skipIntroFocused by remember { mutableStateOf(false) }
@@ -589,6 +592,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // 0 = idle (lock icon), 3/2/1 while held, then controls unlock.
     // Releasing early cancels back to the lock icon.
     var unlockRemaining by remember { mutableIntStateOf(0) }
+    var tvLockFocused by remember { mutableStateOf(false) }
+    var tvUnlockJob: kotlinx.coroutines.Job? by remember { mutableStateOf(null) }
     val unlockScope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(lockFlashTick) {
         if (lockFlashTick > 0) {
@@ -614,8 +619,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     }
     if (state.showLoadingOverlay || state.error != null) return
 
-    LaunchedEffect(visible, state.isPlaying, touches, drag != null) {
-        if (visible && state.isPlaying && drag == null) {
+    LaunchedEffect(visible, state.isPlaying, touches, drag != null, rootChildFocused) {
+        if (visible && state.isPlaying && drag == null && !rootChildFocused) {
             delay(4000)
             visible = false
         }
@@ -659,6 +664,11 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     }
 
     val locked = state.controlsLocked
+    // TV locked player: park remote focus on the centre lock circle so an
+    // OK-hold can run the same 3-2-1 unlock countdown as the touch hold.
+    LaunchedEffect(locked) {
+        if (tvBuild && locked) runCatching { tvLockFocusRequester.requestFocusAfterFrames() }
+    }
     val skipMs = state.skipButtonSeconds.coerceIn(5, 300) * 1000L
     val duration = timeline.duration
     val position = if (drag != null && duration > 0) {
@@ -684,6 +694,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         modifier
             .then(
                 if (tvBuild) Modifier
+                    .focusGroup()
                     .focusRequester(rootFocusRequester)
                     .focusable()
                     .onFocusChanged { focusState ->
@@ -692,19 +703,42 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         if (focusState.hasFocus) touches++
                     }
                     .onPreviewKeyEvent { event ->
+                        // Any remote press while the chrome is up resets the
+                        // auto-hide timer (arrow navigation alone must not
+                        // let the controls vanish mid-browse).
+                        if (event.type == KeyEventType.KeyDown && visible) touches++
                         when {
                             event.type != KeyEventType.KeyDown -> false
                             event.key == Key.Back -> false
                             state.showSubtitleDelayOverlay -> false
                             !visible -> {
-                                visible = true
-                                showControlsForRemote = true
+                                if (locked) {
+                                    // Locked on TV: stay locked and park focus
+                                    // on the centre lock circle (hold OK to
+                                    // run the unlock countdown).
+                                    runCatching { tvLockFocusRequester.requestFocus() }
+                                } else {
+                                    visible = true
+                                    showControlsForRemote = true
+                                }
                                 touches++
                                 true
                             }
-                            // NOTE: no CENTER branch here — a focused control
-                            // must receive its own OK press (tvKeyClick/clickable)
-                            // instead of focus being stolen back to play.
+                            // Focus fell back to the root itself (escaped past
+                            // an edge control): arrows pull it back onto Play
+                            // so the pointer never vanishes; OK toggles play.
+                            rootSelfFocused && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight || event.key == Key.DirectionUp || event.key == Key.DirectionDown) -> {
+                                runCatching { playFocusRequester.requestFocus() }
+                                true
+                            }
+                            rootSelfFocused && (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
+                                send(PlayerEvent.OnPlayPause)
+                                true
+                            }
+                            // NOTE: no CENTER branch for focused children — a
+                            // focused control must receive its own OK press
+                            // (tvKeyClick/clickable) instead of focus being
+                            // stolen back to play.
                             else -> false
                         }
                     }
@@ -806,10 +840,46 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 .padding(end = 20.dp, bottom = if (visible) 192.dp else 24.dp)
         )
         if (!visible) {
-            if (locked && (lockFlashShow || unlockRemaining > 0)) {
+            if (locked && (lockFlashShow || unlockRemaining > 0 || tvBuild)) {
                 Box(
                     Modifier.align(Alignment.Center).size(84.dp).clip(CircleShape)
-                        .background(Color(0x99000000)).border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                        .background(Color(0x99000000))
+                        .border(if (tvBuild && tvLockFocused) 3.dp else 1.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                        .then(
+                            if (tvBuild) Modifier
+                                .focusRequester(tvLockFocusRequester)
+                                .focusable()
+                                .onFocusChanged { tvLockFocused = it.isFocused }
+                                .onPreviewKeyEvent { event ->
+                                    // Remote hold-to-unlock: same 3-2-1 countdown
+                                    // as the touch hold; letting go cancels.
+                                    val select = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
+                                    if (!select) {
+                                        false
+                                    } else if (event.type == KeyEventType.KeyDown) {
+                                        if (event.repeatCount == 0 && tvUnlockJob == null) {
+                                            tvUnlockJob = unlockScope.launch {
+                                                unlockRemaining = 3
+                                                delay(1_000)
+                                                unlockRemaining = 2
+                                                delay(1_000)
+                                                unlockRemaining = 1
+                                                delay(1_000)
+                                                unlockRemaining = 0
+                                                tvUnlockJob = null
+                                                viewModel.onEvent(PlayerEvent.OnSetControlsLocked(false))
+                                            }
+                                        }
+                                        true
+                                    } else {
+                                        tvUnlockJob?.cancel()
+                                        tvUnlockJob = null
+                                        if (unlockRemaining > 0) unlockRemaining = 0
+                                        true
+                                    }
+                                }
+                            else Modifier
+                        )
                         // Hold the centre lock: 3-2-1 counts down inside
                         // the circle, then the player unlocks. Letting go
                         // early cancels back to the lock icon.
@@ -885,10 +955,15 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             verticalAlignment = Alignment.Top
         ) {
             Box(
-                Modifier.size(48.dp).clickable { back?.onBackPressed() },
+                Modifier.size(48.dp).clip(CircleShape)
+                    .background(if (tvBuild && backBtnFocused) Color.White else Color.Transparent)
+                    .then(if (tvBuild && backBtnFocused) Modifier.border(2.dp, Color.Black, CircleShape) else Modifier)
+                    .onFocusChanged { backBtnFocused = it.isFocused }
+                    .then(if (tvBuild) Modifier.tvKeyClick { back?.onBackPressed() } else Modifier)
+                    .clickable { back?.onBackPressed() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(26.dp))
+                Icon(Icons.Filled.ArrowBack, "Back", tint = if (tvBuild && backBtnFocused) Color.Black else Color.White, modifier = Modifier.size(26.dp))
             }
             Column(Modifier.padding(top = 6.dp)) {
                 if (!windowed && seriesTitle.isNotBlank()) {
@@ -1058,8 +1133,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                     if (event.type != KeyEventType.KeyDown) {
                                         false
                                     } else when (event.key) {
-                                        Key.DirectionLeft -> { send(PlayerEvent.OnSeekBy(-10_000L)); true }
-                                        Key.DirectionRight -> { send(PlayerEvent.OnSeekBy(10_000L)); true }
+                                        Key.DirectionLeft -> { send(PlayerEvent.OnSeekBy(if (event.repeatCount == 0) -10_000L else -30_000L)); true }
+                                        Key.DirectionRight -> { send(PlayerEvent.OnSeekBy(if (event.repeatCount == 0) 10_000L else 30_000L)); true }
                                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { send(PlayerEvent.OnPlayPause); true }
                                         else -> false
                                     }
@@ -1068,8 +1143,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                     if (event.type != KeyEventType.KeyDown) {
                                         false
                                     } else when (event.key) {
-                                        Key.DirectionLeft -> { send(PlayerEvent.OnSeekBy(-10_000L)); true }
-                                        Key.DirectionRight -> { send(PlayerEvent.OnSeekBy(10_000L)); true }
+                                        Key.DirectionLeft -> { send(PlayerEvent.OnSeekBy(if (event.repeatCount == 0) -10_000L else -30_000L)); true }
+                                        Key.DirectionRight -> { send(PlayerEvent.OnSeekBy(if (event.repeatCount == 0) 10_000L else 30_000L)); true }
                                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { send(PlayerEvent.OnPlayPause); true }
                                         else -> false
                                     }
@@ -1110,12 +1185,13 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             Spacer(Modifier.height(6.dp))
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                // TV mirrors the phone layout on the left: lock + settings
+                // cluster together instead of splitting to the far right.
+                horizontalArrangement = if (tvBuild) Arrangement.Start else Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left: lock toggle alone (or nothing). Hidden on TV builds:
-                // a remote cannot perform the press-and-hold unlock.
-                if (!tvBuild) {
+                // Lock toggle (phone/tablet and TV alike). On TV the remote
+                // hold-to-unlock runs on the centre lock circle.
                     BarIcon(
                         if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
                         if (locked) "Unlock controls" else "Lock controls",
@@ -1124,7 +1200,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         // Lock toggle: local state drives tap blocking; persisted flag mirrors it.
                         viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
                     }
-                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically
