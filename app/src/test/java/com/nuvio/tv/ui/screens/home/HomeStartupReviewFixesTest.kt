@@ -543,12 +543,12 @@ class HomeStartupReviewFixesTest {
                 viewModel.addPlaceholder("cat1")
                 generationAtHeroLaunch = viewModel.catalogLoadGeneration
                 viewModel.loadHeroCatalogsPipeline()
-                // Drive the just-launched load now (same pattern as the
-                // overlapping-loads test): CI diagnostics showed the launched
-                // coroutine never dispatched during the later advance()
-                // windows in this VM state (calls=0, inFlight empty), so its
-                // discarded-load re-queue never ran. runCurrent() first.
-                runCurrent()
+                // Drive the just-launched load to completion now. CI
+                // diagnostics (calls=0, inFlight empty, pendingLoads=1)
+                // showed the launched coroutine was not dispatched by the
+                // later advance()/runCurrent() windows in this VM state,
+                // so its discarded-load re-queue never ran.
+                advanceUntilIdle()
                 // Capture synchronously: with the eager test dispatcher the
                 // discarded-load re-queue happens in the load's finally during
                 // this call. Later async catalog updates may legitimately
@@ -627,6 +627,10 @@ class HomeStartupReviewFixesTest {
                 )
                 append(" homeLayout=").append(viewModel._uiState.value.homeLayout)
                 append(" isLoading=").append(viewModel._uiState.value.isLoading)
+                append(" scopeActive=").append(
+                    viewModel.viewModelScope.coroutineContext[Job]?.isActive
+                )
+                append(" clock=").append(mainDispatcherRule.dispatcher.scheduler.currentTime)
             }
             assertTrue("queued $diag", queuedAfterLoad)
             assertTrue("placeholder $diag", placeholderAfterLoad)
