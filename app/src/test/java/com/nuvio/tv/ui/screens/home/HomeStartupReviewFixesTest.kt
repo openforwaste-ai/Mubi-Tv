@@ -495,9 +495,20 @@ class HomeStartupReviewFixesTest {
     // region Lazy re-queue of discarded loads
 
     @Test
-    fun `a discarded load of an enabled Home row is re-queued as lazy and loads when shown`() = runHomeTest {
+    fun `a discarded load of an enabled Home row is re-queued as lazy and loads when shown`() =
+        runHomeTest { discardedLoadScenario(startedByHero = false) }
+
+    @Test
+    fun `a discarded hero load of an enabled Home row is re-queued as lazy and loads when shown`() =
+        runHomeTest { discardedLoadScenario(startedByHero = true) }
+
+    // One scenario per test method (fresh VM + dispatcher per method): as a
+    // second loop iteration after cancelAndJoin() of the first VM, the hero
+    // load coroutine was never dispatched at all (CI: calls=0, inFlight
+    // empty, pendingLoads=1 despite advanceUntilIdle), while the same
+    // drive pattern works in every single-VM test in this file.
+    private suspend fun TestScope.discardedLoadScenario(startedByHero: Boolean) {
         val lazyAddon = testAddon("addon1", listOf("cat1"))
-        for (startedByHero in listOf(false, true)) {
             // Every request ends after Loading only (a discarded load) until
             // allowSuccess flips. The previous "first call only" setup raced:
             // a superseding reload could consume the Success response and
@@ -642,7 +653,6 @@ class HomeStartupReviewFixesTest {
             advance(80)
             assertEquals("startedByHero=$startedByHero", listOf("cat1"), viewModel.visibleCatalogIds())
             cancelViewModels()
-        }
     }
 
     @Test
