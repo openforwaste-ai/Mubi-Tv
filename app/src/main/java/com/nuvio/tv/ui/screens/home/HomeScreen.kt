@@ -426,7 +426,8 @@ fun HomeScreen(
                                 onNavigateToFolderDetail = onNavigateToFolderDetailStable,
                                 onNavigateToCatalogSeeAll = onNavigateToCatalogSeeAllStable,
                                 isCatalogItemWatched = isCatalogItemWatched,
-                                onCatalogItemLongPress = onCatalogItemLongPress
+                                onCatalogItemLongPress = onCatalogItemLongPress,
+                                onPlayItem = onPlayItem
                             )
                         }
                     }
@@ -690,7 +691,8 @@ private fun ModernHomeRoute(
     onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
     onNavigateToCatalogSeeAll: (String, String, String) -> Unit = { _, _, _ -> },
     isCatalogItemWatched: (MetaPreview) -> Boolean,
-    onCatalogItemLongPress: (MetaPreview, String) -> Unit
+    onCatalogItemLongPress: (MetaPreview, String) -> Unit,
+    onPlayItem: (MetaPreview) -> Unit = {}
 ) {
     val focusState by viewModel.focusState.collectAsStateWithLifecycle()
     val scrollToTopTrigger by viewModel.scrollToTopTrigger.collectAsStateWithLifecycle()
@@ -796,8 +798,17 @@ private fun ModernHomeRoute(
             continueWatchingItems = uiState.continueWatchingItems
         )
     }
+    val modernLibraryLookup = com.nuvio.tv.ui.components.LocalLibraryMembershipLookup.current
     ModernHomeContent(
         uiState = projectedModernUiState,
+        onHeroPlay = onPlayItem,
+        onHeroToggleLibrary = remember(viewModel) {
+            { item: MetaPreview -> viewModel.openPosterListPicker(item, item.sourceAddonBaseUrl) }
+        },
+        heroIsInLibrary = { item ->
+            uiState.posterLibraryMembership[homeItemStatusKey(item.id, item.apiType)]
+                ?: modernLibraryLookup.value.contains(item.id, item.apiType)
+        },
         modernPresentation = modernPresentation,
         focusState = focusState,
         scrollToTopTrigger = scrollToTopTrigger,

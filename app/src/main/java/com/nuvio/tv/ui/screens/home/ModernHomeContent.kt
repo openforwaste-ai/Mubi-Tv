@@ -127,6 +127,9 @@ fun ModernHomeContent(
     trailerPreviewUrls: Map<String, String> = emptyMap(),
     trailerPreviewAudioUrls: Map<String, String> = emptyMap(),
     onNavigateToDetail: (String, String, String) -> Unit,
+    onHeroPlay: ((MetaPreview) -> Unit)? = null,
+    onHeroToggleLibrary: ((MetaPreview) -> Unit)? = null,
+    heroIsInLibrary: ((MetaPreview) -> Boolean)? = null,
     onContinueWatchingClick: (ContinueWatchingItem) -> Unit,
     onContinueWatchingStartFromBeginning: (ContinueWatchingItem) -> Unit = {},
     onContinueWatchingPlayManually: (ContinueWatchingItem) -> Unit = {},
@@ -192,6 +195,9 @@ fun ModernHomeContent(
                     items = uiState.heroItems.asStable(),
                     showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
                     descriptionAutoScrollEnabled = uiState.heroDescriptionAutoScrollEnabled,
+                    onPlay = onHeroPlay,
+                    onToggleLibrary = onHeroToggleLibrary,
+                    isInLibrary = heroIsInLibrary,
                     onItemClick = { item ->
                         onNavigateToDetail(item.id, item.apiType, "")
                     },

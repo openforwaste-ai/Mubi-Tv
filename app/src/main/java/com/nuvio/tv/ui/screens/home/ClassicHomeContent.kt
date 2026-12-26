@@ -961,7 +961,9 @@ fun ClassicHomeContent(
                         focusRequester = heroFocusRequester
                     )
                     }
-                } else HeroCarousel(
+                } else {
+                    val libraryLookup = LocalLibraryMembershipLookup.current
+                    HeroCarousel(
                     items = uiState.heroItems.asStable(),
                     focusRequester = if (shouldRequestInitialFocus || shouldRestoreHeroFocus) heroFocusRequester else null,
                     showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
@@ -977,6 +979,12 @@ fun ClassicHomeContent(
                     modifier = Modifier.fillMaxWidth(),
                     onItemFocus = handleHeroFocus,
                     initialActiveIndex = savedHeroIndex.intValue,
+                    onPlay = onHeroPlay,
+                    onToggleLibrary = onHeroToggleLibrary,
+                    isInLibrary = { item ->
+                        uiState.posterLibraryMembership[homeItemStatusKey(item.id, item.apiType)]
+                            ?: libraryLookup.value.contains(item.id, item.apiType)
+                    },
                     onItemClick = { item ->
                         onNavigateToDetail(
                             item.id,
@@ -984,7 +992,8 @@ fun ClassicHomeContent(
                             ""
                         )
                     }
-                )
+                    )
+                }
             }
         }
 

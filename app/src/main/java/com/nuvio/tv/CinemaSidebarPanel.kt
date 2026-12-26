@@ -147,6 +147,8 @@ internal fun CinemaSidebar(
     onCloseSwitcher: () -> Unit,
     onRequestExpand: () -> Unit = {}
 ) {
+    // TV has no sidebar in any layout: the top bar is the navigation.
+    if (isTvFlavorBuild) return
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val section = drawerItems.firstOrNull { it.route == selectedDrawerRoute } ?: drawerItems.firstOrNull() ?: return
@@ -298,35 +300,6 @@ internal fun CinemaSidebar(
             }
         }
 
-        }
-
-        if (tvCollapsedRail) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .onPreviewKeyEvent { event ->
-                        // Further Left at the rail opens the full sidebar,
-                        // like the phone app.
-                        val openKey = if (rtl) Key.DirectionRight else Key.DirectionLeft
-                        if (event.type == KeyEventType.KeyDown && event.key == openKey) {
-                            if (!isTvFlavorBuild) onRequestExpand()
-                            true
-                        } else {
-                            false
-                        }
-                    }
-            ) {
-                TvFloatingPillRail(
-                    drawerItems = drawerItems,
-                    selectedDrawerRoute = selectedDrawerRoute,
-                    drawerItemFocusRequesters = drawerItemFocusRequesters,
-                    onItemClick = { item -> onDrawerItemClick(item.route) },
-                    onItemFocused = { onDrawerItemFocused(it) },
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 18.dp)
-                )
-            }
         }
 
         if (profile != null) {

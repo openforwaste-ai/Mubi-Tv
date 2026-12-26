@@ -91,6 +91,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.widthIn
+import com.nuvio.tv.ui.components.tvKeyClick
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -1642,7 +1650,7 @@ private fun LegacySidebarScaffold(
 
     val sidebarTokens = NuvioComponents.tokens.sidebar
     val legacyWidthScale = sidebarWidthScale
-    val closedDrawerWidth = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 104.dp else if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.legacyCollapsedWidth * legacyWidthScale
+    val closedDrawerWidth = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 0.dp else if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.legacyCollapsedWidth * legacyWidthScale
     val openDrawerWidth = sidebarTokens.legacyExpandedWidth * legacyWidthScale
     val openDrawerItemWidth = sidebarTokens.itemWidth
 
@@ -1723,6 +1731,7 @@ private fun LegacySidebarScaffold(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = !com.nuvio.tv.ui.mobile.isTvFlavorBuild,
         drawerContent = { drawerValue ->
             if (showSidebar) {
                 val drawerWidth = if (drawerValue == DrawerValue.Open) openDrawerWidth else closedDrawerWidth
@@ -1834,19 +1843,7 @@ private fun LegacySidebarScaffold(
                         drawerState.setValue(DrawerValue.Closed)
                         pendingContentFocusTransfer = currentRoute == route
                     }
-                    if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && !isExpanded) {
-                        // TV closed drawer: the floating pill rail (ClipBox-style),
-                        // our own icons. The pill is the only sidebar on TV.
-                        TvFloatingPillRail(
-                            drawerItems = drawerItems,
-                            selectedDrawerRoute = selectedDrawerRoute,
-                            drawerItemFocusRequesters = drawerItemFocusRequesters,
-                            onItemClick = { item -> onLegacyItemClick(item.route) },
-                            widthScale = legacyWidthScale,
-                            heightScale = sidebarHeightScale,
-                            modifier = Modifier.align(Alignment.CenterStart)
-                        )
-                    } else {
+                    if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
@@ -1882,7 +1879,7 @@ private fun LegacySidebarScaffold(
         // Applied per root destination (not on the NavHost container) so it only changes
         // with the collapse setting, never during a navigation transition.
         val rootContentInset by animateDpAsState(
-            targetValue = if (!showSidebar || (sidebarCollapsed && !com.nuvio.tv.ui.mobile.isTvFlavorBuild)) {
+            targetValue = if (!showSidebar || com.nuvio.tv.ui.mobile.isTvFlavorBuild || (sidebarCollapsed && !com.nuvio.tv.ui.mobile.isTvFlavorBuild)) {
                 NuvioTheme.spacing.none
             } else {
                 NuvioLayout.tokens.sidebarContentOffset
@@ -1934,8 +1931,8 @@ private fun LegacySidebarScaffold(
                                 pendingSidebarFocusRequest = true
                                 drawerState.setValue(DrawerValue.Open)
                             } else {
-                                // TV: no expanding drawer — land on the Home rail item.
-                                drawerItemFocusRequesters[Screen.Home.route]?.let { runCatching { it.requestFocus() } }
+                                // TV: navigation is the top bar; Left at the
+                                // content edge is a dead end (focus stays put).
                             }
                             true
                         }
@@ -1954,6 +1951,25 @@ private fun LegacySidebarScaffold(
                     startDestination = startDestination,
                     hideBuiltInHeaders = hideBuiltInHeaders,
                     discoverIsRoot = Screen.Discover.route in rootRoutes
+                )
+            }
+            if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && showSidebar) {
+                // TV navigation is the top bar; there is no sidebar.
+                TvTopNavBar(
+                    drawerItems = drawerItems,
+                    selectedDrawerRoute = selectedDrawerRoute,
+                    drawerItemFocusRequesters = drawerItemFocusRequesters,
+                    onItemClick = { item ->
+                        navigateToDrawerRoute(
+                            navController = navController,
+                            currentRoute = currentRoute,
+                            targetRoute = item.route
+                        )
+                        pendingContentFocusTransfer = currentRoute == item.route
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 14.dp)
                 )
             }
         }
@@ -2411,8 +2427,8 @@ private fun ModernSidebarScaffold(
                                     sidebarCollapsePending = false
                                     pendingSidebarFocusRequest = true
                                 } else {
-                                    // TV: no expanding sidebar — land on the Home rail item.
-                                    drawerItemFocusRequesters[Screen.Home.route]?.let { runCatching { it.requestFocus() } }
+                                    // TV: navigation is the top bar; Left at the
+                                    // content edge is a dead end (focus stays put).
                                 }
                                 true
                             }
@@ -2591,11 +2607,10 @@ private fun ModernSidebarScaffold(
                 }
             }
 
-            if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && !cinema && !isSidebarExpanded) {
-                // TV rail: one floating pill down the left edge (ClipBox-style),
-                // our own icons. Left from content lands here; Down walks the
-                // destinations. On TV the pill is the only sidebar.
-                TvFloatingPillRail(
+            if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && showSidebar) {
+                // TV navigation is the top bar (phone bottom-bar analog);
+                // there is no sidebar on TV in any layout.
+                TvTopNavBar(
                     drawerItems = drawerItems,
                     selectedDrawerRoute = selectedDrawerRoute,
                     drawerItemFocusRequesters = drawerItemFocusRequesters,
@@ -2609,13 +2624,9 @@ private fun ModernSidebarScaffold(
                         pendingContentFocusTransfer = currentRoute == item.route
                     },
                     onItemFocused = { focusedDrawerIndex = it },
-                    widthScale = navWidthScale,
-                    heightScale = sidebarHeightScale,
-                    isRtl = isRtl,
-                    hazeState = if (modernSidebarBlurEnabled && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) sidebarHazeState else null,
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 18.dp)
+                        .align(Alignment.TopCenter)
+                        .padding(top = 14.dp)
                 )
             } else if (
                 !sidebarCollapsed &&
@@ -2858,20 +2869,67 @@ object LocaleCache {
 }
 
 @Composable
+@Composable
+private fun TvExitPill(label: String, requester: FocusRequester, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.12f else 1f, tween(140), label = "exitPillScale")
+    val shape = RoundedCornerShape(50)
+    Box(
+        Modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.14f), shape)
+            .border(1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.4f), shape)
+            .focusRequester(requester)
+            .onFocusChanged { focused = it.isFocused }
+            .tvKeyClick { onClick() }
+            .clickable { onClick() }
+            .padding(horizontal = 34.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (focused) Color.Black else Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
 private fun TvExitConfirmDialog(onDismiss: () -> Unit, onConfirmExit: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = onConfirmExit) {
-                Text(stringResource(R.string.exit_confirm_yes))
+    val noRequester = remember { FocusRequester() }
+    val yesRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        repeat(2) { withFrameNanos { } }
+        runCatching { noRequester.requestFocus() }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .widthIn(max = 560.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xE61A1C1F))
+                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
+                .padding(horizontal = 36.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                stringResource(R.string.exit_confirm_title),
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                stringResource(R.string.exit_confirm_message),
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 15.sp
+            )
+            Spacer(Modifier.height(22.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                TvExitPill(stringResource(R.string.exit_confirm_no), noRequester, onDismiss)
+                TvExitPill(stringResource(R.string.exit_confirm_yes), yesRequester, onConfirmExit)
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.exit_confirm_no))
-            }
-        },
-        title = { Text(stringResource(R.string.exit_confirm_title)) },
-        text = { Text(stringResource(R.string.exit_confirm_message)) }
-    )
+        }
+    }
 }
