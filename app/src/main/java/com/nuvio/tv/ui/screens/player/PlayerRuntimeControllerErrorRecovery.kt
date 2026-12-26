@@ -601,6 +601,9 @@ internal fun PlayerRuntimeController.tryParsingErrorProbeFallback(
             }
             val userFacingError = error.toDisplayMessage(context)
             if (tryNextStream(userFacingError)) return@launch
+            // Last resort before the error screen (parity with the startup
+            // error path): automatic source selection for any pick origin.
+            if (tryFallbackToNextSourceAfterError(userFacingError, force = true)) return@launch
             _uiState.update {
                 it.copy(
                     error = userFacingError,

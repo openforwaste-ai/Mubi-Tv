@@ -465,6 +465,12 @@ class PlayerRuntimeController(
     internal var vodTelemetryJob: Job? = null
     internal var firstFrameWatchdogJob: Job? = null
     internal var stallWatchdogJob: Job? = null
+    internal var mpvSeekWatchdogJob: Job? = null
+    internal var mpvPendingSeekTargetMs: Long = -1L
+    internal var mpvSeekReloadAttemptedTargetMs: Long = -1L
+    internal var lastSeekTargetMs: Long = -1L
+    internal var lastSeekAtElapsedMs: Long = 0L
+    internal var seekRestartAttemptedTargetMs: Long = -1L
     internal var seekSourceLogJob: Job? = null
     internal var browsingPlayerTray = false
     internal var hideControlsJob: Job? = null

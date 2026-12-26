@@ -931,7 +931,10 @@ private fun PlayerRuntimeController.openExternalStreamInBrowser(
 
 @androidx.annotation.OptIn(UnstableApi::class)
 internal fun PlayerRuntimeController.switchToSourceStream(
-    stream: Stream
+    stream: Stream,
+    // Source fallback keeps the sources panel open across attempts so the
+    // user can watch which source is being tried (auto-scrolled into view).
+    keepSourcesPanel: Boolean = false
 ) {
     if (resolveUsenetForSwitch(stream, fromEpisodePanel = false)) return
     sourceStreamsScope?.cancel()
@@ -949,7 +952,7 @@ internal fun PlayerRuntimeController.switchToSourceStream(
             val prepared = prepareServerStream(stream)
             debridResolveJob = null
             if (prepared != null) {
-                switchToSourceStream(prepared)
+                switchToSourceStream(prepared, keepSourcesPanel = keepSourcesPanel)
             } else {
                 _uiState.update { it.copy(isLoadingSourceStreams = false) }
             }
@@ -964,7 +967,7 @@ internal fun PlayerRuntimeController.switchToSourceStream(
             val resolved = resolveYouTubeStream(stream)
             debridResolveJob = null
             if (resolved != null) {
-                switchToSourceStream(resolved)
+                switchToSourceStream(resolved, keepSourcesPanel = keepSourcesPanel)
             } else {
                 _uiState.update {
                     it.copy(
@@ -984,7 +987,7 @@ internal fun PlayerRuntimeController.switchToSourceStream(
             val resolved = resolveDirectDebridStreamIfNeeded(stream, currentSeason, currentEpisode)
             debridResolveJob = null
             if (resolved != null && !resolved.getStreamUrl().isNullOrBlank()) {
-                switchToSourceStream(resolved)
+                switchToSourceStream(resolved, keepSourcesPanel = keepSourcesPanel)
             } else if (resolved != null) {
                 switchToTorrentSourceStream(resolved)
             } else {
@@ -1008,7 +1011,7 @@ internal fun PlayerRuntimeController.switchToSourceStream(
                 val resolved = resolveDirectDebridStreamIfNeeded(stream, currentSeason, currentEpisode)
                 if (resolved != null && !resolved.getStreamUrl().isNullOrBlank()) {
                     debridResolveJob = null
-                    switchToSourceStream(resolved)
+                    switchToSourceStream(resolved, keepSourcesPanel = keepSourcesPanel)
                 } else {
                     debridResolveJob = null
                     _uiState.update {
@@ -1080,7 +1083,7 @@ internal fun PlayerRuntimeController.switchToSourceStream(
             selectedSubtitleTrackIndex = -1,
             chapters = emptyList(),
             showChaptersPanel = false,
-            showSourcesPanel = false,
+            showSourcesPanel = if (keepSourcesPanel) it.showSourcesPanel else false,
             isLoadingSourceStreams = false,
             sourceStreamsError = null,
             isTorrentStream = false

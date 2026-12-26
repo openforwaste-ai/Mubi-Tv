@@ -300,6 +300,9 @@ internal fun PlayerRuntimeController.handleMpvPlaybackError(
 
         val retryCanHelp = httpCode == null || !isPermanentHttpStatus(httpCode)
         if (retryCanHelp && attemptMpvAutoRetry(detailedError = detailedError, savedPosition = savedPosition)) return
+        // A rejected server (Jellyfin/Emby/Plex) direct URL (e.g. HTTP 403)
+        // restarts as the server's transcoded version before giving up.
+        if (tryServerFallback(detailedError)) return
         if (tryNextStream(detailedError)) return
 
         // Last resort before the error screen: automatic source

@@ -665,9 +665,15 @@ internal fun PlayerRuntimeController.seekPlaybackTo(
     seekParameters: SeekParameters = SeekParameters.CLOSEST_SYNC,
     exact: Boolean = false
 ) {
+    lastSeekTargetMs = positionMs
+    lastSeekAtElapsedMs = android.os.SystemClock.elapsedRealtime()
     if (isUsingMpvEngine()) {
         mpvView?.let { view ->
-            if (exact) view.seekToMsExact(positionMs) else view.seekToMs(positionMs)
+            // Command seek (absolute+exact) instead of the time-pos property:
+            // property seeks are dropped while mpv is buffering/seeking,
+            // which stranded far seeks beyond the demuxer cache forever.
+            view.seekToMsExact(positionMs)
+            scheduleMpvSeekWatchdog(positionMs)
             // Keep subtitle/audio delay sticky during FF/RW seeks.
             view.setSubtitleDelayMs(mpvSubtitleDelayMs(_uiState.value.subtitleDelayMs))
             view.setAudioDelayMs(_uiState.value.audioDelayMs)
@@ -697,6 +703,44 @@ internal fun PlayerRuntimeController.seekPlaybackTo(
             player.setSeekParameters(seekParameters)
             player.seekTo(positionMs)
         }
+    }
+}
+
+/**
+ * MPV has no stall watchdog: a seek issued while mpv is buffering (e.g. to
+ * 30 min on a network stream whose cache only holds the first minutes) can
+ * be coalesced away, leaving the spinner up forever. Watch the playhead:
+ * re-issue the seek once, then reload the same stream at the target.
+ */
+internal fun PlayerRuntimeController.scheduleMpvSeekWatchdog(targetMs: Long) {
+    mpvPendingSeekTargetMs = targetMs
+    mpvSeekWatchdogJob?.cancel()
+    if (targetMs <= 0L) return
+    val seekUrl = currentStreamUrl
+    mpvSeekWatchdogJob = scope.launch {
+        kotlinx.coroutines.delay(5_000L)
+        if (!isActive || mpvPendingSeekTargetMs != targetMs || !isUsingMpvEngine() ||
+            currentStreamUrl != seekUrl
+        ) {
+            return@launch
+        }
+        val pos1 = mpvView?.currentPositionMs() ?: return@launch
+        if (pos1 >= targetMs - 1_500L) return@launch
+        Log.w(TAG, "MPV seek to $targetMs not reached (pos=$pos1); re-issuing seek")
+        mpvView?.seekToMsExact(targetMs)
+        kotlinx.coroutines.delay(7_000L)
+        if (!isActive || mpvPendingSeekTargetMs != targetMs || !isUsingMpvEngine() ||
+            currentStreamUrl != seekUrl
+        ) {
+            return@launch
+        }
+        val pos2 = mpvView?.currentPositionMs() ?: return@launch
+        if (pos2 >= targetMs - 1_500L) return@launch
+        if (mpvSeekReloadAttemptedTargetMs == targetMs) return@launch
+        mpvSeekReloadAttemptedTargetMs = targetMs
+        if (seekUrl.isBlank()) return@launch
+        Log.w(TAG, "MPV seek to $targetMs still stuck (pos=$pos2); reloading stream at seek target")
+        mpvView?.setMedia(url = seekUrl, headers = currentHeaders, startPositionMs = targetMs)
     }
 }
 

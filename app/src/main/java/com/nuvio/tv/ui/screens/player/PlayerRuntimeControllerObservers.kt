@@ -921,6 +921,23 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                             "during STATE_BUFFERING (playhead=${livePlayer.currentPosition.coerceAtLeast(0L)}); " +
                             "skipping self-seek because buffered position is not ahead"
                     )
+                    // A far seek whose fetch never arrives (no bytes, so the
+                    // buffered edge never passes the playhead) stalls here
+                    // forever; restart the stream at the seek target once.
+                    val seekTarget = lastSeekTargetMs
+                    val seekAgeMs = android.os.SystemClock.elapsedRealtime() - lastSeekAtElapsedMs
+                    if (seekTarget > 0L && seekAgeMs in 0L..120_000L &&
+                        seekRestartAttemptedTargetMs != seekTarget && currentStreamUrl.isNotBlank()
+                    ) {
+                        seekRestartAttemptedTargetMs = seekTarget
+                        val startPaused = !livePlayer.playWhenReady
+                        Log.w(
+                            PlayerRuntimeController.TAG,
+                            "STALL_WATCHDOG: restarting stream at seek target $seekTarget"
+                        )
+                        _uiState.update { it.copy(pendingSeekPosition = seekTarget) }
+                        reinitializeCurrentStream(startPaused = startPaused)
+                    }
                     return@launch
                 }
                 PlayerStallWatchdogPolicy.Decision.SkipTargetNotForward -> {
