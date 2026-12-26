@@ -2307,7 +2307,7 @@ fun PlayerScreen(
 
         // Sources panel scrim
         AnimatedVisibility(
-            visible = uiState.showSourcesPanel && (uiState.error == null || viewModel.sourceFallbackJob?.isActive == true),
+            visible = uiState.showSourcesPanel && uiState.error == null,
             enter = fadeIn(animationSpec = tween(120)),
             exit = fadeOut(animationSpec = tween(120))
 ) {
@@ -2319,7 +2319,7 @@ fun PlayerScreen(
 
         // Sources panel (slides in from right)
         AnimatedVisibility(
-            visible = uiState.showSourcesPanel && (uiState.error == null || viewModel.sourceFallbackJob?.isActive == true),
+            visible = uiState.showSourcesPanel && uiState.error == null,
             enter = sheetEnter,
             exit = sheetExit,
             modifier = playerControlsDim
