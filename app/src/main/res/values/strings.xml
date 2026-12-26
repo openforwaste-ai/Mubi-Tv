@@ -1,5 +1,9 @@
 <resources>
     <string name="app_name">mubi tv</string>
+    <string name="exit_confirm_title">Close Mubi TV?</string>
+    <string name="exit_confirm_message">Are you sure you want to close the app?</string>
+    <string name="exit_confirm_yes">Close app</string>
+    <string name="exit_confirm_no">Stay</string>
     <string name="tv_channel_continue_watching">Continue Watching</string>
     <string name="type_movie">Movie</string>
     <string name="type_movies">Movies</string>

@@ -324,7 +324,8 @@ fun ContinueWatchingSection(
                     val browseRequester = focusRequesters.getOrPut(items.size) { FocusRequester() }
                     // Orientation follows the home poster style: vertical
                     // posters now, landscape when that style is switched.
-                    val landscape = LocalLandscapePosterMode.current
+                    // TV always uses the portrait poster size.
+                    val landscape = !isTvFlavorBuild && LocalLandscapePosterMode.current
                     val style = browsePosterStyle
                     val logoWidth: Dp
                     val logoHeight: Dp

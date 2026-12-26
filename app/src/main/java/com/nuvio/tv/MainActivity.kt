@@ -1,5 +1,9 @@
 package com.nuvio.tv
 
+import androidx.compose.material3.TextButton
+
+import androidx.compose.material3.AlertDialog
+
 import androidx.compose.ui.zIndex
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.screens.home.cinema.LocalCinemaPlace
@@ -1648,6 +1652,7 @@ private fun LegacySidebarScaffold(
     // Bumped on every key event the drawer sees so the auto-collapse timer
     // resets while the user navigates between drawer items.
     var legacyDrawerInteractionVersion by remember { mutableStateOf(0) }
+    var showExitConfirmDialog by remember { mutableStateOf(false) }
 
 
     BackHandler(enabled = currentRoute in rootRoutes && drawerState.currentValue == DrawerValue.Closed && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
@@ -1655,9 +1660,28 @@ private fun LegacySidebarScaffold(
         if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) drawerState.setValue(DrawerValue.Open)
     }
 
-    BackHandler(enabled = currentRoute in rootRoutes && drawerState.currentValue == DrawerValue.Open) {
+    BackHandler(enabled = currentRoute in rootRoutes && drawerState.currentValue == DrawerValue.Open && !showExitConfirmDialog) {
         if (longPressBackHeld.value) return@BackHandler
-        onExitApp()
+        if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+            showExitConfirmDialog = true
+        } else {
+            onExitApp()
+        }
+    }
+
+    // TV: the drawer never opens, so Back on a root route asks before exiting.
+    BackHandler(enabled = com.nuvio.tv.ui.mobile.isTvFlavorBuild && currentRoute in rootRoutes && !showExitConfirmDialog) {
+        showExitConfirmDialog = true
+    }
+
+    if (showExitConfirmDialog && com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+        TvExitConfirmDialog(
+            onDismiss = { showExitConfirmDialog = false },
+            onConfirmExit = {
+                showExitConfirmDialog = false
+                onExitApp()
+            }
+        )
     }
 
     LaunchedEffect(drawerState.currentValue, pendingContentFocusTransfer) {
@@ -1712,18 +1736,10 @@ private fun LegacySidebarScaffold(
                                 legacyDrawerInteractionVersion++
                             }
                             val closeKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
-                            val openKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
-                            if (com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
-                                drawerState.currentValue == DrawerValue.Closed &&
-                                keyEvent.key == openKey &&
-                                keyEvent.type == KeyEventType.KeyDown
-                            ) {
-                                // Further Left at the rail opens the full
-                                // sidebar, like the phone app.
-                                drawerState.setValue(DrawerValue.Open)
-                                pendingSidebarFocusRequest = true
-                                true
-                            } else if (keyEvent.key == closeKey && keyEvent.type == KeyEventType.KeyDown) {
+                            // On TV the pill rail is the only sidebar: further
+                            // Left never opens the legacy drawer. The key falls
+                            // through so content focus lands on the Home item.
+                            if (keyEvent.key == closeKey && keyEvent.type == KeyEventType.KeyDown) {
                                 drawerState.setValue(DrawerValue.Closed)
                                 pendingContentFocusTransfer = false
                                 true
@@ -1881,6 +1897,7 @@ private fun LegacySidebarScaffold(
                             showSidebar &&
                             drawerState.currentValue == DrawerValue.Closed &&
                             currentRoute in rootRoutes &&
+                            !com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
                             keyEvent.nativeKeyEvent.isLongPress
                         ) {
                             if (!longPressBackHeld.value) {
@@ -2236,7 +2253,7 @@ private fun ModernSidebarScaffold(
         animationSpec = tween(durationMillis = if (isSidebarExpanded) 280 else 200, easing = animationEasing),
         label = "sidebarSurfaceAlpha"
     )
-    val shouldApplySidebarHaze = showSidebar && modernSidebarBlurEnabled
+    val shouldApplySidebarHaze = showSidebar && modernSidebarBlurEnabled && !com.nuvio.tv.ui.mobile.isTvFlavorBuild
     val sidebarTransition = updateTransition(
         targetState = isSidebarExpanded,
         label = "sidebarTransition"
@@ -2339,6 +2356,7 @@ private fun ModernSidebarScaffold(
                             !isSidebarExpanded &&
                             !sidebarCollapsePending &&
                             currentRoute in rootRoutes &&
+                            !com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
                             keyEvent.nativeKeyEvent.isLongPress
                         ) {
                             if (!longPressBackHeld.value) {
@@ -2570,7 +2588,7 @@ private fun ModernSidebarScaffold(
             if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && !cinema && !isSidebarExpanded) {
                 // TV rail: one floating pill down the left edge (ClipBox-style),
                 // our own icons. Left from content lands here; Down walks the
-                // destinations; further Left opens the full sidebar.
+                // destinations. On TV the pill is the only sidebar.
                 TvFloatingPillRail(
                     drawerItems = drawerItems,
                     selectedDrawerRoute = selectedDrawerRoute,
@@ -2585,13 +2603,8 @@ private fun ModernSidebarScaffold(
                         pendingContentFocusTransfer = currentRoute == item.route
                     },
                     onItemFocused = { focusedDrawerIndex = it },
-                    onFurtherLeft = {
-                        isSidebarExpanded = true
-                        sidebarCollapsePending = false
-                        pendingSidebarFocusRequest = true
-                    },
                     isRtl = isRtl,
-                    hazeState = if (modernSidebarBlurEnabled) sidebarHazeState else null,
+                    hazeState = if (modernSidebarBlurEnabled && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) sidebarHazeState else null,
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .padding(start = 18.dp)
@@ -2607,7 +2620,7 @@ private fun ModernSidebarScaffold(
                     icon = selectedDrawerItem.icon,
                     iconOnly = com.nuvio.tv.ui.mobile.isTvFlavorBuild || (isFloatingPillIconOnly && !keepFloatingPillExpanded),
                     blurEnabled = modernSidebarBlurEnabled,
-                    hazeState = if (modernSidebarBlurEnabled) sidebarHazeState else null,
+                    hazeState = if (modernSidebarBlurEnabled && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) sidebarHazeState else null,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .offset {
@@ -2834,4 +2847,23 @@ object LocaleCache {
 
     @Volatile
     var localeTag: String = UNSET
+}
+
+@Composable
+private fun TvExitConfirmDialog(onDismiss: () -> Unit, onConfirmExit: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = onConfirmExit) {
+                Text(stringResource(R.string.exit_confirm_yes))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.exit_confirm_no))
+            }
+        },
+        title = { Text(stringResource(R.string.exit_confirm_title)) },
+        text = { Text(stringResource(R.string.exit_confirm_message)) }
+    )
 }

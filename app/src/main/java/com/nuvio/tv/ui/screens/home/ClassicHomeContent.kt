@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.screens.home
 
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
+
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.theme.CinemaTokens
@@ -152,14 +154,14 @@ fun ClassicHomeContent(
     val globalLandscape = LocalLandscapePosterMode.current
     val cinemaLandscapeCw = cinema && uiState.continueWatchingCardStyle == ContinueWatchingCardStyle.CARD
     val classicContinueWatchingCardWidth = remember(classicCatalogPosterCardStyle, classicSecondaryPosterCardStyle, uiState.continueWatchingCardStyle, globalLandscape) {
-        if (cinemaLandscapeCw) CinemaTokens.ContinueWatchingWidth else when (uiState.continueWatchingCardStyle) {
+        if (isTvFlavorBuild) classicCatalogPosterCardStyle.width else if (cinemaLandscapeCw) CinemaTokens.ContinueWatchingWidth else when (uiState.continueWatchingCardStyle) {
             ContinueWatchingCardStyle.POSTER -> if (globalLandscape) classicLandscapeCatalogWidth else classicCatalogPosterCardStyle.width
             ContinueWatchingCardStyle.WIDE -> if (globalLandscape) classicLandscapeCatalogWidth else classicSecondaryPosterCardStyle.width * 2.5f
             ContinueWatchingCardStyle.CARD -> if (globalLandscape) classicLandscapeCatalogWidth else classicSecondaryPosterCardStyle.width * (16f / 9f)
         }
     }
     val classicContinueWatchingImageHeight = remember(classicCatalogPosterCardStyle, classicSecondaryPosterCardStyle, uiState.continueWatchingCardStyle, globalLandscape) {
-        if (cinemaLandscapeCw) CinemaTokens.ContinueWatchingHeight else when (uiState.continueWatchingCardStyle) {
+        if (isTvFlavorBuild) classicCatalogPosterCardStyle.height else if (cinemaLandscapeCw) CinemaTokens.ContinueWatchingHeight else when (uiState.continueWatchingCardStyle) {
             ContinueWatchingCardStyle.POSTER -> if (globalLandscape) classicLandscapeCatalogHeight else classicCatalogPosterCardStyle.height
             ContinueWatchingCardStyle.WIDE -> if (globalLandscape) classicLandscapeCatalogHeight else classicSecondaryPosterCardStyle.width * 2.5f * 0.4f
             ContinueWatchingCardStyle.CARD -> if (globalLandscape) classicLandscapeCatalogHeight else classicSecondaryPosterCardStyle.width

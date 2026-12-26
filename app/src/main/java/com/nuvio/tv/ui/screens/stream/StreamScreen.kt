@@ -2,6 +2,8 @@
 
 package com.nuvio.tv.ui.screens.stream
 
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
+
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.components.cinemaFill
@@ -517,7 +519,7 @@ fun StreamScreen(
         if (!cinemaPage) StreamBackdrop(
             backdrop = uiState.backdrop ?: uiState.poster,
             isLoading = uiState.isLoading,
-            modifier = if (streamHazeState != null && uiState.autoPlayDecided && !showOverlay) {
+            modifier = if (streamHazeState != null && uiState.autoPlayDecided && !showOverlay && !isTvFlavorBuild) {
                 Modifier.hazeSource(state = streamHazeState)
             } else {
                 Modifier
@@ -613,7 +615,7 @@ fun StreamScreen(
                     onRestoreFocusedStreamHandled = onFocusRestored,
                     onRetry = { viewModel.onEvent(StreamScreenEvent.OnRetry) },
                     onExpandStreams = { viewModel.expandFilteredStreamsIfNeeded() },
-                    hazeState = streamHazeState,
+                    hazeState = if (isTvFlavorBuild) null else streamHazeState,
                     portrait = tall,
                     modifier = if (tall) Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.85f).fillMaxHeight(0.62f)
                         else Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.6f).fillMaxHeight()

@@ -326,14 +326,16 @@ private fun TmdbFilterTabItem(label: String, selected: Boolean, onClick: () -> U
             fontSize = 16.sp,
             fontWeight = if (selected || inverted) FontWeight.Bold else FontWeight.Normal
         )
-        Spacer(modifier = Modifier.height(6.dp))
-        Box(
-            modifier = Modifier
-                .width(30.dp)
-                .height(3.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(if (inverted) Color.Black else if (selected) NuvioTheme.colors.TextPrimary else Color.Transparent)
-        )
+        if (!isTvFlavorBuild) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .width(30.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (inverted) Color.Black else if (selected) NuvioTheme.colors.TextPrimary else Color.Transparent)
+            )
+        }
     }
 }
 

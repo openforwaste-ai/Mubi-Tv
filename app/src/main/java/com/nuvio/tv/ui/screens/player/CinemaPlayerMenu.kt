@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
+
 import android.view.KeyEvent
 import androidx.compose.foundation.layout.fillMaxHeight
 import com.nuvio.tv.ui.components.overVideoPanel
@@ -246,6 +248,7 @@ private fun MenuLine(
     swatch: Color? = null
 ) {
     var focused by remember { mutableStateOf(false) }
+    val tvZoom = isTvFlavorBuild
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val tall = !small.isNullOrBlank()
     val lift = androidx.compose.animation.core.animateFloatAsState(
@@ -257,9 +260,16 @@ private fun MenuLine(
             .fillMaxWidth()
             .height(if (tall) 45.dp else 35.dp)
             .graphicsLayer {
-                scaleX = 1f + 0.025f * lift.value
+                scaleX = 1f + (if (tvZoom) 0.09f else 0.025f) * lift.value
                 scaleY = scaleX
             }
+            .then(
+                if (tvZoom) Modifier.border(
+                    2.5.dp,
+                    Color.White.copy(alpha = if (focused) 1f else 0f),
+                    RoundedCornerShape(22.5.dp)
+                ) else Modifier
+            )
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
@@ -275,7 +285,7 @@ private fun MenuLine(
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
             contentColor = Color.White,
-            focusedContainerColor = CinemaTokens.GlassFocused,
+            focusedContainerColor = if (tvZoom) Color.White else CinemaTokens.GlassFocused,
             focusedContentColor = CinemaTokens.TextOnLight,
             pressedContainerColor = CinemaTokens.GlassFocused,
             pressedContentColor = CinemaTokens.TextOnLight

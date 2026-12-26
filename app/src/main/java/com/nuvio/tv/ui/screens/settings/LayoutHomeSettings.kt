@@ -303,17 +303,19 @@ internal fun LayoutSidebarSection(
             onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetSidebarHeightScale(percent / 100f)) }
         )
     }
-    DiscoverLocationRow(
-        selectedLocation = uiState.discoverLocation,
-        rememberedLocation = uiState.lastNonOffDiscoverLocation,
-        onLocationSelected = { location -> onEvent(LayoutSettingsEvent.SetDiscoverLocation(location)) }
-    )
-    SettingsToggleRow(
-        title = stringResource(R.string.layout_hide_calendar),
-        subtitle = stringResource(R.string.layout_hide_calendar_sub),
-        checked = uiState.hideCalendar,
-        onToggle = { onEvent(LayoutSettingsEvent.SetHideCalendar(!uiState.hideCalendar)) }
-    )
+    if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+        DiscoverLocationRow(
+            selectedLocation = uiState.discoverLocation,
+            rememberedLocation = uiState.lastNonOffDiscoverLocation,
+            onLocationSelected = { location -> onEvent(LayoutSettingsEvent.SetDiscoverLocation(location)) }
+        )
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_hide_calendar),
+            subtitle = stringResource(R.string.layout_hide_calendar_sub),
+            checked = uiState.hideCalendar,
+            onToggle = { onEvent(LayoutSettingsEvent.SetHideCalendar(!uiState.hideCalendar)) }
+        )
+    }
 }
 
 @Composable

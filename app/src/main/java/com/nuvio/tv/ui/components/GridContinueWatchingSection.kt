@@ -176,12 +176,12 @@ fun GridContinueWatchingSection(
                                 onItemFocused(index)
                             }
                         },
-                    cardWidth = when (cardStyle) {
+                    cardWidth = when (if (isTvFlavorBuild) ContinueWatchingCardStyle.POSTER else cardStyle) {
                         ContinueWatchingCardStyle.POSTER -> posterCardWidth ?: posterCardHeight?.let { it * (2f / 3f) } ?: 120.dp
                         ContinueWatchingCardStyle.WIDE -> 320.dp
                         ContinueWatchingCardStyle.CARD -> 220.dp
                     },
-                    imageHeight = when (cardStyle) {
+                    imageHeight = when (if (isTvFlavorBuild) ContinueWatchingCardStyle.POSTER else cardStyle) {
                         ContinueWatchingCardStyle.POSTER -> posterCardHeight ?: posterCardWidth?.let { it * 1.5f } ?: 180.dp
                         ContinueWatchingCardStyle.WIDE -> 128.dp
                         ContinueWatchingCardStyle.CARD -> 124.dp
@@ -191,7 +191,7 @@ fun GridContinueWatchingSection(
             if (showBrowseCard && isTvFlavorBuild) {
                 item(key = "grid_cw_browse") {
                     val browseRequester = focusRequesters.getOrPut(items.size) { FocusRequester() }
-                    val landscape = LocalLandscapePosterMode.current
+                    val landscape = !isTvFlavorBuild && LocalLandscapePosterMode.current
                     val baseWidth = posterCardWidth ?: 120.dp
                     val baseHeight = posterCardHeight ?: 180.dp
                     val logoWidth = if (landscape) baseHeight else baseWidth

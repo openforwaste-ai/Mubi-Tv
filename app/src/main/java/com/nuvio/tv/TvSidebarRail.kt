@@ -86,7 +86,7 @@ internal fun TvFloatingPillRail(
             .then(
                 if (onFurtherLeft != null) {
                     Modifier.onPreviewKeyEvent { event ->
-                        // Further Left at the rail opens the full sidebar,
+                        // Further Left at the rail on TV this is unused — the pill is the only sidebar,
                         // like the phone app.
                         val openKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
                         if (event.type == KeyEventType.KeyDown && event.key == openKey) {
