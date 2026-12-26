@@ -497,14 +497,22 @@ class HomeStartupReviewFixesTest {
     fun `a discarded load of an enabled Home row is re-queued as lazy and loads when shown`() = runHomeTest {
         val lazyAddon = testAddon("addon1", listOf("cat1"))
         for (startedByHero in listOf(false, true)) {
-            // The first request ends after Loading only, as a discarded load does; later ones succeed.
+            // Every request ends after Loading only (a discarded load) until
+            // allowSuccess flips. The previous "first call only" setup raced:
+            // a superseding reload could consume the Success response and
+            // clear the transient queued/placeholder state before the test
+            // captured it. With all loads discarded during capture, any
+            // superseding reload re-queues as lazy instead, so the captured
+            // state is stable regardless of scheduling.
             val calls = AtomicInteger(0)
+            val allowSuccess = AtomicBoolean(false)
             val viewModel = newViewModel(
                 catalogRepository = fakeCatalogRepository {
-                    if (calls.incrementAndGet() == 1) {
-                        flowOf(NetworkResult.Loading)
-                    } else {
+                    calls.incrementAndGet()
+                    if (allowSuccess.get()) {
                         flowOf(NetworkResult.Loading, NetworkResult.Success(testRow("addon1", "cat1")))
+                    } else {
+                        flowOf(NetworkResult.Loading)
                     }
                 },
                 // Keep the installed-addons collector out of this test: with no
@@ -618,6 +626,7 @@ class HomeStartupReviewFixesTest {
             assertTrue("placeholder $diag", placeholderAfterLoad)
             assertFalse("The last discarded load must end the loader", viewModel._uiState.value.isLoading)
 
+            allowSuccess.set(true)
             viewModel.requestLazyCatalogLoad(key("cat1"))
             advance(80)
             assertEquals("startedByHero=$startedByHero", listOf("cat1"), viewModel.visibleCatalogIds())
