@@ -1,5 +1,7 @@
 package com.nuvio.tv
 
+import android.view.MotionEvent
+
 import androidx.compose.material3.TextButton
 
 import androidx.compose.material3.AlertDialog
@@ -1556,6 +1558,18 @@ open class MainActivity : ComponentActivity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    // TV builds are remote-driven: D-pad and mouse only. Finger/stylus touches
+    // are swallowed here so no tap or swipe can reach the UI; mouse pointer
+    // events (tool type MOUSE) pass through normally. Phone/tablet unaffected.
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
+            ev.toolType != MotionEvent.TOOL_TYPE_MOUSE
+        ) {
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onStart() {
