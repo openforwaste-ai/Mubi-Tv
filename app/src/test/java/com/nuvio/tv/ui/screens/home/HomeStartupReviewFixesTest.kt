@@ -559,6 +559,15 @@ class HomeStartupReviewFixesTest {
                 Thread.sleep(5)
                 attempts++
             }
+            // The lazy re-queue is published by the same async catalog update
+            // that ends the loader, so under CI load it may only become
+            // visible once the loader has ended; re-check before asserting.
+            if (!queuedAfterLoad) {
+                queuedAfterLoad = viewModel.isQueuedAsLazy("cat1")
+            }
+            if (!placeholderAfterLoad) {
+                placeholderAfterLoad = viewModel.hasPlaceholder("cat1")
+            }
             assertTrue("queued startedByHero=$startedByHero", queuedAfterLoad)
             assertTrue("placeholder startedByHero=$startedByHero", placeholderAfterLoad)
             assertFalse("The last discarded load must end the loader", viewModel._uiState.value.isLoading)
