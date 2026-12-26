@@ -4344,10 +4344,16 @@ private fun PeopleSectionTabButton(
                 this.selected = selected
             },
         colors = CardDefaults.colors(
-            containerColor = Color.Transparent,
+            // TV: the tab always sits in a pill — a faint fill marks the
+            // selected tab, focus inverts to white/black like other pills.
+            containerColor = if (isTvFlavorBuild && selected) Color.White.copy(alpha = 0.14f) else Color.Transparent,
             focusedContainerColor = if (isTvFlavorBuild) Color.White else Color.Transparent
         ),
         border = CardDefaults.border(
+            border = if (isTvFlavorBuild) Border(
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                shape = RoundedCornerShape(NuvioTheme.radii.xl)
+            ) else Border.None,
             focusedBorder = Border(
                 border = if (isTvFlavorBuild) BorderStroke(2.dp, Color.Black) else BorderStroke(NuvioTheme.spacing.none, Color.Transparent),
                 shape = RoundedCornerShape(NuvioTheme.radii.xl)
@@ -4363,7 +4369,10 @@ private fun PeopleSectionTabButton(
                 selected -> NuvioTheme.colors.TextPrimary.copy(alpha = 0.92f)
                 else -> NuvioTheme.colors.TextPrimary.copy(alpha = 0.55f)
             },
-            modifier = Modifier.padding(horizontal = NuvioTheme.spacing.xxs, vertical = NuvioTheme.spacing.xxs)
+            modifier = Modifier.padding(
+                horizontal = if (isTvFlavorBuild) NuvioTheme.spacing.lg else NuvioTheme.spacing.xxs,
+                vertical = NuvioTheme.spacing.xxs
+            )
         )
     }
 }

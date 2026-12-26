@@ -1032,7 +1032,7 @@ class StreamScreenViewModel @Inject constructor(
                         streams = allStreams,
                         currentFilename = persistedFilename,
                         preferredAddonName = persistedAddonName,
-                        audioLanguages = playerSettings.streamAutoPlayAudioLanguages,
+                        audioLanguages = playerSettings.streamAutoPlayAudioLanguages, originalAudioLanguage = contentLanguage,
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
                     )
                 } else null
@@ -1065,7 +1065,7 @@ class StreamScreenViewModel @Inject constructor(
                         preferBingeGroupInSelection = persistedBingeGroup != null,
                         maxQuality = playerSettings.streamAutoPlayMaxQuality,
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
-                        audioLanguages = playerSettings.streamAutoPlayAudioLanguages
+                        audioLanguages = playerSettings.streamAutoPlayAudioLanguages, originalAudioLanguage = contentLanguage
                     )
                     if (probe != null) {
                         if (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe)) {
@@ -1096,7 +1096,7 @@ class StreamScreenViewModel @Inject constructor(
                         preferBingeGroupInSelection = persistedBingeGroup != null,
                         maxQuality = playerSettings.streamAutoPlayMaxQuality,
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
-                        audioLanguages = playerSettings.streamAutoPlayAudioLanguages
+                        audioLanguages = playerSettings.streamAutoPlayAudioLanguages, originalAudioLanguage = contentLanguage
                     )
                 }
                 if (selectedAutoPlayStream != null) {
@@ -2058,7 +2058,7 @@ class StreamScreenViewModel @Inject constructor(
             selectedPlugins = settings.streamAutoPlaySelectedPlugins,
             maxQuality = settings.streamAutoPlayMaxQuality,
             maxSizeMb = settings.streamAutoPlayMaxSizeMb,
-            audioLanguages = settings.streamAutoPlayAudioLanguages
+            audioLanguages = settings.streamAutoPlayAudioLanguages, originalAudioLanguage = contentLanguage
         )
     }
 
@@ -2090,6 +2090,7 @@ class StreamScreenViewModel @Inject constructor(
             },
             nextCandidate = { failed, triedKeys ->
                 nextSourceFallbackCandidate(
+                    originalAudioLanguage = contentLanguage,
                     streams = _uiState.value.allStreams,
                     settings = settings,
                     installedAddonNames = autoPlayInstalledAddonNames,

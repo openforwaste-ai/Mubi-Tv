@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.home
 
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -112,6 +113,7 @@ fun GridHomeContent(
     onContinueWatchingPlayManually: (ContinueWatchingItem) -> Unit = {},
     showContinueWatchingManualPlayOption: Boolean = false,
     onNavigateToCatalogSeeAll: (String, String, String) -> Unit,
+    onOpenTmdbBrowse: (com.nuvio.tv.domain.model.TmdbCollectionSource) -> Unit = {},
     onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
     onRemoveContinueWatching: (String, Int?, Int?, Boolean) -> Unit,
     onMarkContinueWatchingWatched: (ContinueWatchingItem) -> Unit = {},
@@ -534,7 +536,7 @@ fun GridHomeContent(
             }
 
             // Emit Continue Watching as a dedicated item
-            if (continueWatchingItems.isNotEmpty()) {
+            if (continueWatchingItems.isNotEmpty() || isTvFlavorBuild) {
                 item(
                     key = "continue_watching",
                     span = { GridItemSpan(maxLineSpan) },
@@ -596,7 +598,16 @@ fun GridHomeContent(
                         cardStyle = uiState.continueWatchingCardStyle,
                         cornerRadius = posterCardStyle.cornerRadius,
                         posterCardWidth = posterCardStyle.width,
-                        posterCardHeight = posterCardStyle.height
+                        posterCardHeight = posterCardStyle.height,
+                        showBrowseCard = true,
+                        onBrowseClick = {
+                            onOpenTmdbBrowse(
+                                com.nuvio.tv.domain.model.TmdbCollectionSource(
+                                    com.nuvio.tv.domain.model.TmdbCollectionSourceType.DISCOVER,
+                                    stringResource(com.nuvio.tv.R.string.app_name)
+                                )
+                            )
+                        },
                     )
                 }
             }

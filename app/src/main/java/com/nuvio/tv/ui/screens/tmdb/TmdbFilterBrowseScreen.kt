@@ -1,5 +1,11 @@
 package com.nuvio.tv.ui.screens.tmdb
 
+import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
+import com.nuvio.tv.ui.components.tvKeyClick
+import com.nuvio.tv.ui.components.LightweightBoxCard
+import androidx.tv.material3.Border
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -114,13 +120,7 @@ fun TmdbFilterBrowseScreen(
                     .padding(horizontal = 4.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBackPress) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = NuvioTheme.colors.TextPrimary
-                    )
-                }
+                TmdbPillIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back)) { onBackPress() }
                 Text(
                     text = state.title,
                     color = NuvioTheme.colors.TextPrimary,
@@ -131,13 +131,7 @@ fun TmdbFilterBrowseScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = onSearchClick) {
-                    Icon(
-                        imageVector = Icons.Filled.Search,
-                        contentDescription = stringResource(R.string.search_title),
-                        tint = NuvioTheme.colors.TextPrimary
-                    )
-                }
+                TmdbPillIconButton(Icons.Filled.Search, stringResource(R.string.search_title)) { onSearchClick() }
             }
 
             // Movie / Anime / TV tabs
@@ -182,13 +176,7 @@ fun TmdbFilterBrowseScreen(
                     label = state.year?.toString() ?: stringResource(R.string.tmdb_filter_year)
                 ) { dropdownSheet = TmdbDropdownSheet.YEAR }
                 Spacer(modifier = Modifier.weight(1f))
-                IconButton(onClick = { showMoreFilters = true }) {
-                    Icon(
-                        imageVector = Icons.Filled.FilterList,
-                        contentDescription = stringResource(R.string.tmdb_filter_more_filters),
-                        tint = NuvioTheme.colors.TextPrimary
-                    )
-                }
+                TmdbPillIconButton(Icons.Filled.FilterList, stringResource(R.string.tmdb_filter_more_filters)) { showMoreFilters = true }
             }
 
             // Results grid / states
@@ -318,10 +306,19 @@ private fun TmdbFilterTabItem(label: String, selected: Boolean, onClick: () -> U
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (inverted) Color.White else Color.Transparent)
+            .clip(if (isTvFlavorBuild) RoundedCornerShape(50) else RoundedCornerShape(10.dp))
+            .background(
+                if (inverted) Color.White
+                else if (isTvFlavorBuild && selected) Color.White.copy(alpha = 0.16f)
+                else Color.Transparent
+            )
+            .then(
+                if (isTvFlavorBuild && !inverted) Modifier.border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(50))
+                else Modifier
+            )
+            .then(if (isTvFlavorBuild) Modifier.tvKeyClick(onClick = onClick) else Modifier)
             .clickable { onClick() }
-            .padding(horizontal = if (inverted) 12.dp else 0.dp, vertical = 8.dp)
+            .padding(horizontal = if (inverted) 12.dp else if (isTvFlavorBuild) 16.dp else 0.dp, vertical = 8.dp)
     ) {
         Text(
             text = label,
@@ -340,6 +337,46 @@ private fun TmdbFilterTabItem(label: String, selected: Boolean, onClick: () -> U
     }
 }
 
+/**
+ * Icon button in a pill (TV): focused = white pill/black glyph so the remote
+ * position is always visible; unfocused gets a faint outline on TV.
+ */
+@Composable
+private fun TmdbPillIconButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    tint: Color = NuvioTheme.colors.TextPrimary,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val inverted = isTvFlavorBuild && focused
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .then(if (isTvFlavorBuild) Modifier.tvKeyClick(onClick = onClick) else Modifier)
+            .clip(RoundedCornerShape(50))
+            .background(
+                if (inverted) Color.White
+                else if (isTvFlavorBuild) Color.White.copy(alpha = 0.08f)
+                else Color.Transparent
+            )
+            .then(
+                if (isTvFlavorBuild && !inverted) Modifier.border(1.dp, NuvioTheme.colors.Border, RoundedCornerShape(50))
+                else Modifier
+            )
+            .clickable(onClick = onClick)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (inverted) Color.Black else tint,
+            modifier = Modifier.size(24.dp)
+        )
+    }
+}
+
 @Composable
 private fun TmdbFilterChip(label: String, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
@@ -352,6 +389,7 @@ private fun TmdbFilterChip(label: String, onClick: () -> Unit) {
             .clip(RoundedCornerShape(20.dp))
             .background(if (inverted) Color.White else Color.Transparent)
             .border(1.dp, if (inverted) Color.Transparent else NuvioTheme.colors.Border, RoundedCornerShape(20.dp))
+            .then(if (isTvFlavorBuild) Modifier.tvKeyClick(onClick = onClick) else Modifier)
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
@@ -374,22 +412,20 @@ private fun TmdbFilterChip(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun TmdbFilterGridItem(item: TmdbFilterItem, onClick: (TmdbFilterItem) -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    Column(
-        modifier = Modifier
-            .onFocusChanged { focused = it.isFocused }
-            .clickable { onClick(item) }
-    ) {
-        Box(
+    Column {
+        LightweightBoxCard(
+            onClick = { onClick(item) },
+            shape = RoundedCornerShape(8.dp),
+            containerColor = Color(0xFF232324),
+            focusedBorder = if (isTvFlavorBuild) {
+                Border(border = BorderStroke(3.5.dp, Color.White), shape = RoundedCornerShape(8.dp))
+            } else {
+                Border.None
+            },
+            focusedScale = if (isTvFlavorBuild) 1.06f else 1f,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF232324))
-                .then(
-                    if (isTvFlavorBuild && focused) Modifier.border(3.5.dp, Color.White, RoundedCornerShape(8.dp))
-                    else Modifier
-                )
         ) {
             if (!item.posterUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -473,13 +509,7 @@ private fun TmdbOptionSheet(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.cd_close),
-                        tint = Color.White
-                    )
-                }
+                TmdbPillIconButton(Icons.Filled.Close, stringResource(R.string.cd_close), tint = Color.White) { onDismiss() }
             }
             Spacer(modifier = Modifier.height(8.dp))
             content()
@@ -488,7 +518,7 @@ private fun TmdbOptionSheet(
 }
 
 @Composable
-private fun TmdbOptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun TmdbOptionRow(label: String, selected: Boolean, focusRequester: FocusRequester? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     // TV builds invert the focused row (black on white) so D-pad position is obvious.
     val inverted = isTvFlavorBuild && focused
@@ -497,8 +527,10 @@ private fun TmdbOptionRow(label: String, selected: Boolean, onClick: () -> Unit)
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { focused = it.isFocused }
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .clip(RoundedCornerShape(12.dp))
             .background(if (inverted) Color.White else Color.Transparent)
+            .then(if (isTvFlavorBuild) Modifier.tvKeyClick(onClick = onClick) else Modifier)
             .clickable { onClick() }
             .padding(horizontal = if (inverted) 12.dp else 0.dp, vertical = 13.dp)
     ) {
@@ -529,6 +561,8 @@ private fun TmdbGenreSheet(
     val genres = remember(state.genres) {
         state.genres.entries.sortedBy { it.value }
     }
+    val firstRowFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (isTvFlavorBuild) firstRowFocus.requestFocusAfterFrames() }
     TmdbOptionSheet(
         title = stringResource(R.string.tmdb_filter_genre),
         onDismiss = onDismiss
@@ -538,6 +572,7 @@ private fun TmdbGenreSheet(
                 TmdbOptionRow(
                     label = stringResource(R.string.tmdb_filter_all_genres),
                     selected = state.genreId == null,
+                    focusRequester = firstRowFocus,
                     onClick = { onSelect(null) }
                 )
             }
@@ -558,6 +593,8 @@ private fun TmdbCountrySheet(
     onDismiss: () -> Unit,
     onSelect: (String?) -> Unit
 ) {
+    val firstRowFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (isTvFlavorBuild) firstRowFocus.requestFocusAfterFrames() }
     TmdbOptionSheet(
         title = stringResource(R.string.tmdb_filter_country),
         onDismiss = onDismiss
@@ -567,6 +604,7 @@ private fun TmdbCountrySheet(
                 TmdbOptionRow(
                     label = stringResource(R.string.tmdb_filter_all_countries),
                     selected = state.countryCode == null,
+                    focusRequester = firstRowFocus,
                     onClick = { onSelect(null) }
                 )
             }
@@ -587,6 +625,8 @@ private fun TmdbYearSheet(
     onDismiss: () -> Unit,
     onSelect: (Int?) -> Unit
 ) {
+    val firstRowFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (isTvFlavorBuild) firstRowFocus.requestFocusAfterFrames() }
     val currentYear = remember { runCatching { LocalDate.now().year }.getOrDefault(2026) }
     val years = remember(currentYear) { (currentYear downTo 1970).toList() }
     TmdbOptionSheet(
@@ -598,6 +638,7 @@ private fun TmdbYearSheet(
                 TmdbOptionRow(
                     label = stringResource(R.string.tmdb_filter_all_years),
                     selected = state.year == null,
+                    focusRequester = firstRowFocus,
                     onClick = { onSelect(null) }
                 )
             }
@@ -653,7 +694,7 @@ private fun TmdbMoreFiltersSheet(
     )
 
     val sortFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (isTvFlavorBuild) sortFocus.requestFocus() }
+    LaunchedEffect(Unit) { if (isTvFlavorBuild) sortFocus.requestFocusAfterFrames() }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -676,13 +717,7 @@ private fun TmdbMoreFiltersSheet(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.cd_close),
-                        tint = Color.White
-                    )
-                }
+                TmdbPillIconButton(Icons.Filled.Close, stringResource(R.string.cd_close), tint = Color.White) { onDismiss() }
             }
 
             Spacer(modifier = Modifier.height(18.dp))
@@ -843,6 +878,7 @@ private fun TmdbFilterPill(
                 color = if (selected || inverted) Color.Transparent else Color(0xFF5A5A5E),
                 shape = RoundedCornerShape(23.dp)
             )
+            .then(if (isTvFlavorBuild) Modifier.tvKeyClick(onClick = onClick) else Modifier)
             .clickable { onClick() }
             .padding(horizontal = 12.dp)
     ) {

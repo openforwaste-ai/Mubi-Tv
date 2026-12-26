@@ -2443,7 +2443,7 @@ private suspend fun PlayerRuntimeController.prefetchNextEpisodeSelectionBytes() 
         streams = allStreams,
         currentFilename = currentFilename,
         preferredAddonName = currentAddonName,
-        audioLanguages = prefetchSettings.streamAutoPlayAudioLanguages,
+        audioLanguages = prefetchSettings.streamAutoPlayAudioLanguages, originalAudioLanguage = contentLanguage,
         maxSizeMb = prefetchSettings.streamAutoPlayMaxSizeMb
     ) ?: StreamAutoPlaySelector.selectAutoPlayStream(
         streams = allStreams,
@@ -2457,7 +2457,7 @@ private suspend fun PlayerRuntimeController.prefetchNextEpisodeSelectionBytes() 
         preferBingeGroupInSelection = prefetchSettings.streamAutoPlayPreferBingeGroupForNextEpisode,
         maxQuality = prefetchSettings.streamAutoPlayMaxQuality,
         maxSizeMb = prefetchSettings.streamAutoPlayMaxSizeMb,
-        audioLanguages = prefetchSettings.streamAutoPlayAudioLanguages
+        audioLanguages = prefetchSettings.streamAutoPlayAudioLanguages, originalAudioLanguage = contentLanguage
     )
     val candidate = selected ?: return
     if (candidate.isExternal() || candidate.serverTarget != null) return
@@ -2618,7 +2618,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     streams = allStreams,
                     currentFilename = currentFilename,
                     preferredAddonName = currentAddonName,
-                    audioLanguages = playerSettings.streamAutoPlayAudioLanguages,
+                    audioLanguages = playerSettings.streamAutoPlayAudioLanguages, originalAudioLanguage = contentLanguage,
                     maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
                 )?.let { return it }
                 return StreamAutoPlaySelector.selectAutoPlayStream(
@@ -2638,7 +2638,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     bingeGroupOnly = bingeGroupOnlyManualMode,
                     maxQuality = playerSettings.streamAutoPlayMaxQuality,
                     maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
-                    audioLanguages = playerSettings.streamAutoPlayAudioLanguages
+                    audioLanguages = playerSettings.streamAutoPlayAudioLanguages, originalAudioLanguage = contentLanguage
                 )
             }
 
@@ -2684,7 +2684,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     bingeGroupOnly = true,
                     maxQuality = playerSettings.streamAutoPlayMaxQuality,
                     maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
-                    audioLanguages = playerSettings.streamAutoPlayAudioLanguages
+                    audioLanguages = playerSettings.streamAutoPlayAudioLanguages, originalAudioLanguage = contentLanguage
                 )
             }
 
@@ -2720,7 +2720,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     streams = orderedStreams.flattenInSearchOrder(),
                     currentFilename = currentFilename,
                     preferredAddonName = currentAddonName,
-                    audioLanguages = playerSettings.streamAutoPlayAudioLanguages,
+                    audioLanguages = playerSettings.streamAutoPlayAudioLanguages, originalAudioLanguage = contentLanguage,
                     maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
                 )
             }
@@ -2934,6 +2934,7 @@ private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
         },
         nextCandidate = { failed, triedKeys ->
             nextSourceFallbackCandidate(
+                originalAudioLanguage = contentLanguage,
                 streams = streams,
                 settings = settings,
                 installedAddonNames = installedAddonNames,

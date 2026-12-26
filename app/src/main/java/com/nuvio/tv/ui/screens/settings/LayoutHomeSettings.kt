@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import kotlin.math.roundToInt
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -261,6 +262,45 @@ internal fun LayoutSidebarSection(
             subtitle = stringResource(R.string.layout_collapse_sidebar_sub),
             checked = uiState.sidebarCollapsedByDefault,
             onToggle = { onEvent(LayoutSettingsEvent.SetSidebarCollapsed(!uiState.sidebarCollapsedByDefault)) }
+        )
+    }
+    // Navigation sizes are phone/tablet-only controls.
+    if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+        SliderSettingsItem(
+            title = stringResource(R.string.layout_bottom_bar_width),
+            value = (uiState.bottomBarWidthScale * 100).roundToInt(),
+            valueText = "${(uiState.bottomBarWidthScale * 100).roundToInt()}%",
+            minValue = 70,
+            maxValue = 160,
+            step = 5,
+            onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetBottomBarWidthScale(percent / 100f)) }
+        )
+        SliderSettingsItem(
+            title = stringResource(R.string.layout_bottom_bar_height),
+            value = (uiState.bottomBarHeightScale * 100).roundToInt(),
+            valueText = "${(uiState.bottomBarHeightScale * 100).roundToInt()}%",
+            minValue = 70,
+            maxValue = 160,
+            step = 5,
+            onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetBottomBarHeightScale(percent / 100f)) }
+        )
+        SliderSettingsItem(
+            title = stringResource(R.string.layout_sidebar_width),
+            value = (uiState.sidebarWidthScale * 100).roundToInt(),
+            valueText = "${(uiState.sidebarWidthScale * 100).roundToInt()}%",
+            minValue = 70,
+            maxValue = 160,
+            step = 5,
+            onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetSidebarWidthScale(percent / 100f)) }
+        )
+        SliderSettingsItem(
+            title = stringResource(R.string.layout_sidebar_height),
+            value = (uiState.sidebarHeightScale * 100).roundToInt(),
+            valueText = "${(uiState.sidebarHeightScale * 100).roundToInt()}%",
+            minValue = 70,
+            maxValue = 160,
+            step = 5,
+            onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetSidebarHeightScale(percent / 100f)) }
         )
     }
     DiscoverLocationRow(

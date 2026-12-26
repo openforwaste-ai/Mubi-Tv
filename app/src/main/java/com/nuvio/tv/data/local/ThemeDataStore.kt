@@ -1,5 +1,7 @@
 package com.nuvio.tv.data.local
 
+import dagger.hilt.android.qualifiers.ApplicationContext
+import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -19,7 +21,8 @@ import javax.inject.Singleton
 @Singleton
 class ThemeDataStore @Inject constructor(
     private val factory: ProfileDataStoreFactory,
-    private val profileManager: ProfileManager
+    private val profileManager: ProfileManager,
+    @ApplicationContext private val context: Context
 ) {
     companion object {
         private const val FEATURE = "theme_settings"
@@ -69,13 +72,25 @@ class ThemeDataStore @Inject constructor(
 
     val settingsUiStyle: Flow<SettingsUiStyle> = profileManager.activeProfileId.flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
-            val styleName = prefs[settingsUiStyleKey] ?: SettingsUiStyle.CLASSIC.name
+            val styleName = prefs[settingsUiStyleKey] ?: defaultSettingsUiStyle().name
             try {
                 SettingsUiStyle.valueOf(styleName)
             } catch (e: IllegalArgumentException) {
                 SettingsUiStyle.CLASSIC
             }
         }
+    }
+
+    /**
+     * Out-of-the-box settings style for profiles that never picked one:
+     * phones get the top-bar ("Horizon") presentation — the classic card
+     * layout gets squeezed on narrow screens — while tablets (detected via
+     * the smallest width) and TV builds keep the classic layout.
+     */
+    private fun defaultSettingsUiStyle(): SettingsUiStyle = when {
+        com.nuvio.tv.ui.mobile.isTvFlavorBuild -> SettingsUiStyle.CLASSIC
+        context.resources.configuration.smallestScreenWidthDp >= 600 -> SettingsUiStyle.CLASSIC
+        else -> SettingsUiStyle.HORIZON
     }
 
     suspend fun setTheme(theme: AppTheme) {

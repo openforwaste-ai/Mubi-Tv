@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -164,9 +165,13 @@ fun ContinueWatchingSection(
     imageHeight: Dp = 162.dp,
     cardStyle: ContinueWatchingCardStyle = ContinueWatchingCardStyle.CARD,
     cornerRadius: Dp = NuvioTheme.radii.md,
-    posterTitleOverride: TextStyle? = null
+    posterTitleOverride: TextStyle? = null,
+    showBrowseCard: Boolean = false,
+    browsePosterStyle: PosterCardStyle? = null,
+    onBrowseClick: () -> Unit = {}
 ) {
-    if (items.isEmpty()) return
+    // TV quick access: with no CW items the logo browse card still shows (first).
+    if (items.isEmpty() && !(showBrowseCard && isTvFlavorBuild)) return
 
     var lastFocusedIndex by lastFocusedIndexState
     var lastRequestedFocusIndex by remember { mutableIntStateOf(-1) }
@@ -313,6 +318,57 @@ fun ContinueWatchingSection(
                         )
                         .then(focusModifier)
                 )
+            }
+            if (showBrowseCard && isTvFlavorBuild) {
+                item(key = "continue_watching_browse") {
+                    val browseRequester = focusRequesters.getOrPut(items.size) { FocusRequester() }
+                    // Orientation follows the home poster style: vertical
+                    // posters now, landscape when that style is switched.
+                    val landscape = LocalLandscapePosterMode.current
+                    val style = browsePosterStyle
+                    val logoWidth: Dp
+                    val logoHeight: Dp
+                    when {
+                        style != null && landscape -> {
+                            logoWidth = style.height
+                            logoHeight = style.height / (16f / 9f)
+                        }
+                        style != null -> {
+                            logoWidth = style.width
+                            logoHeight = style.height
+                        }
+                        landscape -> {
+                            logoWidth = imageHeight * (16f / 9f)
+                            logoHeight = imageHeight
+                        }
+                        else -> {
+                            logoWidth = cardWidth * (2f / 3f)
+                            logoHeight = cardWidth
+                        }
+                    }
+                    LightweightBoxCard(
+                        onClick = onBrowseClick,
+                        shape = RoundedCornerShape(cornerRadius),
+                        containerColor = NuvioTheme.colors.BackgroundCard,
+                        focusedBorder = Border(
+                            border = BorderStroke(3.5.dp, Color.White),
+                            shape = RoundedCornerShape(cornerRadius)
+                        ),
+                        focusedScale = 1.06f,
+                        modifier = Modifier
+                            .width(logoWidth)
+                            .height(logoHeight)
+                            .focusRequester(browseRequester)
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            BrandWordmark(
+                                drawableOverride = R.drawable.app_logo_wordmark_name,
+                                contentDescription = stringResource(R.string.app_name),
+                                modifier = Modifier.fillMaxWidth(0.82f)
+                            )
+                        }
+                    }
+                }
             }
         }
         } // CompositionLocalProvider

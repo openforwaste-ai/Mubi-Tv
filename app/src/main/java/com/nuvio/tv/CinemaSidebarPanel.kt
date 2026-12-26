@@ -166,7 +166,9 @@ internal fun CinemaSidebar(
         kotlinx.coroutines.delay(com.nuvio.tv.ui.components.CinemaCardRest.until + 100 - android.os.SystemClock.uptimeMillis())
         settled = true
     }
-    val visible = expanded || switcherOpen || (settled && !place.hidden)
+    // TV builds: the collapsed entry rail IS the navigation, so it stays
+    // visible (and focusable) at all times instead of stepping aside.
+    val visible = isTvFlavorBuild || expanded || switcherOpen || (settled && !place.hidden)
     val shown = animateFloatAsState(if (visible) 1f else 0f, CinemaTokens.sidebar, label = "placeShown")
     val lit = animateFloatAsState(
         if (!isTvFlavorBuild && place.labelFocused && !expanded && !switcherOpen) 1f else 0f, tween(140), label = "placeLit"
@@ -213,7 +215,14 @@ internal fun CinemaSidebar(
                     val line = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                     onDrawBehind {
                         val p = progress()
-                        val frame = shape.frame(size, this, layoutDirection)
+                        val frame = if (isTvFlavorBuild) {
+                            RoundRect(
+                                Rect(PanelLeft.toPx(), PanelTop.toPx(), PanelWidth.toPx(), panelHeight.toPx()),
+                                CornerRadius(PanelRadius.toPx())
+                            )
+                        } else {
+                            shape.frame(size, this, layoutDirection)
+                        }
                         val corner = frame.topLeftCornerRadius
                         val at = Offset(frame.left, frame.top)
                         val extent = Size(frame.width, frame.height)
@@ -235,16 +244,16 @@ internal fun CinemaSidebar(
             Modifier
                 .size(PanelLeft + PanelWidth, PanelTop + panelHeight)
                 .graphicsLayer {
-                    this.shape = shape
+                    this.shape = if (isTvFlavorBuild) RoundedCornerShape(PanelRadius) else shape
                     clip = true
-                    alpha = ((progress() - 0.2f) / 0.6f).coerceIn(0f, 1f)
+                    alpha = if (isTvFlavorBuild) 1f else ((progress() - 0.2f) / 0.6f).coerceIn(0f, 1f)
                 }
         ) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val scale = lerp(0.61f, 1f, progress())
+                        val scale = if (isTvFlavorBuild) 1f else lerp(0.61f, 1f, progress())
                         scaleX = scale
                         scaleY = scale
                         val x = 38.dp.toPx() / size.width
@@ -255,7 +264,7 @@ internal fun CinemaSidebar(
                     SidebarEntry(
                         label = item.label,
                         icon = sidebarIcon(item),
-                        focused = expanded && index == focusedIndex,
+                        focused = (expanded || isTvFlavorBuild) && index == focusedIndex,
                         current = item.route == selectedDrawerRoute,
                         focusEnabled = focusEnabled,
                         onFocused = { onDrawerItemFocused(index) },
@@ -416,9 +425,9 @@ private fun SidebarEntry(
         containerColor = Color.Transparent,
         cinemaLift = false,
         modifier = modifier
-            .size(164.dp, 37.dp)
+            .size(if (isTvFlavorBuild) 52.dp else 164.dp, 37.dp)
             .onFocusChanged { if (it.isFocused) onFocused() }
-            .focusProperties { canFocus = focusEnabled }
+            .focusProperties { canFocus = focusEnabled || isTvFlavorBuild }
             .semantics {
                 contentDescription = label
                 role = Role.Tab
@@ -440,15 +449,17 @@ private fun SidebarEntry(
             val grow = 1f + 0.025f * light
             scaleX = grow
             scaleY = grow
-        }.padding(start = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        }.padding(start = if (isTvFlavorBuild) 15.dp else 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(22.dp).background(
                     androidx.compose.ui.graphics.lerp(Color.White.copy(alpha = 0.1f), Color.Black.copy(alpha = 0.11f), light), CircleShape
                 ),
                 contentAlignment = Alignment.Center
             ) { Icon(icon, null, tint = ink, modifier = Modifier.size(13.dp)) }
-            Spacer(Modifier.width(7.5.dp))
-            Text(label, style = ItemStyle, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!isTvFlavorBuild) {
+                Spacer(Modifier.width(7.5.dp))
+                Text(label, style = ItemStyle, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

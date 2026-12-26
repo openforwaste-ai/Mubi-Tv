@@ -1,5 +1,9 @@
 package com.nuvio.tv.ui.screens.home.cinema
 
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
+import androidx.tv.material3.Border
+import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import android.content.Context
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.core.animateFloatAsState
@@ -296,6 +300,11 @@ private fun PosterCard(
             onClick = onClick,
             shape = shape,
             containerColor = CardBlank,
+            focusedBorder = if (style.focusedBorderWidth > 0.dp) {
+                Border(border = BorderStroke(style.focusedBorderWidth, Color.White), shape = shape)
+            } else {
+                Border.None
+            },
             cinemaScale = CinemaCardSize.POSTER_SCALE,
             modifier = Modifier
                 .then(if (resizeOnFocus) Modifier.growTaller(growth) else Modifier.fillMaxSize())
@@ -352,6 +361,15 @@ private fun PosterCard(
             }
             if (isWatched) {
                 WatchedMarker(Modifier.align(Alignment.TopEnd).padding(7.dp), size = 17.dp, iconSize = 15.dp)
+            }
+            // TV builds always show a clear white outline on the focused
+            // poster (search results included), whatever the card style.
+            if (isTvFlavorBuild && focused) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .border(3.5.dp, Color.White, shape)
+                )
             }
         }
     }

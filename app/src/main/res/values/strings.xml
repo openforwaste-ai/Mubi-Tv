@@ -1157,6 +1157,10 @@
     <string name="layout_hide_calendar">Hide Calendar</string>
     <string name="layout_hide_calendar_sub">Remove Calendar from the sidebar.</string>
     <string name="layout_hide_floating_pill">Hide Floating Pill</string>
+    <string name="layout_bottom_bar_width">Bottom bar width</string>
+    <string name="layout_bottom_bar_height">Bottom bar height</string>
+    <string name="layout_sidebar_width">Sidebar width</string>
+    <string name="layout_sidebar_height">Sidebar height</string>
     <string name="layout_hide_floating_pill_sub">Hide the floating navigation indicator on the home screen.</string>
     <string name="layout_modern_sidebar">Modern Sidebar</string>
     <string name="layout_modern_sidebar_sub">Enable floating sidebar navigation.</string>

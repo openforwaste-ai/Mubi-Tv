@@ -1,5 +1,8 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
+import androidx.tv.material3.Border
+import androidx.compose.foundation.BorderStroke
 import com.nuvio.tv.ui.screens.home.continueWatchingItemKey
 
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -67,9 +70,11 @@ fun GridContinueWatchingSection(
     cardStyle: ContinueWatchingCardStyle = ContinueWatchingCardStyle.CARD,
     cornerRadius: Dp = NuvioTheme.radii.md,
     posterCardWidth: Dp? = null,
-    posterCardHeight: Dp? = null
+    posterCardHeight: Dp? = null,
+    showBrowseCard: Boolean = false,
+    onBrowseClick: () -> Unit = {}
 ) {
-    if (items.isEmpty()) return
+    if (items.isEmpty() && !(showBrowseCard && isTvFlavorBuild)) return
 
     var optionsItem by remember { mutableStateOf<ContinueWatchingItem?>(null) }
     var lastRequestedFocusIndex by remember { mutableIntStateOf(-1) }
@@ -176,6 +181,38 @@ fun GridContinueWatchingSection(
                         ContinueWatchingCardStyle.CARD -> 124.dp
                     }
                 )
+            }
+            if (showBrowseCard && isTvFlavorBuild) {
+                item(key = "grid_cw_browse") {
+                    val browseRequester = focusRequesters.getOrPut(items.size) { FocusRequester() }
+                    val landscape = LocalLandscapePosterMode.current
+                    val baseWidth = posterCardWidth ?: 120.dp
+                    val baseHeight = posterCardHeight ?: 180.dp
+                    val logoWidth = if (landscape) baseHeight else baseWidth
+                    val logoHeight = if (landscape) baseHeight / (16f / 9f) else baseHeight
+                    LightweightBoxCard(
+                        onClick = onBrowseClick,
+                        shape = RoundedCornerShape(cornerRadius),
+                        containerColor = NuvioTheme.colors.BackgroundCard,
+                        focusedBorder = Border(
+                            border = BorderStroke(3.5.dp, Color.White),
+                            shape = RoundedCornerShape(cornerRadius)
+                        ),
+                        focusedScale = 1.06f,
+                        modifier = Modifier
+                            .width(logoWidth)
+                            .height(logoHeight)
+                            .focusRequester(browseRequester)
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            BrandWordmark(
+                                drawableOverride = R.drawable.app_logo_wordmark_name,
+                                contentDescription = stringResource(R.string.app_name),
+                                modifier = Modifier.fillMaxWidth(0.82f)
+                            )
+                        }
+                    }
+                }
             }
         }
     }

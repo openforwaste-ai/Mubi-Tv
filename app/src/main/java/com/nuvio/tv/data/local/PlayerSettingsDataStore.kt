@@ -413,7 +413,7 @@ data class PlayerSettings(
     val streamAutoPlayNextEpisodeFallbackEnabled: Boolean = true,
     val streamAutoPlayFallbackOnFailure: Boolean = true,
     /** Preferred audio languages by display label (see selector); empty = all. */
-    val streamAutoPlayAudioLanguages: Set<String> = setOf("Hindi", "Multi / Dual Audio"),
+    val streamAutoPlayAudioLanguages: Set<String> = setOf("Original"),
     val streamAutoPlayFallbackMaxSources: Int = DEFAULT_SOURCE_FALLBACK_MAX_SOURCES,
     val streamAutoPlayFallbackStartupTimeoutSeconds: Int = DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS,
     val streamAutoPlayPreferBingeGroupForNextEpisode: Boolean = true,
@@ -1334,7 +1334,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 streamAutoPlayNextEpisodeEnabled = prefs[streamAutoPlayNextEpisodeEnabledKey] ?: false,
                 streamAutoPlayNextEpisodeFallbackEnabled = prefs[streamAutoPlayNextEpisodeFallbackEnabledKey] ?: true,
                 streamAutoPlayFallbackOnFailure = prefs[streamAutoPlayFallbackOnFailureKey] ?: true,
-                streamAutoPlayAudioLanguages = prefs[streamAutoPlayAudioLanguagesKey] ?: setOf("Hindi", "Multi / Dual Audio"),
+                streamAutoPlayAudioLanguages = prefs[streamAutoPlayAudioLanguagesKey] ?: setOf("Original"),
                 streamAutoPlayFallbackMaxSources = prefs[streamAutoPlayFallbackMaxSourcesKey]
                     ?.coerceIn(
                         PlayerSettings.MIN_SOURCE_FALLBACK_MAX_SOURCES,

@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.local
 
+import androidx.datastore.preferences.core.floatPreferencesKey
 import android.util.Log
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -97,6 +98,10 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val tmdbDiscoverPopularMoviesLastDisabledV4AppliedKey = booleanPreferencesKey("tmdb_discover_popular_movies_last_disabled_v4_applied")
     private val customCatalogTitlesKey = stringPreferencesKey("custom_catalog_titles")
     private val sidebarCollapsedKey = booleanPreferencesKey("sidebar_collapsed_by_default")
+    private val bottomBarWidthScaleKey = floatPreferencesKey("bottom_bar_width_scale")
+    private val bottomBarHeightScaleKey = floatPreferencesKey("bottom_bar_height_scale")
+    private val sidebarWidthScaleKey = floatPreferencesKey("sidebar_width_scale")
+    private val sidebarHeightScaleKey = floatPreferencesKey("sidebar_height_scale")
     private val modernSidebarEnabledKey = booleanPreferencesKey("modern_sidebar_enabled")
     private val legacyModernSidebarEnabledKey = booleanPreferencesKey("glass_sidepanel_enabled")
     private val modernSidebarBlurEnabledKey = booleanPreferencesKey("modern_sidebar_blur_enabled")
@@ -257,6 +262,23 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     val sidebarCollapsedByDefault: Flow<Boolean> = profileFlow { prefs ->
         prefs[sidebarCollapsedKey] ?: false
+    }
+
+    /** Bottom-bar / sidebar size scales (1f = default), phone/tablet only. */
+    val bottomBarWidthScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[bottomBarWidthScaleKey] ?: 1f).coerceIn(0.7f, 1.6f)
+    }
+
+    val bottomBarHeightScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[bottomBarHeightScaleKey] ?: 1f).coerceIn(0.7f, 1.6f)
+    }
+
+    val sidebarWidthScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[sidebarWidthScaleKey] ?: 1f).coerceIn(0.7f, 1.6f)
+    }
+
+    val sidebarHeightScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[sidebarHeightScaleKey] ?: 1f).coerceIn(0.7f, 1.6f)
     }
 
     val modernSidebarEnabled: Flow<Boolean> = profileFlow { prefs ->
@@ -672,6 +694,22 @@ class LayoutPreferenceDataStore @Inject constructor(
         store().edit { prefs ->
             prefs[sidebarCollapsedKey] = collapsed
         }
+    }
+
+    suspend fun setBottomBarWidthScale(scale: Float) {
+        store().edit { prefs -> prefs[bottomBarWidthScaleKey] = scale.coerceIn(0.7f, 1.6f) }
+    }
+
+    suspend fun setBottomBarHeightScale(scale: Float) {
+        store().edit { prefs -> prefs[bottomBarHeightScaleKey] = scale.coerceIn(0.7f, 1.6f) }
+    }
+
+    suspend fun setSidebarWidthScale(scale: Float) {
+        store().edit { prefs -> prefs[sidebarWidthScaleKey] = scale.coerceIn(0.7f, 1.6f) }
+    }
+
+    suspend fun setSidebarHeightScale(scale: Float) {
+        store().edit { prefs -> prefs[sidebarHeightScaleKey] = scale.coerceIn(0.7f, 1.6f) }
     }
 
     suspend fun setModernSidebarEnabled(enabled: Boolean) {

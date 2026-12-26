@@ -160,11 +160,60 @@ internal val AUTO_PLAY_AUDIO_LANGUAGE_CODES: Map<String, String> = linkedMapOf(
 
 internal const val AUTO_PLAY_AUDIO_MULTI_LABEL = "Multi / Dual Audio"
 
+/** "Original" preference: boost streams in the content's original language. */
+internal const val AUTO_PLAY_AUDIO_ORIGINAL_LABEL = "Original"
+
 internal val AUTO_PLAY_AUDIO_LANGUAGE_LABELS: List<String> =
-    AUTO_PLAY_AUDIO_LANGUAGE_CODES.keys.toList() + AUTO_PLAY_AUDIO_MULTI_LABEL
+    AUTO_PLAY_AUDIO_LANGUAGE_CODES.keys.toList() + AUTO_PLAY_AUDIO_MULTI_LABEL + AUTO_PLAY_AUDIO_ORIGINAL_LABEL
+
+private val ORIGINAL_LANGUAGE_CODES: Map<String, String> = mapOf(
+    "korean" to "ko", "kor" to "ko",
+    "japanese" to "ja", "jpn" to "ja",
+    "chinese" to "zh", "mandarin" to "zh", "zho" to "zh", "chi" to "zh",
+    "tamil" to "ta", "tam" to "ta",
+    "telugu" to "te", "tel" to "te",
+    "malayalam" to "ml", "mal" to "ml",
+    "kannada" to "kn", "kan" to "kn",
+    "bengali" to "bn", "ben" to "bn",
+    "hindi" to "hi", "hin" to "hi",
+    "english" to "en", "eng" to "en",
+    "marathi" to "mr", "mar" to "mr",
+    "punjabi" to "pa", "pan" to "pa",
+    "french" to "fr", "fra" to "fr", "fre" to "fr",
+    "german" to "de", "deu" to "de", "ger" to "de",
+    "spanish" to "es", "spa" to "es",
+    "italian" to "it", "ita" to "it",
+    "portuguese" to "pt", "por" to "pt",
+    "russian" to "ru", "rus" to "ru",
+    "arabic" to "ar", "ara" to "ar",
+    "indonesian" to "id", "ind" to "id",
+    "thai" to "th", "tha" to "th",
+    "vietnamese" to "vi", "vie" to "vi",
+    "turkish" to "tr", "tur" to "tr",
+    "polish" to "pl", "pol" to "pl",
+    "dutch" to "nl", "nld" to "nl",
+    "hebrew" to "he", "heb" to "he"
+)
+
+/**
+ * Normalizes a content original-language value (ISO code, region-tagged code,
+ * 3-letter code, or English name) to the 2-letter codes stream facts use.
+ * Null when unspecified — "Original" then simply does not boost anything and
+ * selection falls back to whatever loaded first.
+ */
+internal fun normalizeOriginalAudioLanguageCode(raw: String?): String? {
+    val value = raw?.trim()?.lowercase()?.replace('_', '-')?.substringBefore('-')
+        ?.takeIf { it.isNotBlank() } ?: return null
+    if (value.length == 2) return value
+    return ORIGINAL_LANGUAGE_CODES[value]
+}
 
 /** Preference boost for [languages] against the selected labels; 0 = no preference/match. */
-internal fun audioLanguageScore(languages: Set<String>, selectedLabels: Set<String>): Int {
+internal fun audioLanguageScore(
+    languages: Set<String>,
+    selectedLabels: Set<String>,
+    originalLanguageCode: String? = null
+): Int {
     if (selectedLabels.isEmpty() || languages.isEmpty()) return 0
     var score = 0
     var matched = 0
@@ -179,6 +228,13 @@ internal fun audioLanguageScore(languages: Set<String>, selectedLabels: Set<Stri
             score += 2
         } else if (matched >= 2) {
             score += 1
+        }
+    }
+    if (AUTO_PLAY_AUDIO_ORIGINAL_LABEL in selectedLabels) {
+        val code = normalizeOriginalAudioLanguageCode(originalLanguageCode)
+        if (code != null && code in languages) {
+            score += 2
+            matched++
         }
     }
     return score
@@ -293,7 +349,10 @@ object StreamAutoPlaySelector {
      * still dominate, but within those a stream in a preferred language
      * beats a better-labelled one in a non-preferred language.
      */
-    private fun bestMatchComparatorFor(audioLanguages: Set<String>): Comparator<BestMatchCandidate> =
+    private fun bestMatchComparatorFor(
+        audioLanguages: Set<String>,
+        originalAudioLanguage: String? = null
+    ): Comparator<BestMatchCandidate> =
         if (audioLanguages.isEmpty()) {
             bestMatchComparator
         } else {
@@ -302,7 +361,7 @@ object StreamAutoPlaySelector {
                 .thenByDescending { if (it.withinSizeLimit) 1 else 0 }
                 .thenByDescending { if (it.isHls) 1 else 0 }
                 .thenByDescending { it.releaseRank }
-                .thenByDescending { audioLanguageScore(it.languages, audioLanguages) }
+                .thenByDescending { audioLanguageScore(it.languages, audioLanguages, originalAudioLanguage) }
                 .thenByDescending { it.audioRank }
                 .thenByDescending { it.codecRank }
                 .thenByDescending { it.visualRank }
@@ -535,11 +594,12 @@ object StreamAutoPlaySelector {
         currentFilename: String?,
         preferredAddonName: String?,
         audioLanguages: Set<String> = emptySet(),
+        originalAudioLanguage: String? = null,
         maxSizeMb: Long = 0L
     ): Stream? {
         val currentTokens = FilenameEpisodeMatcher.releaseTokens(currentFilename)
         if (currentTokens.size < 4) return null
-        val ranking = bestMatchComparatorFor(audioLanguages)
+        val ranking = bestMatchComparatorFor(audioLanguages, originalAudioLanguage)
         class Scored(val stream: Stream, val index: Int, val score: Float)
         val scored = streams.mapIndexedNotNull { index, stream ->
             if (stream.isExternal() || !isPlayable(stream)) {
@@ -584,7 +644,8 @@ object StreamAutoPlaySelector {
         bingeGroupOnly: Boolean = false,
         maxQuality: String = "ANY",
         maxSizeMb: Long = 0L,
-        audioLanguages: Set<String> = emptySet()
+        audioLanguages: Set<String> = emptySet(),
+        originalAudioLanguage: String? = null
     ): Stream? {
         if (streams.isEmpty()) return null
 
@@ -668,7 +729,7 @@ object StreamAutoPlaySelector {
                         stream.toBestMatchCandidate(index, maxSizeMb) to
                             matchesAutoPlayRegex(stream, regexPattern)
                     }
-                val ranking = bestMatchComparatorFor(audioLanguages)
+                val ranking = bestMatchComparatorFor(audioLanguages, originalAudioLanguage)
                 val pairRanking = Comparator<Pair<BestMatchCandidate, Boolean>> { left, right ->
                     ranking.compare(left.first, right.first)
                 }

@@ -162,8 +162,7 @@ val SidebarGlyph: ImageVector by lazy {
 }
 
 @Composable
-private fun PillIcon(item: DrawerItem, tint: Color) {
-    val size = Modifier.size(22.dp)
+private fun PillIcon(item: DrawerItem, tint: Color, size: Modifier = Modifier.size(22.dp)) {
     if (item.icon != null) Icon(item.icon, null, size, tint)
     else if (item.iconRes != null) Icon(com.nuvio.tv.ui.util.rememberRawSvgPainter(item.iconRes), null, size, tint)
 }
@@ -173,51 +172,57 @@ private fun PillIcon(item: DrawerItem, tint: Color) {
 fun IconPillNav(
     items: List<DrawerItem>, selected: String?, expanded: Boolean, showToggle: Boolean = true,
     onToggle: () -> Unit, onClick: (String) -> Unit, modifier: Modifier = Modifier,
-    tvTopBar: Boolean = false
+    widthScale: Float = 1f, heightScale: Float = 1f
 ) {
     if (!expanded) return
+    val wScale = widthScale.coerceIn(0.7f, 1.6f)
+    val hScale = heightScale.coerceIn(0.7f, 1.6f)
     Row(
         modifier.padding(12.dp).clip(RoundedCornerShape(50)).background(Color(0xF01E1E20))
-            .then(if (tvTopBar) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()))
-            .padding(6.dp),
-        horizontalArrangement = if (tvTopBar) androidx.compose.foundation.layout.Arrangement.SpaceEvenly
-            else androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 6.dp * wScale, vertical = 6.dp * hScale),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         items.forEach { item ->
             val on = item.route == selected
-            var focused by remember(item.route) { mutableStateOf(false) }
-            val hot = tvTopBar && focused
-            val showActive = on || hot
-            val tint = if (showActive) Color.Black else Color.White
-            val itemScale by animateFloatAsState(if (hot) 1.12f else 1f, tween(120), label = "pillItemScale")
             Row(
-                Modifier.clip(RoundedCornerShape(50)).background(if (showActive) Color.White else Color.Transparent)
-                    .graphicsLayer { scaleX = itemScale; scaleY = itemScale }
-                    .onFocusChanged { focused = it.isFocused }
-                    .clickable { onClick(item.route) }.padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.clip(RoundedCornerShape(50)).background(if (on) Color.White else Color.Transparent)
+                    .clickable { onClick(item.route) }.padding(horizontal = 14.dp * wScale, vertical = 10.dp * hScale),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PillIcon(item, tint)
-                if (showActive) {
+                PillIcon(item, if (on) Color.Black else Color.White, Modifier.size(22.dp * hScale))
+                if (on) {
                     Spacer(Modifier.width(8.dp))
-                    Text(item.label, color = tint, fontSize = 14.sp, fontWeight = if (hot) FontWeight.SemiBold else FontWeight.Normal)
+                    Text(item.label, color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Normal)
                 }
             }
         }
         if (showToggle) {
-            var toggleFocused by remember { mutableStateOf(false) }
-            val toggleHot = tvTopBar && toggleFocused
-            val toggleScale by animateFloatAsState(if (toggleHot) 1.12f else 1f, tween(120), label = "pillToggleScale")
             Row(
-                Modifier.clip(RoundedCornerShape(50)).background(if (toggleHot) Color.White else Color.Transparent)
-                    .graphicsLayer { scaleX = toggleScale; scaleY = toggleScale }
-                    .onFocusChanged { toggleFocused = it.isFocused }
-                    .clickable(onClick = onToggle).padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.clip(RoundedCornerShape(50))
+                    .clickable(onClick = onToggle).padding(horizontal = 14.dp * wScale, vertical = 10.dp * hScale),
                 verticalAlignment = Alignment.CenterVertically
-            ) { Icon(SidebarGlyph, null, Modifier.size(22.dp), if (toggleHot) Color.Black else Color.White) }
+            ) { Icon(SidebarGlyph, null, Modifier.size(22.dp * hScale), Color.White) }
         }
     }
+}
+
+/**
+ * True when the device uses 3-button (not gesture) navigation. Primary signal
+ * is the framework's config_navBarInteractionMode (0 = 3-button, 1 = gesture);
+ * falls back to the secure navigation_mode setting (0 = 3-button).
+ */
+fun isThreeButtonNavigation(context: android.content.Context): Boolean {
+    val systemResources = android.content.res.Resources.getSystem()
+    val modeId = systemResources.getIdentifier("config_navBarInteractionMode", "integer", "android")
+    if (modeId != 0) {
+        return runCatching { systemResources.getInteger(modeId) }.getOrNull() == 0
+    }
+    val secureMode = android.provider.Settings.Secure.getInt(
+        context.contentResolver, "navigation_mode", -1
+    )
+    return secureMode == 0
 }
 
 object CrashReporter {

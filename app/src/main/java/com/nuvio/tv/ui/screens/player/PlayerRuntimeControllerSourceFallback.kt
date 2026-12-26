@@ -162,6 +162,7 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
             if (currentStreamUrl != failedUrl) return@launch
             val sources = _uiState.value
             val next = nextSourceFallbackCandidate(
+                originalAudioLanguage = contentLanguage,
                 streams = sources.sourceAllStreams,
                 settings = settings,
                 installedAddonNames = installedAddonNames,
@@ -241,7 +242,8 @@ internal fun nextSourceFallbackCandidate(
     failedAddonName: String?,
     failedInfoHash: String?,
     failedHashes: Set<String> = emptySet(),
-    failedStreamName: String? = null
+    failedStreamName: String? = null,
+    originalAudioLanguage: String? = null
 ): Stream? {
     val untried = streams.filterNot { stream ->
         stream.sourceFallbackKey() in triedKeys ||
@@ -269,7 +271,8 @@ internal fun nextSourceFallbackCandidate(
         selectedPlugins = settings.streamAutoPlaySelectedPlugins,
         maxQuality = maxQuality,
         maxSizeMb = maxSizeMb,
-        audioLanguages = settings.streamAutoPlayAudioLanguages
+        audioLanguages = settings.streamAutoPlayAudioLanguages,
+        originalAudioLanguage = originalAudioLanguage
     )
     // 1) Within the user's caps, regex, mode and source choice.
     select(

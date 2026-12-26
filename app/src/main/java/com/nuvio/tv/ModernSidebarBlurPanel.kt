@@ -79,6 +79,7 @@ internal fun ModernSidebarBlurPanel(
     sidebarLabelAlpha: Float,
     sidebarIconScale: Float,
     sidebarExpandProgress: Float,
+    heightScale: Float = 1f,
     blurEnabled: Boolean,
     sidebarHazeState: HazeState,
     panelShape: RoundedCornerShape,
@@ -162,6 +163,7 @@ internal fun ModernSidebarBlurPanel(
                     profileAvatarImageUrl = activeProfileAvatarImageUrl,
                     focusEnabled = keepSidebarFocusDuringCollapse,
                     labelAlpha = sidebarLabelAlpha,
+                    heightScale = heightScale,
                     onFocusChanged = { focused ->
                         if (focused) onDrawerItemFocused(drawerItems.size)
                     },
@@ -209,6 +211,7 @@ internal fun ModernSidebarBlurPanel(
                             focusEnabled = keepSidebarFocusDuringCollapse,
                             labelAlpha = sidebarLabelAlpha,
                             iconScale = sidebarIconScale,
+                            heightScale = heightScale,
                             onFocusChanged = {
                                 if (it) {
                                     onDrawerItemFocused(index)
@@ -235,6 +238,7 @@ private fun SidebarNavigationItem(
     focusEnabled: Boolean,
     labelAlpha: Float,
     iconScale: Float,
+    heightScale: Float = 1f,
     onFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -322,7 +326,7 @@ private fun SidebarNavigationItem(
                     this.selected = selected
                 }
                 .fillMaxWidth()
-                .padding(horizontal = NuvioTheme.spacing.lg - NuvioTheme.spacing.xxs, vertical = NuvioTheme.spacing.sm + NuvioTheme.spacing.xxs),
+                .padding(horizontal = NuvioTheme.spacing.lg - NuvioTheme.spacing.xxs, vertical = (NuvioTheme.spacing.sm + NuvioTheme.spacing.xxs) * heightScale),
             verticalAlignment = Alignment.CenterVertically
         ) {
         Box(
@@ -382,6 +386,7 @@ private fun SidebarProfileItem(
     profileAvatarImageUrl: String?,
     focusEnabled: Boolean,
     labelAlpha: Float,
+    heightScale: Float = 1f,
     onFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -419,7 +424,7 @@ private fun SidebarProfileItem(
                     role = Role.Button
                 }
                 .fillMaxWidth()
-                .padding(horizontal = NuvioTheme.spacing.lg - NuvioTheme.spacing.xxs, vertical = NuvioTheme.spacing.sm + NuvioTheme.spacing.xxs),
+                .padding(horizontal = NuvioTheme.spacing.lg - NuvioTheme.spacing.xxs, vertical = (NuvioTheme.spacing.sm + NuvioTheme.spacing.xxs) * heightScale),
             verticalAlignment = Alignment.CenterVertically
         ) {
         Box(

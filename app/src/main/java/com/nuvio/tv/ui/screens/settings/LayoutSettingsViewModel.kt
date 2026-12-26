@@ -48,6 +48,10 @@ data class LayoutSettingsUiState(
     val availableCatalogs: List<CatalogInfo> = emptyList(),
     val heroCatalogKeys: List<String> = emptyList(),
     val sidebarCollapsedByDefault: Boolean = false,
+    val bottomBarWidthScale: Float = 1f,
+    val bottomBarHeightScale: Float = 1f,
+    val sidebarWidthScale: Float = 1f,
+    val sidebarHeightScale: Float = 1f,
     val modernSidebarEnabled: Boolean = false,
     val modernSidebarBlurEnabled: Boolean = false,
     val modernLandscapePostersEnabled: Boolean = false,
@@ -115,6 +119,10 @@ sealed class LayoutSettingsEvent {
     data class SelectLayout(val layout: HomeLayout) : LayoutSettingsEvent()
     data class ToggleHeroCatalog(val catalogKey: String) : LayoutSettingsEvent()
     data class SetSidebarCollapsed(val collapsed: Boolean) : LayoutSettingsEvent()
+    data class SetBottomBarWidthScale(val scale: Float) : LayoutSettingsEvent()
+    data class SetBottomBarHeightScale(val scale: Float) : LayoutSettingsEvent()
+    data class SetSidebarWidthScale(val scale: Float) : LayoutSettingsEvent()
+    data class SetSidebarHeightScale(val scale: Float) : LayoutSettingsEvent()
     data class SetModernSidebarEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetModernSidebarBlurEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetModernLandscapePostersEnabled(val enabled: Boolean) : LayoutSettingsEvent()
@@ -236,6 +244,26 @@ class LayoutSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             layoutPreferenceDataStore.sidebarCollapsedByDefault.distinctUntilChanged().collectLatest { collapsed ->
                 updateUiStateIfChanged { it.copy(sidebarCollapsedByDefault = collapsed) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.bottomBarWidthScale.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(bottomBarWidthScale = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.bottomBarHeightScale.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(bottomBarHeightScale = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.sidebarWidthScale.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(sidebarWidthScale = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.sidebarHeightScale.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(sidebarHeightScale = value) }
             }
         }
         viewModelScope.launch {
@@ -511,6 +539,10 @@ class LayoutSettingsViewModel @Inject constructor(
             is LayoutSettingsEvent.SelectLayout -> selectLayout(event.layout)
             is LayoutSettingsEvent.ToggleHeroCatalog -> toggleHeroCatalog(event.catalogKey)
             is LayoutSettingsEvent.SetSidebarCollapsed -> setSidebarCollapsed(event.collapsed)
+            is LayoutSettingsEvent.SetBottomBarWidthScale -> setBottomBarWidthScale(event.scale)
+            is LayoutSettingsEvent.SetBottomBarHeightScale -> setBottomBarHeightScale(event.scale)
+            is LayoutSettingsEvent.SetSidebarWidthScale -> setSidebarWidthScale(event.scale)
+            is LayoutSettingsEvent.SetSidebarHeightScale -> setSidebarHeightScale(event.scale)
             is LayoutSettingsEvent.SetModernSidebarEnabled -> setModernSidebarEnabled(event.enabled)
             is LayoutSettingsEvent.SetModernSidebarBlurEnabled -> setModernSidebarBlurEnabled(event.enabled)
             is LayoutSettingsEvent.SetModernLandscapePostersEnabled -> setModernLandscapePostersEnabled(event.enabled)
@@ -667,6 +699,35 @@ class LayoutSettingsViewModel @Inject constructor(
             layoutPreferenceDataStore.setSidebarCollapsedByDefault(collapsed)
         }
     }
+
+    private fun setBottomBarWidthScale(scale: Float) {
+        if (_uiState.value.bottomBarWidthScale == scale) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setBottomBarWidthScale(scale)
+        }
+    }
+
+    private fun setBottomBarHeightScale(scale: Float) {
+        if (_uiState.value.bottomBarHeightScale == scale) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setBottomBarHeightScale(scale)
+        }
+    }
+
+    private fun setSidebarWidthScale(scale: Float) {
+        if (_uiState.value.sidebarWidthScale == scale) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setSidebarWidthScale(scale)
+        }
+    }
+
+    private fun setSidebarHeightScale(scale: Float) {
+        if (_uiState.value.sidebarHeightScale == scale) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setSidebarHeightScale(scale)
+        }
+    }
+
 
     private fun setModernSidebarEnabled(enabled: Boolean) {
         if (_uiState.value.modernSidebarEnabled == enabled) return

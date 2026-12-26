@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.search
 
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -149,7 +150,7 @@ private val SearchPoster = PosterCardStyle(
     width = 130.dp,
     height = 195.dp,
     cornerRadius = 11.dp,
-    focusedBorderWidth = 0.dp,
+    focusedBorderWidth = if (isTvFlavorBuild) 3.5.dp else 0.dp,
     focusedScale = 1f
 )
 
@@ -840,7 +841,7 @@ private fun LazyListScope.browse(
                             .clickable { act().onOpenPoster(entry) }
                             .then(
                                 if (posterFocused) {
-                                    Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp))
+                                    Modifier.border(if (isTvFlavorBuild) 3.dp else 2.dp, Color.White, RoundedCornerShape(8.dp))
                                 } else {
                                     Modifier
                                 }

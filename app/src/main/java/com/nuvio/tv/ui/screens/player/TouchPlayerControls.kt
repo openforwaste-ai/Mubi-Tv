@@ -82,6 +82,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.input.key.type
 import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 import com.nuvio.tv.ui.screens.detail.formatReleaseDate
@@ -96,6 +98,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
+import com.nuvio.tv.ui.components.tvKeyClick
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -143,6 +146,7 @@ private fun SeekCircleButton(
             .background(if (hot) Color.White else Color(0xCC000000))
             .border(if (hot) 2.dp else 1.dp, if (hot) Color.Black else Color.White.copy(alpha = 0.22f), CircleShape)
             .onFocusChanged { focused = it.isFocused }
+            .then(if (tvBuild) Modifier.tvKeyClick(onClick = onClick) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -175,6 +179,7 @@ private fun RoundIconButton(
             .clip(CircleShape)
             .background(if (hot) Color.White else Color(0xCC000000))
             .onFocusChanged { focused = it.isFocused }
+            .then(if (tvBuild) Modifier.tvKeyClick(enabled = enabled, onClick = onClick) else Modifier)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -196,6 +201,7 @@ private fun BigPlayPause(playing: Boolean, buttonSize: androidx.compose.ui.unit.
             .background(if (hot) Color.White else Color(0x99000000))
             .border(if (hot) 3.dp else 2.dp, if (hot) Color.Black else Color.White, CircleShape)
             .onFocusChanged { focused = it.isFocused }
+            .then(if (tvBuild) Modifier.tvKeyClick(onClick = onClick) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -328,6 +334,7 @@ private fun BarIcon(
             .then(if (tvBuild) Modifier.clip(RoundedCornerShape(50)) else Modifier)
             .background(if (hot) Color.White else Color.Transparent)
             .onFocusChanged { focused = it.isFocused }
+            .then(if (tvBuild) Modifier.tvKeyClick(enabled = enabled, onClick = onClick) else Modifier)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -500,6 +507,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val rootFocusRequester = remember { FocusRequester() }
     val playFocusRequester = remember { FocusRequester() }
     var rootSelfFocused by remember { mutableStateOf(false) }
+    var rootChildFocused by remember { mutableStateOf(false) }
+    var playerTopPx by remember { mutableFloatStateOf(0f) }
     var seekBarFocused by remember { mutableStateOf(false) }
     var episodesBtnFocused by remember { mutableStateOf(false) }
     var speedChipFocused by remember { mutableStateOf(false) }
@@ -623,7 +632,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         }
     }
     LaunchedEffect(panelOpen) {
-        if (tvBuild && !panelOpen && visible) {
+        if (tvBuild && !panelOpen && visible && !rootChildFocused) {
             playFocusRequester.requestFocusAfterFrames()
         }
     }
@@ -678,6 +687,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     .focusable()
                     .onFocusChanged { focusState ->
                         rootSelfFocused = focusState.isFocused
+                        rootChildFocused = focusState.hasFocus && !focusState.isFocused
                         if (focusState.hasFocus) touches++
                     }
                     .onPreviewKeyEvent { event ->
@@ -691,16 +701,15 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                 touches++
                                 true
                             }
-                            rootSelfFocused &&
-                                (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
-                                runCatching { playFocusRequester.requestFocus() }
-                                true
-                            }
+                            // NOTE: no CENTER branch here — a focused control
+                            // must receive its own OK press (tvKeyClick/clickable)
+                            // instead of focus being stolen back to play.
                             else -> false
                         }
                     }
                 else Modifier
             )
+            .onGloballyPositioned { playerTopPx = it.positionInWindow().y }
             .pointerInput(locked) {
                 detectTapGestures(
                     onTap = {
@@ -733,9 +742,21 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 var verticalSwipeEnabled = true
                 detectVerticalDragGestures(
                     onDragStart = { start ->
-                        val edgeZonePx = if (tvBuild) 0f else size.height * 0.10f
-                        verticalSwipeEnabled =
+                        verticalSwipeEnabled = if (tvBuild) {
+                            true
+                        } else if (windowed) {
+                            // Half-screen (windowed) player: the dead zones are
+                            // the top/bottom 10% of the SCREEN (where system
+                            // gesture navigation lives), mapped into this box —
+                            // so swipes starting at the box's own mid-screen
+                            // edges still work, and the true edge strips stay clear.
+                            val screenHeightPx = view.height.toFloat().coerceAtLeast(size.height)
+                            val globalY = playerTopPx + start.y
+                            globalY > screenHeightPx * 0.10f && globalY < screenHeightPx * 0.90f
+                        } else {
+                            val edgeZonePx = size.height * 0.10f
                             start.y > edgeZonePx && start.y < size.height - edgeZonePx
+                        }
                     },
                     onDragEnd = { verticalSwipeEnabled = true },
                     onDragCancel = { verticalSwipeEnabled = true }
@@ -912,6 +933,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         .background(if (tvBuild && episodesBtnFocused) Color.White else Color.Transparent)
                         .then(if (tvBuild && episodesBtnFocused) Modifier.border(2.dp, Color.Black, CircleShape) else Modifier)
                         .onFocusChanged { episodesBtnFocused = it.isFocused }
+                        .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnShowEpisodesPanel) } else Modifier)
                         .clickable { send(PlayerEvent.OnShowEpisodesPanel) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -974,6 +996,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             .background(Color.White.copy(alpha = 0.92f))
                             .then(if (tvBuild && skipIntroFocused) Modifier.border(3.dp, Color.Black, RoundedCornerShape(10.dp)) else Modifier)
                             .onFocusChanged { skipIntroFocused = it.isFocused }
+                            .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnSkipIntro) } else Modifier)
                             .clickable { send(PlayerEvent.OnSkipIntro) }
                             .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
@@ -993,6 +1016,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
                             .background(if (tvBuild && skipDismissFocused) Color.White else Color.White.copy(alpha = 0.18f))
                             .onFocusChanged { skipDismissFocused = it.isFocused }
+                            .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnDismissSkipIntro) } else Modifier)
                             .clickable { send(PlayerEvent.OnDismissSkipIntro) },
                         contentAlignment = Alignment.Center
                     ) {
@@ -1039,6 +1063,16 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                         else -> false
                                     }
                                 }
+                                .onKeyEvent { event ->
+                                    if (event.type != KeyEventType.KeyDown) {
+                                        false
+                                    } else when (event.key) {
+                                        Key.DirectionLeft -> { send(PlayerEvent.OnSeekBy(-10_000L)); true }
+                                        Key.DirectionRight -> { send(PlayerEvent.OnSeekBy(10_000L)); true }
+                                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { send(PlayerEvent.OnPlayPause); true }
+                                        else -> false
+                                    }
+                                }
                             else Modifier
                         )
                     )
@@ -1049,6 +1083,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             .border(if (tvBuild && skipPillFocused) 2.dp else 1.dp, if (tvBuild && skipPillFocused) Color.Black else Color.White.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
                             .background(if (tvBuild && skipPillFocused) Color.White else Color.Black.copy(alpha = 0.35f))
                             .onFocusChanged { skipPillFocused = it.isFocused }
+                            .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnSeekBy(skipMs)) } else Modifier)
                             .clickable { send(PlayerEvent.OnSeekBy(skipMs)) }
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center
@@ -1102,6 +1137,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             .background(if (tvBuild && speedChipFocused) Color.White else Color.Transparent)
                             .then(if (tvBuild && speedChipFocused) Modifier.border(2.dp, Color.Black, CircleShape) else Modifier)
                             .onFocusChanged { speedChipFocused = it.isFocused }
+                            .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnShowSpeedDialog) } else Modifier)
                             .clickable { send(PlayerEvent.OnShowSpeedDialog) },
                         contentAlignment = Alignment.Center
                     ) {

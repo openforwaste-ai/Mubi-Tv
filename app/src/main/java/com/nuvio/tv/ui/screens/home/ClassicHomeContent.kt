@@ -136,7 +136,8 @@ fun ClassicHomeContent(
     onOpenAddon: (addonBaseUrl: String, name: String) -> Unit = { _, _ -> },
     onOpenAddons: () -> Unit = {},
     onOpenCollection: (String, String, String, Int) -> Unit = { _, _, _, _ -> },
-    onOpenMovies: () -> Unit = {}
+    onOpenMovies: () -> Unit = {},
+    onOpenTmdbBrowse: (com.nuvio.tv.domain.model.TmdbCollectionSource) -> Unit = {}
 ) {
     val leanHome = cinema && com.nuvio.tv.ui.theme.CinemaDevice.isLowEnd(androidx.compose.ui.platform.LocalContext.current)
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
@@ -1069,7 +1070,17 @@ fun ClassicHomeContent(
                     cardStyle = uiState.continueWatchingCardStyle,
                     cornerRadius = posterCardStyle.cornerRadius,
                     posterTitleOverride = classicPosterTitleStyle,
-                    listState = cwListState
+                    listState = cwListState,
+                    showBrowseCard = true,
+                    browsePosterStyle = posterCardStyle,
+                    onBrowseClick = {
+                        onOpenTmdbBrowse(
+                            com.nuvio.tv.domain.model.TmdbCollectionSource(
+                                com.nuvio.tv.domain.model.TmdbCollectionSourceType.DISCOVER,
+                                stringResource(com.nuvio.tv.R.string.app_name)
+                            )
+                        )
+                    }
                 )
             }
         }
