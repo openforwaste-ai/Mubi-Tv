@@ -92,7 +92,6 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
@@ -1731,7 +1730,6 @@ private fun LegacySidebarScaffold(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = !com.nuvio.tv.ui.mobile.isTvFlavorBuild,
         drawerContent = { drawerValue ->
             if (showSidebar) {
                 val drawerWidth = if (drawerValue == DrawerValue.Open) openDrawerWidth else closedDrawerWidth
@@ -2869,7 +2867,6 @@ object LocaleCache {
 }
 
 @Composable
-@Composable
 private fun TvExitPill(label: String, requester: FocusRequester, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.12f else 1f, tween(140), label = "exitPillScale")
@@ -2896,6 +2893,7 @@ private fun TvExitPill(label: String, requester: FocusRequester, onClick: () -> 
     }
 }
 
+@Composable
 private fun TvExitConfirmDialog(onDismiss: () -> Unit, onConfirmExit: () -> Unit) {
     val noRequester = remember { FocusRequester() }
     val yesRequester = remember { FocusRequester() }
