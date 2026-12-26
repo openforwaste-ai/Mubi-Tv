@@ -727,7 +727,7 @@ internal fun PlayerRuntimeController.scheduleMpvSeekWatchdog(targetMs: Long) {
         }
         val pos1 = mpvView?.currentPositionMs() ?: return@launch
         if (pos1 >= targetMs - 1_500L) return@launch
-        Log.w(TAG, "MPV seek to $targetMs not reached (pos=$pos1); re-issuing seek")
+        Log.w(PlayerRuntimeController.TAG, "MPV seek to $targetMs not reached (pos=$pos1); re-issuing seek")
         mpvView?.seekToMsExact(targetMs)
         kotlinx.coroutines.delay(7_000L)
         if (!isActive || mpvPendingSeekTargetMs != targetMs || !isUsingMpvEngine() ||
@@ -740,7 +740,7 @@ internal fun PlayerRuntimeController.scheduleMpvSeekWatchdog(targetMs: Long) {
         if (mpvSeekReloadAttemptedTargetMs == targetMs) return@launch
         mpvSeekReloadAttemptedTargetMs = targetMs
         if (seekUrl.isBlank()) return@launch
-        Log.w(TAG, "MPV seek to $targetMs still stuck (pos=$pos2); reloading stream at seek target")
+        Log.w(PlayerRuntimeController.TAG, "MPV seek to $targetMs still stuck (pos=$pos2); reloading stream at seek target")
         mpvView?.setMedia(url = seekUrl, headers = currentHeaders, startPositionMs = targetMs)
     }
 }
