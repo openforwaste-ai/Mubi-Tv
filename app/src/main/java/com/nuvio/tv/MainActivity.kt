@@ -1702,7 +1702,18 @@ private fun LegacySidebarScaffold(
                                 legacyDrawerInteractionVersion++
                             }
                             val closeKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
-                            if (keyEvent.key == closeKey && keyEvent.type == KeyEventType.KeyDown) {
+                            val openKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+                            if (com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
+                                drawerState.currentValue == DrawerValue.Closed &&
+                                keyEvent.key == openKey &&
+                                keyEvent.type == KeyEventType.KeyDown
+                            ) {
+                                // Further Left at the rail opens the full
+                                // sidebar, like the phone app.
+                                drawerState.setValue(DrawerValue.Open)
+                                pendingSidebarFocusRequest = true
+                                true
+                            } else if (keyEvent.key == closeKey && keyEvent.type == KeyEventType.KeyDown) {
                                 drawerState.setValue(DrawerValue.Closed)
                                 pendingContentFocusTransfer = false
                                 true
@@ -1852,7 +1863,7 @@ private fun LegacySidebarScaffold(
                             if (!longPressBackHeld.value) {
                                 longPressBackHeld.value = true
                                 pendingSidebarFocusRequest = true
-                                if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) drawerState.setValue(DrawerValue.Open)
+                                drawerState.setValue(DrawerValue.Open)
                             }
                             return@onPreviewKeyEvent true
                         }
@@ -2309,7 +2320,7 @@ private fun ModernSidebarScaffold(
                         ) {
                             if (!longPressBackHeld.value) {
                                 longPressBackHeld.value = true
-                                if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) isSidebarExpanded = true
+                                isSidebarExpanded = true
                                 sidebarCollapsePending = false
                                 pendingSidebarFocusRequest = true
                             }
@@ -2502,6 +2513,13 @@ private fun ModernSidebarScaffold(
                         onCloseSwitcher = {
                             switcherOpen = false
                             pendingContentFocusTransfer = true
+                        },
+                        onRequestExpand = {
+                            if (!isSidebarExpanded) {
+                                isSidebarExpanded = true
+                                sidebarCollapsePending = false
+                                pendingSidebarFocusRequest = true
+                            }
                         }
                     ) else ModernSidebarBlurPanel(
                         drawerItems = drawerItems,
@@ -2526,7 +2544,7 @@ private fun ModernSidebarScaffold(
                 }
             }
 
-            if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && !cinema) {
+            if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && !cinema && !isSidebarExpanded) {
                 // TV rail: every drawer destination as an icon pill down the
                 // left edge. Left from content lands here; Down walks
                 // Home -> Search -> Live TV -> Library -> Settings.
@@ -2538,6 +2556,19 @@ private fun ModernSidebarScaffold(
                                 (NuvioTheme.spacing.lg - NuvioTheme.spacing.xxs).roundToPx(),
                                 NuvioTheme.spacing.lg.roundToPx()
                             )
+                        }
+                        .onPreviewKeyEvent { event ->
+                            // Further Left at the rail opens the full sidebar,
+                            // like the phone app (focus lands on the current item).
+                            val openKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+                            if (event.type == KeyEventType.KeyDown && event.key == openKey) {
+                                isSidebarExpanded = true
+                                sidebarCollapsePending = false
+                                pendingSidebarFocusRequest = true
+                                true
+                            } else {
+                                false
+                            }
                         },
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {

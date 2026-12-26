@@ -126,6 +126,7 @@ fun GridHomeContent(
     onFocusedRowKeyChanged: (String?) -> Unit = {},
     scrollToTopTrigger: Int = 0
 ) {
+    val tmdbBrowseTitle = stringResource(com.nuvio.tv.R.string.app_name)
     val gridState = rememberLazyGridState(
         initialFirstVisibleItemIndex = gridFocusState.verticalScrollIndex,
         initialFirstVisibleItemScrollOffset = gridFocusState.verticalScrollOffset
@@ -604,7 +605,7 @@ fun GridHomeContent(
                             onOpenTmdbBrowse(
                                 com.nuvio.tv.domain.model.TmdbCollectionSource(
                                     com.nuvio.tv.domain.model.TmdbCollectionSourceType.DISCOVER,
-                                    stringResource(com.nuvio.tv.R.string.app_name)
+                                    tmdbBrowseTitle
                                 )
                             )
                         },

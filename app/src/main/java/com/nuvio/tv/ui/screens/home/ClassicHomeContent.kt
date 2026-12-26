@@ -145,6 +145,7 @@ fun ClassicHomeContent(
     // Classic uses the shared poster size exactly as-is (settings-driven,
     // same as Modern/Grid) — no layout-specific upscaling.
     val classicCatalogPosterCardStyle = posterCardStyle
+    val tmdbBrowseTitle = stringResource(com.nuvio.tv.R.string.app_name)
     val classicSecondaryPosterCardStyle = posterCardStyle
     val classicLandscapeCatalogWidth = classicCatalogPosterCardStyle.height
     val classicLandscapeCatalogHeight = classicLandscapeCatalogWidth / (16f / 9f)
@@ -1077,7 +1078,7 @@ fun ClassicHomeContent(
                         onOpenTmdbBrowse(
                             com.nuvio.tv.domain.model.TmdbCollectionSource(
                                 com.nuvio.tv.domain.model.TmdbCollectionSourceType.DISCOVER,
-                                stringResource(com.nuvio.tv.R.string.app_name)
+                                tmdbBrowseTitle
                             )
                         )
                     }

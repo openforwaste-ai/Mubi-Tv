@@ -1,5 +1,10 @@
 package com.nuvio.tv.ui.components
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
 import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 import androidx.tv.material3.Border
 import androidx.compose.foundation.BorderStroke

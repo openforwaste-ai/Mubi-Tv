@@ -2,7 +2,6 @@ package com.nuvio.tv.ui.components
 
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.nativeKeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
 
 /** Native select keys that activate a focused control (mirrors LightweightCardFocusNode). */

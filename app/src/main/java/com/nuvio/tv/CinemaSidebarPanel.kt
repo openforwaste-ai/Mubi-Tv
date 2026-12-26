@@ -144,7 +144,8 @@ internal fun CinemaSidebar(
     switcherOpen: Boolean,
     hasOtherProfiles: Boolean,
     onOpenSwitcher: () -> Unit,
-    onCloseSwitcher: () -> Unit
+    onCloseSwitcher: () -> Unit,
+    onRequestExpand: () -> Unit = {}
 ) {
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -243,6 +244,17 @@ internal fun CinemaSidebar(
         Box(
             Modifier
                 .size(PanelLeft + PanelWidth, PanelTop + panelHeight)
+                .onPreviewKeyEvent { event ->
+                    // Further Left at the rail opens the full sidebar,
+                    // like the phone app.
+                    val openKey = if (rtl) Key.DirectionRight else Key.DirectionLeft
+                    if (event.type == KeyEventType.KeyDown && event.key == openKey) {
+                        onRequestExpand()
+                        true
+                    } else {
+                        false
+                    }
+                }
                 .graphicsLayer {
                     this.shape = if (isTvFlavorBuild) RoundedCornerShape(PanelRadius) else shape
                     clip = true
