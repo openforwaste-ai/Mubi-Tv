@@ -543,6 +543,12 @@ class HomeStartupReviewFixesTest {
                 viewModel.addPlaceholder("cat1")
                 generationAtHeroLaunch = viewModel.catalogLoadGeneration
                 viewModel.loadHeroCatalogsPipeline()
+                // Drive the just-launched load now (same pattern as the
+                // overlapping-loads test): CI diagnostics showed the launched
+                // coroutine never dispatched during the later advance()
+                // windows in this VM state (calls=0, inFlight empty), so its
+                // discarded-load re-queue never ran. runCurrent() first.
+                runCurrent()
                 // Capture synchronously: with the eager test dispatcher the
                 // discarded-load re-queue happens in the load's finally during
                 // this call. Later async catalog updates may legitimately
