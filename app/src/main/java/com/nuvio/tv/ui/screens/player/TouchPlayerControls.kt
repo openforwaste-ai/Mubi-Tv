@@ -82,6 +82,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.input.key.type
@@ -750,7 +751,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             // gesture navigation lives), mapped into this box —
                             // so swipes starting at the box's own mid-screen
                             // edges still work, and the true edge strips stay clear.
-                            val screenHeightPx = view.height.toFloat().coerceAtLeast(size.height)
+                            val screenHeightPx = view.height.toFloat().coerceAtLeast(size.height.toFloat())
                             val globalY = playerTopPx + start.y
                             globalY > screenHeightPx * 0.10f && globalY < screenHeightPx * 0.90f
                         } else {
