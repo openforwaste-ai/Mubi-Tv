@@ -557,6 +557,14 @@ class HomeStartupReviewFixesTest {
             while (attempts < 200 && viewModel._uiState.value.isLoading) {
                 advance(80)
                 Thread.sleep(5)
+                // Capture the queued state the moment it appears: a later
+                // superseding full load may legitimately clear the queue.
+                if (!queuedAfterLoad) {
+                    queuedAfterLoad = viewModel.isQueuedAsLazy("cat1")
+                }
+                if (!placeholderAfterLoad) {
+                    placeholderAfterLoad = viewModel.hasPlaceholder("cat1")
+                }
                 attempts++
             }
             // The lazy re-queue is published by the same async catalog update
