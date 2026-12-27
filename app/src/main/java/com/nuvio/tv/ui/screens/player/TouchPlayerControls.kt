@@ -1043,7 +1043,17 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     send(PlayerEvent.OnSeekBy(-10_000L))
                 }
             }
-            BigPlayPause(state.isPlaying, buttonSize = if (compact) 64.dp else 84.dp, modifier = Modifier.then(if (tvBuild) Modifier.focusRequester(playFocusRequester) else Modifier), tvBuild = tvBuild) { send(PlayerEvent.OnPlayPause) }
+            // Centre glyph must not flip while a seek buffers:
+            // ExoPlayer/MPV report isPlaying=false during buffering even
+            // when playback continues, which flashed pause->play->pause
+            // on every +/-10s or double-tap seek. Freeze the glyph at
+            // its last settled (non-buffering) state; a real play/pause
+            // press still lands once buffering ends.
+            var displayedPlaying by remember { mutableStateOf(state.isPlaying) }
+            LaunchedEffect(state.isPlaying, state.isBuffering) {
+                if (!state.isBuffering) displayedPlaying = state.isPlaying
+            }
+            BigPlayPause(displayedPlaying, buttonSize = if (compact) 64.dp else 84.dp, modifier = Modifier.then(if (tvBuild) Modifier.focusRequester(playFocusRequester) else Modifier), tvBuild = tvBuild) { send(PlayerEvent.OnPlayPause) }
             if (state.skipButtonEnabled) {
                 SeekCircleButton("+10s", compact, tvBuild = tvBuild) {
                     send(PlayerEvent.OnSeekBy(10_000L))
