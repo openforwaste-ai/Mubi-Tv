@@ -461,7 +461,7 @@ android {
         // main references PluginManager & co. directly and KSP fails
         // without them. Only the java dir is shared; full's
         // AndroidManifest (updater components) stays full-only.
-        listOf("mobile", "tv", "tv32").forEach { flavor ->
+        listOf("mobile", "mobilepip", "tv", "tv32").forEach { flavor ->
             getByName(flavor) {
                 java.srcDir("src/full/java")
             }
@@ -768,7 +768,7 @@ dependencies {
 
     // Mobile/TV/TV32 variants carry the same plugin stack as full (the
     // fullImplementation configurations above only apply to full).
-    listOf("mobile", "tv", "tv32").forEach { flavor ->
+    listOf("mobile", "mobilepip", "tv", "tv32").forEach { flavor ->
         add("${flavor}Implementation", files("libs/lib-decoder-iamf-release.aar"))
         add("${flavor}Implementation", files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))
         add("${flavor}Implementation", libs.jsoup)
