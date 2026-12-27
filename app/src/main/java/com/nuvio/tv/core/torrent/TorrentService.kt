@@ -41,6 +41,10 @@ class TorrentService @Inject constructor(
         private const val TAG = "TorrentService"
         private const val SAMPLE_INTERVAL_MS = 1_000L
         private const val STATS_INTERVAL_MS = 250L
+        // Bounded warm-metadata index (see recordWarmedTorrent).
+        private const val WARM_INDEX_PREFS = "torrent_metadata_warm_index"
+        private const val WARM_INDEX_KEY = "entries_v1"
+        private const val MAX_WARMED_TORRENTS = 120
     }
 
     private data class EngineConfigurationKey(
@@ -83,6 +87,66 @@ class TorrentService @Inject constructor(
     private var engineConfigurationKey: EngineConfigurationKey? = null
     private val knownTorrentIds = mutableSetOf<String>()
 
+    // Bounded warm-metadata index for test-build prefetch. Storing
+    // the metadata itself as JSON would not shrink it -- binary
+    // resume data already is the compact form (piece hashes at 20
+    // bytes each; a 2.4 GB file with 4 MB pieces is ~12 KB of
+    // hashes), and JSON/base64 would only inflate it. What stays
+    // tiny and bounded here is this JSON index of warmed hashes
+    // (about 60 bytes per entry, capped at MAX_WARMED_TORRENTS):
+    // oldest entries are pruned, and their resume files deleted
+    // best-effort, so total storage stays flat however many titles
+    // get warmed. Payload pieces are a separate, already-capped
+    // cache (the torrent cache-size setting); prefetch never
+    // prepares a stream.
+    private val warmIndexLock = Any()
+    private val warmIndex = LinkedHashMap<String, Long>()
+    private var warmIndexLoaded = false
+    private val warmIndexEntryRegex = Regex("\"h\":\"([0-9a-f]{40,64})\",\"t\":(\\d+)")
+
+    private fun recordWarmedTorrent(canonicalHash: String) {
+        val pruned = mutableListOf<String>()
+        synchronized(warmIndexLock) {
+            val preferences = context.getSharedPreferences(WARM_INDEX_PREFS, Context.MODE_PRIVATE)
+            if (!warmIndexLoaded) {
+                warmIndexLoaded = true
+                parseWarmIndex(preferences.getString(WARM_INDEX_KEY, null))
+                    ?.let { warmIndex.putAll(it) }
+            }
+            warmIndex.remove(canonicalHash)
+            warmIndex[canonicalHash] = System.currentTimeMillis()
+            while (warmIndex.size > MAX_WARMED_TORRENTS) {
+                val oldest = warmIndex.entries.first().key
+                warmIndex.remove(oldest)
+                pruned += oldest
+            }
+            val serialized = warmIndex.entries.joinToString(",", "[", "]") { (hash, warmedAtMs) ->
+                "{\"h\":\"$hash\",\"t\":$warmedAtMs}"
+            }
+            preferences.edit().putString(WARM_INDEX_KEY, serialized).apply()
+        }
+        if (pruned.isNotEmpty()) {
+            deleteWarmResumeFiles(pruned)
+        }
+    }
+
+    private fun parseWarmIndex(serialized: String?): Map<String, Long>? {
+        if (serialized.isNullOrBlank()) return null
+        return warmIndexEntryRegex.findAll(serialized)
+            .associate { it.groupValues[1] to (it.groupValues[2].toLongOrNull() ?: 0L) }
+    }
+
+    private fun deleteWarmResumeFiles(hashes: List<String>) {
+        runCatching {
+            val stateDirectory = File(context.noBackupFilesDir, "nuvio-engine/state")
+            val files = stateDirectory.listFiles() ?: return
+            files.filter { file ->
+                val name = file.name.lowercase()
+                hashes.any { name.contains(it) }
+            }.forEach { it.delete() }
+        }
+    }
+
     suspend fun startStream(
         infoHash: String,
         fileIdx: Int?,
@@ -107,13 +171,17 @@ class TorrentService @Inject constructor(
             startMutex.withLock {
                 runCatching {
                     val canonicalHash = canonicalInfoHash(infoHash)
-                    if (canonicalHash in knownTorrentIds) return@runCatching
+                    if (canonicalHash in knownTorrentIds) {
+                        recordWarmedTorrent(canonicalHash)
+                        return@runCatching
+                    }
                     val magnetUri = buildMagnetUri(
                         canonicalHash,
                         (DefaultTorrentTrackers + trackers).distinct()
                     )
                     val resolvedEngine = ensureEngine()
                     knownTorrentIds += resolvedEngine.addMagnet(magnetUri)
+                    recordWarmedTorrent(canonicalHash)
                     Log.d(
                         TorrentDiagnosticTag,
                         "prefetch metadata torrent=${diagnosticId(canonicalHash)}"
