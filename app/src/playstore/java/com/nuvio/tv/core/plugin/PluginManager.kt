@@ -17,7 +17,7 @@ class PluginManager {
     val pluginsEnabled: Flow<Boolean> = flowOf(false)
     val groupStreamsByRepository: Flow<Boolean> = flowOf(false)
     val repositoryColorIndices: Flow<Map<String, Int>> = flowOf(emptyMap())
-    val hiddenRepositoryIds: Flow<List<String>> = flowOf(emptyList())
+    val showDisabledRepositoryIds: Flow<List<String>> = flowOf(emptyList())
     val enabledScrapers: Flow<List<ScraperInfo>> = flowOf(emptyList())
 
     var isSyncingFromRemote: Boolean = false
@@ -57,7 +57,7 @@ class PluginManager {
 
     suspend fun assignRepositoryColorIndices(repositoryIdsInOrder: List<String>): Map<String, Int> = emptyMap()
 
-    suspend fun setRepositoryHidden(repositoryId: String, hidden: Boolean) = Unit
+    suspend fun setRepositoryShowDisabled(repositoryId: String, showDisabled: Boolean) = Unit
 
     fun recordPluginProviderPlay(stream: Stream) = Unit
 

@@ -174,15 +174,16 @@ fun PluginScreenContent(
         }
         indices
     }
-    // A repository's plugins are hidden from the providers list when the
-    // repository is hidden with its hide button, or when the whole
-    // repository is disabled. Hiding never changes any plugin's
-    // enabled state, and only repository-level controls hide plugins.
-    val enabledCountByRepositoryId = uiState.scrapers.groupBy { it.repositoryId }
-        .mapValues { (_, scrapers) -> scrapers.count { it.enabled } }
+    // The repository eye button controls only disabled-plugin
+    // visibility: enabled plugins are always listed, while disabled
+    // plugins appear only for repositories whose eye is on. The eye
+    // defaults to off, so a repository with nothing enabled shows no
+    // plugins until its eye is pressed; enabling a plugin while the
+    // eye is on makes it stay listed after the eye is pressed off
+    // again. Toggling the eye never changes any plugin's enabled
+    // state, and plugin cards have no eye control of their own.
     val visibleScrapers = uiState.scrapers.filter { scraper ->
-        scraper.repositoryId !in uiState.hiddenRepositoryIds &&
-            (enabledCountByRepositoryId[scraper.repositoryId] ?: 0) > 0
+        scraper.enabled || scraper.repositoryId in uiState.showDisabledRepositoryIds
     }
     val originalIndexById = uiState.scrapers.withIndex().associate { it.value.id to it.index }
     val orderedScrapers = visibleScrapers.sortedWith(
@@ -341,10 +342,10 @@ fun PluginScreenContent(
                     colorDot = repositoryColorForIndex(
                         effectiveRepositoryColorIndices[repo.id] ?: repositoryIndexById[repo.id] ?: 0
                     ),
-                    isHidden = repo.id in uiState.hiddenRepositoryIds,
-                    onToggleHidden = {
+                    showDisabledPlugins = repo.id in uiState.showDisabledRepositoryIds,
+                    onToggleShowDisabled = {
                         viewModel.onEvent(
-                            PluginUiEvent.SetRepositoryHidden(repo.id, repo.id !in uiState.hiddenRepositoryIds)
+                            PluginUiEvent.SetRepositoryShowDisabled(repo.id, repo.id !in uiState.showDisabledRepositoryIds)
                         )
                     },
                     repoScrapers = repoScrapers,
@@ -1231,8 +1232,8 @@ private fun ConfirmScraperEnableDialog(
 private fun RepositoryCard(
     repository: PluginRepository,
     colorDot: Color? = null,
-    isHidden: Boolean = false,
-    onToggleHidden: () -> Unit = {},
+    showDisabledPlugins: Boolean = false,
+    onToggleShowDisabled: () -> Unit = {},
     repoScrapers: List<ScraperInfo>,
     onRefresh: () -> Unit,
     onRemove: () -> Unit,
@@ -1245,10 +1246,10 @@ private fun RepositoryCard(
     val allEnabled = repoScrapers.isNotEmpty() && enabledCount == repoScrapers.size
     val anyEnabled = enabledCount > 0
     var isToggleFocused by remember { mutableStateOf(false) }
-    var isHideFocused by remember { mutableStateOf(false) }
+    var isShowDisabledFocused by remember { mutableStateOf(false) }
     var isRefreshFocused by remember { mutableStateOf(false) }
     var isRemoveFocused by remember { mutableStateOf(false) }
-    val isCardFocused = isToggleFocused || isHideFocused || isRefreshFocused || isRemoveFocused
+    val isCardFocused = isToggleFocused || isShowDisabledFocused || isRefreshFocused || isRemoveFocused
     val cardBorderColor by animateColorAsState(
         targetValue = if (isCardFocused) NuvioTheme.colors.FocusRing else Color.Transparent,
         label = "repositoryCardBorder"
@@ -1319,9 +1320,9 @@ private fun RepositoryCard(
                 }
 
                 Button(
-                    onClick = onToggleHidden,
+                    onClick = onToggleShowDisabled,
                     modifier = Modifier
-                        .onFocusChanged { isHideFocused = it.isFocused }
+                        .onFocusChanged { isShowDisabledFocused = it.isFocused }
                         .semantics { role = Role.Button },
                     colors = ButtonDefaults.colors(
                         containerColor = NuvioTheme.colors.Surface,
@@ -1332,9 +1333,9 @@ private fun RepositoryCard(
                     shape = ButtonDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md))
                 ) {
                     Icon(
-                        imageVector = if (isHidden) CinemaGlyphs.EyeOff else CinemaGlyphs.Eye,
+                        imageVector = if (showDisabledPlugins) CinemaGlyphs.Eye else CinemaGlyphs.EyeOff,
                         contentDescription = stringResource(
-                            if (isHidden) R.string.cd_show_repository else R.string.cd_hide_repository
+                            if (showDisabledPlugins) R.string.cd_hide_disabled_plugins else R.string.cd_show_disabled_plugins
                         )
                     )
                 }

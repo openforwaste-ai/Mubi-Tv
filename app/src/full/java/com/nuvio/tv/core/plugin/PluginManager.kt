@@ -264,13 +264,13 @@ class PluginManager @Inject constructor(
 
     val repositoryColorIndices: Flow<Map<String, Int>> = dataStore.repositoryColorIndices
 
-    val hiddenRepositoryIds: Flow<List<String>> = dataStore.hiddenRepositoryIds
+    val showDisabledRepositoryIds: Flow<List<String>> = dataStore.showDisabledRepositoryIds
 
     suspend fun assignRepositoryColorIndices(repositoryIdsInOrder: List<String>): Map<String, Int> =
         dataStore.assignRepositoryColorIndices(repositoryIdsInOrder)
 
-    suspend fun setRepositoryHidden(repositoryId: String, hidden: Boolean) =
-        dataStore.setRepositoryHidden(repositoryId, hidden)
+    suspend fun setRepositoryShowDisabled(repositoryId: String, showDisabled: Boolean) =
+        dataStore.setRepositoryShowDisabled(repositoryId, showDisabled)
     
     private val syncScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + Dispatchers.IO

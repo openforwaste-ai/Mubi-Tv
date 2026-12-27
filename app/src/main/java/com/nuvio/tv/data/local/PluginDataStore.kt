@@ -82,7 +82,7 @@ class PluginDataStore @Inject constructor(
     private val pluginProviderPlaysKey = stringPreferencesKey("plugin_provider_plays")
     private val scraperSettingsKey = stringPreferencesKey("scraper_settings")
     private val repositoryColorIndicesKey = stringPreferencesKey("repository_color_indices")
-    private val hiddenRepositoryIdsKey = stringPreferencesKey("hidden_repository_ids")
+    private val showDisabledRepositoryIdsKey = stringPreferencesKey("repositories_show_disabled_ids")
 
     private val seedPrefs: android.content.SharedPreferences by lazy {
         context.getSharedPreferences("plugin_seed_flags", Context.MODE_PRIVATE)
@@ -275,28 +275,30 @@ class PluginDataStore @Inject constructor(
         return updated
     }
 
-    // Repositories hidden from the providers list (visibility only --
-    // hiding never changes any plugin's enabled state).
-    val hiddenRepositoryIds: Flow<List<String>> = profileState { pid ->
+    // Repositories whose disabled plugins are shown in the providers
+    // list (eye on). Default is off: disabled plugins stay hidden until
+    // the user turns the repository's eye on. Visibility only -- this
+    // never changes any plugin's enabled state.
+    val showDisabledRepositoryIds: Flow<List<String>> = profileState { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
-            decodeHiddenRepositoryIds(prefs[hiddenRepositoryIdsKey])
+            decodeShowDisabledRepositoryIds(prefs[showDisabledRepositoryIdsKey])
         }
     }
 
-    suspend fun setRepositoryHidden(repositoryId: String, hidden: Boolean) {
+    suspend fun setRepositoryShowDisabled(repositoryId: String, showDisabled: Boolean) {
         if (sharedPluginWriteBlocked()) return
         store().edit { prefs ->
-            val current = decodeHiddenRepositoryIds(prefs[hiddenRepositoryIdsKey]).toMutableList()
-            if (hidden) {
+            val current = decodeShowDisabledRepositoryIds(prefs[showDisabledRepositoryIdsKey]).toMutableList()
+            if (showDisabled) {
                 if (repositoryId !in current) current += repositoryId
             } else {
                 current.remove(repositoryId)
             }
-            prefs[hiddenRepositoryIdsKey] = pluginProviderPlaysAdapter.toJson(current)
+            prefs[showDisabledRepositoryIdsKey] = pluginProviderPlaysAdapter.toJson(current)
         }
     }
 
-    private fun decodeHiddenRepositoryIds(json: String?): List<String> {
+    private fun decodeShowDisabledRepositoryIds(json: String?): List<String> {
         if (json.isNullOrBlank()) return emptyList()
         return try {
             pluginProviderPlaysAdapter.fromJson(json).orEmpty()

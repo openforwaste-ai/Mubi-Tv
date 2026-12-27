@@ -50,8 +50,8 @@ class PluginViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            pluginManager.hiddenRepositoryIds.collect { ids ->
-                _uiState.update { it.copy(hiddenRepositoryIds = ids) }
+            pluginManager.showDisabledRepositoryIds.collect { ids ->
+                _uiState.update { it.copy(showDisabledRepositoryIds = ids) }
             }
         }
     }
@@ -103,7 +103,7 @@ class PluginViewModel @Inject constructor(
             is PluginUiEvent.ToggleScraper -> toggleScraper(event.scraperId, event.enabled)
             is PluginUiEvent.ToggleAllScrapersForRepo -> toggleAllScrapersForRepo(event.repoId, event.enabled)
             is PluginUiEvent.TestScraper -> testScraper(event.scraperId)
-            is PluginUiEvent.SetRepositoryHidden -> setRepositoryHidden(event.repoId, event.hidden)
+            is PluginUiEvent.SetRepositoryShowDisabled -> setRepositoryShowDisabled(event.repoId, event.showDisabled)
             is PluginUiEvent.SetPluginsEnabled -> setPluginsEnabled(event.enabled)
             is PluginUiEvent.SetGroupStreamsByRepository -> setGroupStreamsByRepository(event.enabled)
             PluginUiEvent.ClearTestResults -> _uiState.update { it.copy(testResults = null, testDiagnostics = null, testScraperId = null) }
@@ -118,8 +118,8 @@ class PluginViewModel @Inject constructor(
         }
     }
 
-    private fun setRepositoryHidden(repoId: String, hidden: Boolean) {
-        viewModelScope.launch { pluginManager.setRepositoryHidden(repoId, hidden) }
+    private fun setRepositoryShowDisabled(repoId: String, showDisabled: Boolean) {
+        viewModelScope.launch { pluginManager.setRepositoryShowDisabled(repoId, showDisabled) }
     }
 
     private fun addRepository(url: String) {
