@@ -338,9 +338,12 @@ private fun scheduleAutoEnterVerification(activity: Activity) {
             return@Runnable
         }
         runCatching {
+            // AppTask has no taskId accessor in this SDK; the app's
+            // most recent task is this activity's (singleTop), so
+            // bring the first own task forward.
             activity.getSystemService(android.app.ActivityManager::class.java)
                 ?.appTasks
-                ?.firstOrNull { it.taskId == activity.taskId }
+                ?.firstOrNull()
                 ?.moveToFront()
         }
         clearAutoEnterPipParams(activity)
