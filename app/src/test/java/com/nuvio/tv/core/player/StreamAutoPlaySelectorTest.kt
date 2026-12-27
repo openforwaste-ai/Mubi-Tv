@@ -1188,7 +1188,7 @@ class StreamAutoPlaySelectorTest {
         ServerPlaybackTarget(ServerItemRef("connection-1", "item-1"), "media-source-1")
 
     @Test
-    fun `within size limit ranks ahead after prefix and resolution when caps pool is empty`() {
+    fun `no auto-select when every stream exceeds the quality cap`() {
         val overLimit = stream(
             addonName = "AddonA",
             url = "https://example.com/over.m3u8",
@@ -1202,9 +1202,10 @@ class StreamAutoPlaySelectorTest {
             videoSize = 1_500_000_000L
         )
 
-        // Both exceed the 720p quality cap, so the caps pool is empty and
-        // the full list is ranked: identical tier/prefix/resolution, so the
-        // within-size-limit stream wins despite being listed second.
+        // Both exceed the 720p quality cap (one also exceeds the size
+        // cap), so nothing fits the configured caps: autoplay must
+        // refuse to pick either and let the picker open instead of
+        // falling back to ranking the full list.
         val selected = StreamAutoPlaySelector.selectAutoPlayStream(
             streams = listOf(overLimit, inLimit),
             mode = StreamAutoPlayMode.REGEX_MATCH,
@@ -1217,7 +1218,7 @@ class StreamAutoPlaySelectorTest {
             maxSizeMb = 2048L
         )
 
-        assertEquals(inLimit, selected)
+        assertNull(selected)
     }
 
     @Test
