@@ -1005,47 +1005,66 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             return@launch
         }
 
-        // Otherwise switch to the best matching stream in the pool,
-        // loading the pool first if the sources panel never opened it.
-        if (_uiState.value.sourceAllStreams.isEmpty()) {
-            loadSourceStreams(forceRefresh = false)
-            var waits = 0
-            while (_uiState.value.sourceAllStreams.isEmpty() && waits < 40) {
-                if (!isActive) return@launch
-                delay(250)
-                waits++
+        // Otherwise switch to the best matching stream. Use the
+        // sources-panel pool when it is already loaded; otherwise
+        // search this title directly instead of depending on the
+        // panel loader having populated state (which is how every
+        // language tap used to end in the no-match toast).
+        var pool = _uiState.value.sourceAllStreams
+        if (pool.isEmpty()) {
+            val request = currentSourceStreamsRequest()
+            if (request != null) {
+                var searched: List<Stream> = emptyList()
+                withTimeoutOrNull(20_000L) {
+                    streamRepository.getStreamsFromAllAddons(
+                        type = request.type,
+                        videoId = request.videoId,
+                        season = request.season,
+                        episode = request.episode,
+                        forceRefresh = false,
+                        priorityBingeGroup = null,
+                        contentId = contentId ?: request.videoId
+                    ).collect { result ->
+                        if (result is NetworkResult.Success) {
+                            searched = result.data.flatMap { it.streams }
+                        }
+                    }
+                }
+                pool = searched
             }
         }
-        val pool = _uiState.value.sourceAllStreams
         val stateNow = _uiState.value
         fun Stream.isCurrentStream(): Boolean =
             addonName == stateNow.currentStreamAddonName &&
                 (name ?: addonName) == stateNow.currentStreamName &&
                 getEffectiveInfoHash().equals(stateNow.currentStreamInfoHash, ignoreCase = true)
-        val candidates = pool.filterNot { it.isCurrentStream() }
-        val settings = playerSettingsDataStore.playerSettings.first()
-            .copy(streamAutoPlayRankedAudioLanguages = ranked)
-        val installedNames = currentSourceStreamsRequest()?.videoId
-            ?.let { streamAddonsFor(it) }
-            ?.map { it.displayName }
-            ?.toSet()
-            ?: emptySet()
-        val candidate = nextSourceFallbackCandidate(
-            streams = candidates,
-            settings = settings,
-            installedAddonNames = installedNames,
-            triedKeys = emptySet(),
-            failedAddonName = null,
-            failedInfoHash = null,
-            originalAudioLanguage = contentLanguage
-        )
-        val matchedCandidate = candidate?.takeIf {
-            audioLanguageScore(
-                languages = StreamRankingFacts.parse(it.autoPlaySearchableText()).languages,
-                rankedLabels = ranked,
-                originalLanguageCode = contentLanguage
-            ) > 0
+        // An explicit language tap overrides the size/quality/regex
+        // caps, but only streams that actually carry the desired
+        // audio count. Untagged streams count as English: most
+        // files never label their (English) audio in the name.
+        val matching = pool.filter { stream ->
+            if (stream.isCurrentStream()) {
+                false
+            } else {
+                val languages = StreamRankingFacts.parse(stream.autoPlaySearchableText()).languages
+                audioLanguageScore(languages, ranked, contentLanguage) > 0 ||
+                    (desiredCode == "en" && (languages.isEmpty() || "en" in languages))
+            }
         }
+        val matchedCandidate = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = matching,
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = emptySet(),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = "ANY",
+            maxSizeMb = 0L,
+            audioLanguages = ranked,
+            originalAudioLanguage = contentLanguage,
+            warmedInfoHashes = torrentService.warmedInfoHashesSnapshot()
+        )
         if (matchedCandidate == null) {
             Toast.makeText(
                 context,
