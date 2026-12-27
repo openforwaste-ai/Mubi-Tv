@@ -359,14 +359,20 @@ object StreamAutoPlaySelector {
      */
     private fun bestMatchComparatorFor(
         audioLanguages: List<String>,
-        originalAudioLanguage: String? = null
+        originalAudioLanguage: String? = null,
+        warmedInfoHashes: Set<String> = emptySet()
     ): Comparator<BestMatchCandidate> =
-        if (audioLanguages.isEmpty()) {
+        if (audioLanguages.isEmpty() && warmedInfoHashes.isEmpty()) {
             bestMatchComparator
         } else {
             compareByDescending<BestMatchCandidate> { it.tier }
                 .thenByDescending { it.effectiveResolution }
                 .thenByDescending { if (it.withinSizeLimit) 1 else 0 }
+                // Test build: at the same resolution a warmed torrent
+                // (metadata already fetched) beats a direct stream --
+                // its start wait is already paid, while a direct
+                // link can still be slow to first frame.
+                .thenByDescending { if (it.stream.isWarmedTorrent(warmedInfoHashes)) 1 else 0 }
                 .thenByDescending { if (it.isHls) 1 else 0 }
                 .thenByDescending { it.releaseRank }
                 .thenByDescending { audioLanguageScore(it.languages, audioLanguages, originalAudioLanguage) }
@@ -855,9 +861,8 @@ object StreamAutoPlaySelector {
             StreamAutoPlayMode.MANUAL -> null
             StreamAutoPlayMode.FIRST_STREAM -> {
                 if (preferDirectOverTorrentOnly) {
-                    selectionPool.firstOrNull {
-                        isPlayable(it) && (!it.isTorrent() || it.isWarmedTorrent(warmedInfoHashes))
-                    }
+                    selectionPool.firstOrNull { isPlayable(it) && it.isWarmedTorrent(warmedInfoHashes) }
+                        ?: selectionPool.firstOrNull { isPlayable(it) && !it.isTorrent() }
                         ?: selectionPool.firstOrNull { isPlayable(it) }
                 } else {
                     selectionPool.firstOrNull { isPlayable(it) }
@@ -884,7 +889,7 @@ object StreamAutoPlaySelector {
                         stream.toBestMatchCandidate(index, maxSizeMb) to
                             matchesAutoPlayRegex(stream, regexPattern)
                     }
-                val ranking = bestMatchComparatorFor(audioLanguages, originalAudioLanguage)
+                val ranking = bestMatchComparatorFor(audioLanguages, originalAudioLanguage, warmedInfoHashes)
                 val pairRanking = Comparator<Pair<BestMatchCandidate, Boolean>> { left, right ->
                     ranking.compare(left.first, right.first)
                 }

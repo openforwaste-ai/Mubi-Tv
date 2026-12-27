@@ -1330,7 +1330,11 @@ class MetaDetailsViewModel @Inject constructor(
                     ?.filter { it.startsWith("tracker:") }
                     ?.map { it.removePrefix("tracker:") }
                     ?: emptyList()
-                val warmed = torrentService.prefetchMetadata(infoHash, trackers)
+                val warmed = torrentService.prefetchMetadata(
+                    infoHash,
+                    trackers,
+                    titleKeys = listOf(contentId, videoId)
+                )
                 if (warmed) {
                     warmedTorrentHashes += hash
                 } else {

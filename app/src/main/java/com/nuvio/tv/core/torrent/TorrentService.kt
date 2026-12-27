@@ -108,6 +108,30 @@ class TorrentService @Inject constructor(
 
     fun warmedInfoHashesSnapshot(): Set<String> = metadataWarmedHashes.toSet()
 
+    // Per-title warmed hashes (detail-page warming knows its title;
+    // the selector uses this to wait briefly for a warmed torrent
+    // of *this* title instead of locking a slow direct stream
+    // before the torrent answer has even landed in the pool).
+    private val warmedHashesByTitle: MutableMap<String, MutableSet<String>> =
+        ConcurrentHashMap<String, MutableSet<String>>()
+
+    private fun normalizeTitleKey(titleKey: String?): String? =
+        titleKey?.trim()?.lowercase()?.removePrefix("tmdb:")?.takeIf { it.isNotBlank() }
+
+    private fun recordWarmedForTitle(titleKeys: List<String?>, canonicalHash: String) {
+        titleKeys.forEach { key ->
+            normalizeTitleKey(key)?.let { normalized ->
+                warmedHashesByTitle
+                    .computeIfAbsent(normalized) {
+                        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+                    } += canonicalHash
+            }
+        }
+    }
+
+    fun warmedInfoHashesForTitle(titleKey: String?): Set<String> =
+        normalizeTitleKey(titleKey)?.let { warmedHashesByTitle[it]?.toSet() } ?: emptySet()
+
     // Bounded warm-metadata ledger for test-build prefetch. The
     // metadata itself stays in the engine's binary resume files --
     // already the compact form (piece hashes at 20 bytes each; a
@@ -158,6 +182,7 @@ class TorrentService @Inject constructor(
             for (hash in pruned) {
                 knownTorrentIds.remove(hash)
                 metadataWarmedHashes.remove(hash)
+                warmedHashesByTitle.values.forEach { it.remove(hash) }
                 if (activeEngine == null || hash == currentTorrentId) continue
                 runCatching { activeEngine.removeTorrent(hash) }
                     .onFailure { error ->
@@ -224,7 +249,11 @@ class TorrentService @Inject constructor(
      * Returns true only when the torrent is known to the engine
      * (already warmed or just added).
      */
-    suspend fun prefetchMetadata(infoHash: String, trackers: List<String> = emptyList()): Boolean =
+    suspend fun prefetchMetadata(
+        infoHash: String,
+        trackers: List<String> = emptyList(),
+        titleKeys: List<String?> = emptyList()
+    ): Boolean =
         withContext(Dispatchers.IO) {
             withTimeoutOrNull(PREFETCH_TOTAL_TIMEOUT_MS) {
                 if (!torrentSettings.settings.first().p2pEnabled) {
@@ -245,6 +274,7 @@ class TorrentService @Inject constructor(
                     val canonicalHash = canonicalInfoHash(infoHash)
                     if (canonicalHash in knownTorrentIds) {
                         metadataWarmedHashes += canonicalHash
+                        recordWarmedForTitle(titleKeys, canonicalHash)
                         recordWarmedTorrent(canonicalHash)
                         return@withTimeoutOrNull true
                     }
@@ -255,6 +285,7 @@ class TorrentService @Inject constructor(
                     val resolvedEngine = ensureEngine()
                     knownTorrentIds += resolvedEngine.addMagnet(magnetUri)
                     metadataWarmedHashes += canonicalHash
+                    recordWarmedForTitle(titleKeys, canonicalHash)
                     recordWarmedTorrent(canonicalHash)
                     Log.d(
                         TorrentDiagnosticTag,
@@ -553,6 +584,7 @@ class TorrentService @Inject constructor(
             engineConfigurationKey = null
             knownTorrentIds.clear()
             metadataWarmedHashes.clear()
+            warmedHashesByTitle.clear()
         }
         withContext(NonCancellable) {
             try {

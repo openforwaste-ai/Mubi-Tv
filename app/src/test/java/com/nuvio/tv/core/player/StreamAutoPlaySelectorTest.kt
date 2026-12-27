@@ -1329,6 +1329,31 @@ class StreamAutoPlaySelectorTest {
         )
 
         assertEquals(torrent, selected)
+
+        // Same resolution and label: the warmed torrent beats the
+        // direct stream even when the direct is listed first.
+        val direct1080 = stream(
+            addonName = "Plugin",
+            url = "https://example.com/movie-1080p.m3u8",
+            name = "Movie 1080p WEB-DL 1.5GB"
+        )
+        val torrent1080 = stream(
+            addonName = "Torrentio",
+            name = "Movie 1080p WEB-DL 1.5GB",
+            infoHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        )
+        val selected1080 = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(direct1080, torrent1080),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "Movie",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("Torrentio", "Plugin"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            preferDirectOverTorrentOnly = true,
+            warmedInfoHashes = setOf("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+        )
+        assertEquals(torrent1080, selected1080)
     }
 
     @Test

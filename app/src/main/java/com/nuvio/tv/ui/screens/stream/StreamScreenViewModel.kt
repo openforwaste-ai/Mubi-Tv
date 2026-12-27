@@ -1084,6 +1084,12 @@ class StreamScreenViewModel @Inject constructor(
                 } else {
                     emptySet()
                 }
+                val warmedTitleInfoHashes = if (isMobileTestBuild) {
+                    torrentService.warmedInfoHashesForTitle(contentId) +
+                        torrentService.warmedInfoHashesForTitle(videoId)
+                } else {
+                    emptySet()
+                }
 
                 // Auto-select only after all addons have responded or the
                 // configured timeout has elapsed. This gives slower addons a
@@ -1153,7 +1159,20 @@ class StreamScreenViewModel @Inject constructor(
                         val deferSubHdProbe = isMobileTestBuild &&
                             StreamAutoPlaySelector.isBelowHd(probe) &&
                             android.os.SystemClock.elapsedRealtime() - searchStartedAtMs < 4_000L
-                        val deferProbe = deferTorrentProbe || deferSubHdProbe
+                        // Warmed torrent for this title is still on
+                        // its way into the pool (the detail-page search
+                        // answered it, this search has not landed it
+                        // yet): briefly holding the instant lock lets
+                        // it arrive and win, instead of locking a
+                        // slow direct stream sight-unseen. Bounded.
+                        val deferForWarmedTorrent = isMobileTestBuild && !probe.isTorrent() &&
+                            warmedTitleInfoHashes.isNotEmpty() &&
+                            allStreams.none {
+                                it.isTorrent() &&
+                                    it.getEffectiveInfoHash()?.lowercase() in warmedTitleInfoHashes
+                            } &&
+                            android.os.SystemClock.elapsedRealtime() - searchStartedAtMs < 3_000L
+                        val deferProbe = deferTorrentProbe || deferSubHdProbe || deferForWarmedTorrent
                         if (!deferProbe && (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe) ||
                             (isMobileTestBuild && StreamAutoPlaySelector.isTopQualityForEarlyPlay(
                                 probe,
