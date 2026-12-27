@@ -8,6 +8,7 @@ import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.player.matchesAutoPlayRegex
+import com.nuvio.tv.core.player.filterByStreamConstraints
 import com.nuvio.tv.core.player.matchesStreamConstraints
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
@@ -64,7 +65,10 @@ internal fun PlayerRuntimeController.scheduleSourceBadgeApplication() {
                     badgedByKey[s.sourceBadgeMergeKey()] ?: s
                 }
                 val selectedAddon = current.sourceSelectedAddonFilter
-                val fullFiltered = withCurrentStreamIncluded(updatedAll, updatedAll.filterByAddon(selectedAddon))
+                val fullFiltered = withCurrentStreamIncluded(
+                    updatedAll,
+                    filterWithinAutoPlayCaps(updatedAll.filterByAddon(selectedAddon))
+                )
                 sourceFilterFullList = fullFiltered
                 val pageEnd = current.sourceFilteredStreams.size.coerceAtMost(fullFiltered.size)
                     .coerceAtLeast(SOURCE_FILTER_PAGE_SIZE.coerceAtMost(fullFiltered.size))
@@ -285,7 +289,10 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
                             availableAddons
                         }
                         val selectedAddon = it.sourceSelectedAddonFilter?.takeIf { name -> name in mergedAvailableAddons }
-                        val filteredStreams = withCurrentStreamIncluded(badgePreserved, badgePreserved.filterByAddon(selectedAddon))
+                        val filteredStreams = withCurrentStreamIncluded(
+                            badgePreserved,
+                            filterWithinAutoPlayCaps(badgePreserved.filterByAddon(selectedAddon))
+                        )
                         sourceFilterFullList = filteredStreams
                         val paginatedStreams = if (filteredStreams.size > SOURCE_FILTER_PAGE_SIZE) {
                             filteredStreams.subList(0, SOURCE_FILTER_PAGE_SIZE)
@@ -392,7 +399,10 @@ private fun PlayerRuntimeController.replacePreparedSourceStream(
             state
         } else {
             val selectedAddon = state.sourceSelectedAddonFilter
-            val fullFiltered = withCurrentStreamIncluded(updatedStreams, updatedStreams.filterByAddon(selectedAddon))
+            val fullFiltered = withCurrentStreamIncluded(
+                updatedStreams,
+                filterWithinAutoPlayCaps(updatedStreams.filterByAddon(selectedAddon))
+            )
             sourceFilterFullList = fullFiltered
             val pageEnd = state.sourceFilteredStreams.size.coerceAtMost(fullFiltered.size)
                 .coerceAtLeast(SOURCE_FILTER_PAGE_SIZE.coerceAtMost(fullFiltered.size))
@@ -422,7 +432,10 @@ internal fun PlayerRuntimeController.dismissSourcesPanel() {
 
 internal fun PlayerRuntimeController.filterSourceStreamsByAddon(addonName: String?) {
     val allStreams = _uiState.value.sourceAllStreams
-    val fullFiltered = withCurrentStreamIncluded(allStreams, allStreams.filterByAddon(addonName))
+    val fullFiltered = withCurrentStreamIncluded(
+        allStreams,
+        filterWithinAutoPlayCaps(allStreams.filterByAddon(addonName))
+    )
     sourceFilterFullList = fullFiltered
     val paginatedStreams = if (fullFiltered.size > SOURCE_FILTER_PAGE_SIZE) {
         fullFiltered.subList(0, SOURCE_FILTER_PAGE_SIZE)
@@ -1430,8 +1443,9 @@ private fun PlayerRuntimeController.selectPreferredServerStream(
         if (s.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH) {
             filtered = filtered.filter { matchesAutoPlayRegex(it, s.streamAutoPlayRegex) }
         }
-        filtered.ifEmpty { pool }
+        filtered
     } ?: pool
+    if (constrainedPool.isEmpty()) return null
     if (autoSettings != null) {
         StreamAutoPlaySelector.selectBestMatch(constrainedPool)?.let { return it }
     }
@@ -1797,7 +1811,12 @@ private suspend fun PlayerRuntimeController.selectEpisodeAutoPlayStream(
     val rememberedEpisodeStream = contentId?.takeIf { it.isNotBlank() }?.let { cid ->
         runCatching { lastPlayedStreamStore.load(cid, video.id) }.getOrNull()
     }
-    StreamAutoPlaySelector.selectRememberedStream(streams, rememberedEpisodeStream)?.let { return it }
+    StreamAutoPlaySelector.selectRememberedStream(
+        streams,
+        rememberedEpisodeStream,
+        settings.streamAutoPlayMaxQuality,
+        settings.streamAutoPlayMaxSizeMb
+    )?.let { return it }
     val installedAddonNames = streamAddonsFor(video.id).map { it.displayName }.toSet()
     return StreamAutoPlaySelector.selectAutoPlayStream(
         streams = streams,
@@ -1893,6 +1912,21 @@ internal fun List<Stream>.filterByAddon(addonName: String?): List<Stream> =
  * panel showing an "incorrect" current stream. Prepend it when the
  * active filter excluded it.
  */
+/**
+     * Sources-panel list view of the autoplay quality/size caps (same
+     * hard filter the stream screen applies): streams over the user's
+     * Maximum size / quality are not shown as playable sources. The
+     * currently playing stream is still prepended by
+     * [withCurrentStreamIncluded] so it stays identifiable.
+     */
+private fun PlayerRuntimeController.filterWithinAutoPlayCaps(streams: List<Stream>): List<Stream> {
+    val settings = currentPlayerSettingsForReport
+    return streams.filterByStreamConstraints(
+        settings.streamAutoPlayMaxQuality,
+        settings.streamAutoPlayMaxSizeMb
+    )
+}
+
 internal fun PlayerRuntimeController.withCurrentStreamIncluded(
     allStreams: List<Stream>,
     filtered: List<Stream>
@@ -2441,12 +2475,18 @@ private suspend fun PlayerRuntimeController.prefetchNextEpisodeSelectionBytes() 
     val rememberedNextStream = contentId?.takeIf { it.isNotBlank() }?.let { cid ->
         runCatching { lastPlayedStreamStore.load(cid, nextVideo.id) }.getOrNull()
     }
-    val selected = StreamAutoPlaySelector.selectRememberedStream(allStreams, rememberedNextStream)
+    val selected = StreamAutoPlaySelector.selectRememberedStream(
+        allStreams,
+        rememberedNextStream,
+        prefetchSettings.streamAutoPlayMaxQuality,
+        prefetchSettings.streamAutoPlayMaxSizeMb
+    )
         ?: StreamAutoPlaySelector.selectSameReleaseForNextEpisode(
         streams = allStreams,
         currentFilename = currentFilename,
         preferredAddonName = currentAddonName,
         audioLanguages = prefetchSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage,
+        maxQuality = prefetchSettings.streamAutoPlayMaxQuality,
         maxSizeMb = prefetchSettings.streamAutoPlayMaxSizeMb
     ) ?: StreamAutoPlaySelector.selectAutoPlayStream(
         streams = allStreams,
@@ -2612,7 +2652,9 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 // Remembered exact source for this episode first.
                 StreamAutoPlaySelector.selectRememberedStream(
                     streams = allStreams,
-                    remembered = rememberedNextStream
+                    remembered = rememberedNextStream,
+                    maxQuality = playerSettings.streamAutoPlayMaxQuality,
+                    maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
                 )?.let { return it }
                 // Same release by filename identity (addons without a stable
                 // binge group): keeps the current server and quality/audio
@@ -2622,6 +2664,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     currentFilename = currentFilename,
                     preferredAddonName = currentAddonName,
                     audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage,
+                    maxQuality = playerSettings.streamAutoPlayMaxQuality,
                     maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
                 )?.let { return it }
                 return StreamAutoPlaySelector.selectAutoPlayStream(
@@ -2669,7 +2712,9 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                                     stream.behaviorHints?.filename, nextFilename
                                 )
                         },
-                        currentStreamBingeGroup.orEmpty()
+                        currentStreamBingeGroup.orEmpty(),
+                        playerSettings.streamAutoPlayMaxQuality,
+                        playerSettings.streamAutoPlayMaxSizeMb
                     )
                     if (bingeAndFilename != null) return bingeAndFilename
                 }
@@ -2707,6 +2752,10 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 )
                 return orderedStreams.flattenInSearchOrder().firstOrNull { stream ->
                     !stream.isExternal() &&
+                        stream.matchesStreamConstraints(
+                            playerSettings.streamAutoPlayMaxQuality,
+                            playerSettings.streamAutoPlayMaxSizeMb
+                        ) &&
                         com.nuvio.tv.core.player.FilenameEpisodeMatcher.matches(
                             stream.behaviorHints?.filename, nextFilename
                         )
@@ -2724,6 +2773,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     currentFilename = currentFilename,
                     preferredAddonName = currentAddonName,
                     audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage,
+                    maxQuality = playerSettings.streamAutoPlayMaxQuality,
                     maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
                 )
             }

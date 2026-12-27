@@ -18,6 +18,7 @@ import com.nuvio.tv.core.torrent.TorrentState
 import com.nuvio.tv.core.player.StreamAutoPlayPolicy
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.player.filterByStreamConstraints
+import com.nuvio.tv.core.player.matchesStreamConstraints
 import com.nuvio.tv.core.tracking.TrackingMediaKind
 import com.nuvio.tv.core.tracking.TrackingMediaReference
 import com.nuvio.tv.core.tracking.TrackingScrobbleCoordinator
@@ -993,7 +994,9 @@ class StreamScreenViewModel @Inject constructor(
                                         stream.behaviorHints?.filename, nextFilename
                                     )
                             },
-                            persistedBingeGroup
+                            persistedBingeGroup,
+                            playerSettings.streamAutoPlayMaxQuality,
+                            playerSettings.streamAutoPlayMaxSizeMb
                         )
                     } else null
                     // Try binge group + infoHash when filename match failed or was unavailable
@@ -1003,7 +1006,9 @@ class StreamScreenViewModel @Inject constructor(
                                 !stream.isExternal() &&
                                     stream.infoHash?.equals(persistedInfoHash, ignoreCase = true) == true
                             },
-                            persistedBingeGroup
+                            persistedBingeGroup,
+                            playerSettings.streamAutoPlayMaxQuality,
+                            playerSettings.streamAutoPlayMaxSizeMb
                         )
                     } else null
                     // Fall back to binge group alone
@@ -1033,6 +1038,7 @@ class StreamScreenViewModel @Inject constructor(
                         currentFilename = persistedFilename,
                         preferredAddonName = persistedAddonName,
                         audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage,
+                        maxQuality = playerSettings.streamAutoPlayMaxQuality,
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
                     )
                 } else null
@@ -1067,7 +1073,16 @@ class StreamScreenViewModel @Inject constructor(
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
                         audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage
                     )
-                    if (probe != null) {
+                    // The probe runs on a partial pool (some addons may not
+                    // have responded yet): never lock in — or even start the
+                    // grace window for — a stream outside the quality/size
+                    // caps, or an oversized early arrival would win over a
+                    // within-cap stream from a slower addon.
+                    if (probe != null && probe.matchesStreamConstraints(
+                            playerSettings.streamAutoPlayMaxQuality,
+                            playerSettings.streamAutoPlayMaxSizeMb
+                        )
+                    ) {
                         if (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe)) {
                             goodEnoughEarlyPlayStream = probe
                         } else if (firstRegexMatchAtMs == null) {

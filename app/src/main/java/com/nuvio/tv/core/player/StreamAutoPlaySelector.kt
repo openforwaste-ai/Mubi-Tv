@@ -503,9 +503,15 @@ object StreamAutoPlaySelector {
      * still match after the next episode's own shared words are removed.
      * Only playable streams are considered, matching the autoplay selector.
      */
-    fun selectBingeGroupMatch(streams: List<Stream>, targetBingeGroup: String): Stream? {
+    fun selectBingeGroupMatch(
+        streams: List<Stream>,
+        targetBingeGroup: String,
+        maxQuality: String = "ANY",
+        maxSizeMb: Long = 0L
+    ): Stream? {
         if (targetBingeGroup.isBlank()) return null
         val playableStreams = streams.filter { !it.isExternal() && isPlayable(it) }
+            .filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
         if (playableStreams.isEmpty()) return null
 
         val exact = playableStreams.firstOrNull { it.behaviorHints?.bingeGroup == targetBingeGroup }
@@ -525,13 +531,18 @@ object StreamAutoPlaySelector {
      * required to be playable yet. Plugin groups fall back to identity tokens, and
      * that fallback only considers streams that are already playable.
      */
-    fun selectEarlyBingeGroupMatch(streams: List<Stream>, targetBingeGroup: String): Stream? {
+    fun selectEarlyBingeGroupMatch(
+        streams: List<Stream>,
+        targetBingeGroup: String,
+        maxQuality: String = "ANY",
+        maxSizeMb: Long = 0L
+    ): Stream? {
         if (targetBingeGroup.isBlank()) return null
-        val visible = streams.filter { !it.isExternal() }
+        val visible = streams.filter { !it.isExternal() && it.matchesStreamConstraints(maxQuality, maxSizeMb) }
         val exact = visible.firstOrNull { it.behaviorHints?.bingeGroup == targetBingeGroup }
         if (exact != null) return exact
         if (scraperIdFromPluginBingeGroup(targetBingeGroup) == null) return null
-        return selectBingeGroupMatch(visible, targetBingeGroup)
+        return selectBingeGroupMatch(visible, targetBingeGroup, maxQuality, maxSizeMb)
     }
 
     /**
@@ -546,10 +557,13 @@ object StreamAutoPlaySelector {
      */
     fun selectRememberedStream(
         streams: List<Stream>,
-        remembered: LastPlayedStream?
+        remembered: LastPlayedStream?,
+        maxQuality: String = "ANY",
+        maxSizeMb: Long = 0L
     ): Stream? {
         if (remembered == null) return null
         val playable = streams.filter { !it.isExternal() && isPlayable(it) }
+            .filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
         if (playable.isEmpty()) return null
         val rememberedHash = remembered.infoHash?.takeIf { it.isNotBlank() }?.lowercase()
         if (rememberedHash != null) {
@@ -598,13 +612,16 @@ object StreamAutoPlaySelector {
         preferredAddonName: String?,
         audioLanguages: List<String> = emptyList(),
         originalAudioLanguage: String? = null,
+        maxQuality: String = "ANY",
         maxSizeMb: Long = 0L
     ): Stream? {
         val currentTokens = FilenameEpisodeMatcher.releaseTokens(currentFilename)
         if (currentTokens.size < 4) return null
         val ranking = bestMatchComparatorFor(audioLanguages, originalAudioLanguage)
         class Scored(val stream: Stream, val index: Int, val score: Float)
-        val scored = streams.mapIndexedNotNull { index, stream ->
+        val scored = streams
+            .filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
+            .mapIndexedNotNull { index, stream ->
             if (stream.isExternal() || !isPlayable(stream)) {
                 null
             } else {
@@ -684,7 +701,7 @@ object StreamAutoPlaySelector {
         // filter would otherwise drop a plugin result set and open the sidebar.
         val targetBingeGroup = preferredBingeGroup?.trim().orEmpty()
         if (preferBingeGroupInSelection && targetBingeGroup.isNotEmpty()) {
-            val bingeGroupMatch = selectBingeGroupMatch(streams, targetBingeGroup)
+            val bingeGroupMatch = selectBingeGroupMatch(streams, targetBingeGroup, maxQuality, maxSizeMb)
             if (bingeGroupMatch != null) return bingeGroupMatch
             // When bingeGroupOnly is set (MANUAL mode with only binge-group
             // preference enabled), don't fall back to a non-matching stream —
@@ -698,12 +715,13 @@ object StreamAutoPlaySelector {
 
         if (mode == StreamAutoPlayMode.MANUAL) return null
 
-        // Quality/size caps (defaults 1080p / 2 GB): prefer streams that
-        // fit; fall back to the full candidate list when none do, so a
-        // playable stream is still chosen over opening the picker.
+        // Quality/size caps are hard limits: when caps are set, only
+        // streams within them are selectable. If nothing fits, return
+        // null (the caller opens the picker) instead of silently playing
+        // an oversized stream the user explicitly capped out. Streams
+        // with unknown size/quality still pass the caps.
         val selectionPool = if (maxQuality != "ANY" || maxSizeMb > 0L) {
             candidateStreams.filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
-                .ifEmpty { candidateStreams }
         } else {
             candidateStreams
         }
