@@ -218,7 +218,7 @@ private fun TvTopNavItem(
     var focused by remember { mutableStateOf(false) }
     val pill = selected || focused
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1f,
+        targetValue = if (focused) 1.08f else 1f,
         animationSpec = tween(durationMillis = 160),
         label = "tvTopNavItemScale"
     )
@@ -252,7 +252,7 @@ private fun TvTopNavItem(
                 role = Role.Tab
                 this.selected = selected
             }
-            .padding(horizontal = if (pill) 12.dp else 9.dp, vertical = 7.dp),
+            .padding(horizontal = if (pill) 14.dp else 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (iconOnly) {
@@ -260,27 +260,27 @@ private fun TvTopNavItem(
                 iconRes = item.iconRes,
                 icon = item.icon,
                 tint = contentColor,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(20.dp)
             )
         } else if (pill) {
             DrawerItemIcon(
                 iconRes = item.iconRes,
                 icon = item.icon,
                 tint = contentColor,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(19.dp)
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(7.dp))
             Text(
                 text = item.label,
                 color = contentColor,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
                 fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium
             )
         } else {
             Text(
                 text = item.label,
                 color = contentColor,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Medium
             )
         }
