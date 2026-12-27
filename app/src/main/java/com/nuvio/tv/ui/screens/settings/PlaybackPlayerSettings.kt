@@ -13,6 +13,9 @@ import com.nuvio.tv.data.local.PlayerSettings
 internal fun PlaybackPlayerSection(
     settings: PlayerSettings,
     releaseDecoderOnBackground: Boolean,
+    pipEnabled: Boolean = true,
+    pipOnBack: Boolean = false,
+    pipOnHome: Boolean = false,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit
 ) {
@@ -53,6 +56,32 @@ internal fun PlaybackPlayerSection(
             subtitle = stringResource(R.string.playback_release_decoder_on_background_sub),
             checked = releaseDecoderOnBackground,
             onToggle = { onUpdate { setReleaseDecoderOnBackground(!releaseDecoderOnBackground) } }
+        )
+    }
+
+    // Picture-in-picture (mobilepip flavor only). The master switch
+    // gates everything: off hides the player PiP button and stops the
+    // Back/Home triggers.
+    if (com.nuvio.tv.ui.mobile.isPipFlavorBuild) {
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_pip_enable),
+            subtitle = stringResource(R.string.layout_pip_enable_sub),
+            checked = pipEnabled,
+            onToggle = { onUpdate { setPipEnabled(!pipEnabled) } }
+        )
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_pip_back),
+            subtitle = stringResource(R.string.layout_pip_back_sub),
+            checked = pipOnBack,
+            enabled = pipEnabled,
+            onToggle = { onUpdate { setPipOnBack(!pipOnBack) } }
+        )
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_pip_home),
+            subtitle = stringResource(R.string.layout_pip_home_sub),
+            checked = pipOnHome,
+            enabled = pipEnabled,
+            onToggle = { onUpdate { setPipOnHome(!pipOnHome) } }
         )
     }
 

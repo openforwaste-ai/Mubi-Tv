@@ -668,6 +668,18 @@ internal fun PlayerRuntimeController.seekPlaybackTo(
 ) {
     lastSeekTargetMs = positionMs
     lastSeekAtElapsedMs = android.os.SystemClock.elapsedRealtime()
+    // Seek-caused buffering must not flip the centre play/pause glyph or
+    // flash the centre spinner: raise the flag synchronously (before the
+    // engine seek) and clear it on READY / first frame or after a failsafe
+    // timeout so a genuinely stuck seek still shows the spinner.
+    _uiState.update { it.copy(isSeekBuffering = true) }
+    seekBufferingClearJob?.cancel()
+    seekBufferingClearJob = scope.launch {
+        delay(4000L)
+        _uiState.update { state ->
+            if (state.isSeekBuffering) state.copy(isSeekBuffering = false) else state
+        }
+    }
     if (isUsingMpvEngine()) {
         mpvView?.let { view ->
             // Command seek (absolute+exact) instead of the time-pos property:
@@ -785,12 +797,12 @@ internal fun PlayerRuntimeController.keepMpvPlayingIfNeeded(wasPlaying: Boolean)
             val coreIdle = view.isCoreIdleNow()
             if (view.isPlayingNow() && !pausedByCache && !coreIdle) {
                 _uiState.update { state ->
-                    if (state.isPlaying) state else state.copy(isPlaying = true, isBuffering = false)
+                    if (state.isPlaying) state else state.copy(isPlaying = true, isBuffering = false, isSeekBuffering = false)
                 }
                 return@launch
             }
             view.setPaused(false)
-            _uiState.update { it.copy(isPlaying = true, isBuffering = false) }
+            _uiState.update { it.copy(isPlaying = true, isBuffering = false, isSeekBuffering = false) }
             delay(120L)
         }
     }

@@ -102,6 +102,8 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val bottomBarHeightScaleKey = floatPreferencesKey("bottom_bar_height_scale")
     private val sidebarWidthScaleKey = floatPreferencesKey("sidebar_width_scale")
     private val sidebarHeightScaleKey = floatPreferencesKey("sidebar_height_scale")
+    private val topBarWidthScaleKey = floatPreferencesKey("top_bar_width_scale")
+    private val topBarHeightScaleKey = floatPreferencesKey("top_bar_height_scale")
     private val hiddenSidebarRoutesKey = stringSetPreferencesKey("hidden_sidebar_routes")
     private val phoneFontScaleKey = floatPreferencesKey("phone_font_scale")
     private val pipEnabledKey = booleanPreferencesKey("pip_enabled")
@@ -270,21 +272,33 @@ class LayoutPreferenceDataStore @Inject constructor(
         prefs[sidebarCollapsedKey] ?: false
     }
 
-    /** Bottom-bar / sidebar size scales (1f = default), phone/tablet only. */
+    /**
+     * Navigation size scales (1f = Original, the size everything ships at).
+     * Widths run Tiny..XXX Large (70%-200%); heights stop at 175% so a bar
+     * never grows comically tall — the UI additionally damps height growth.
+     */
     val bottomBarWidthScale: Flow<Float> = profileFlow { prefs ->
-        (prefs[bottomBarWidthScaleKey] ?: 1f).coerceIn(0.7f, 1.6f)
+        (prefs[bottomBarWidthScaleKey] ?: 1f).coerceIn(0.7f, 2.0f)
     }
 
     val bottomBarHeightScale: Flow<Float> = profileFlow { prefs ->
-        (prefs[bottomBarHeightScaleKey] ?: 1f).coerceIn(0.7f, 1.6f)
+        (prefs[bottomBarHeightScaleKey] ?: 1f).coerceIn(0.7f, 1.75f)
     }
 
     val sidebarWidthScale: Flow<Float> = profileFlow { prefs ->
-        (prefs[sidebarWidthScaleKey] ?: 1f).coerceIn(0.7f, 1.6f)
+        (prefs[sidebarWidthScaleKey] ?: 1f).coerceIn(0.7f, 2.0f)
+    }
+
+    val topBarWidthScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[topBarWidthScaleKey] ?: 1f).coerceIn(0.7f, 2.0f)
+    }
+
+    val topBarHeightScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[topBarHeightScaleKey] ?: 1f).coerceIn(0.7f, 1.75f)
     }
 
     val sidebarHeightScale: Flow<Float> = profileFlow { prefs ->
-        (prefs[sidebarHeightScaleKey] ?: 1f).coerceIn(0.7f, 1.6f)
+        (prefs[sidebarHeightScaleKey] ?: 1f).coerceIn(0.7f, 1.75f)
     }
 
     val hiddenSidebarRoutes: Flow<Set<String>> = profileFlow { prefs ->
@@ -297,7 +311,7 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     /** Phone/tablet only text scale (TV builds ignore it). */
     val phoneFontScale: Flow<Float> = profileFlow { prefs ->
-        (prefs[phoneFontScaleKey] ?: 1f).coerceIn(0.85f, 1.30f)
+        (prefs[phoneFontScaleKey] ?: 1f).coerceIn(0.70f, 2.00f)
     }
 
     /** Master PiP switch. Only honoured in the mobilepip flavor. */
@@ -731,19 +745,27 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     suspend fun setBottomBarWidthScale(scale: Float) {
-        store().edit { prefs -> prefs[bottomBarWidthScaleKey] = scale.coerceIn(0.7f, 1.6f) }
+        store().edit { prefs -> prefs[bottomBarWidthScaleKey] = scale.coerceIn(0.7f, 2.0f) }
     }
 
     suspend fun setBottomBarHeightScale(scale: Float) {
-        store().edit { prefs -> prefs[bottomBarHeightScaleKey] = scale.coerceIn(0.7f, 1.6f) }
+        store().edit { prefs -> prefs[bottomBarHeightScaleKey] = scale.coerceIn(0.7f, 1.75f) }
     }
 
     suspend fun setSidebarWidthScale(scale: Float) {
-        store().edit { prefs -> prefs[sidebarWidthScaleKey] = scale.coerceIn(0.7f, 1.6f) }
+        store().edit { prefs -> prefs[sidebarWidthScaleKey] = scale.coerceIn(0.7f, 2.0f) }
     }
 
     suspend fun setSidebarHeightScale(scale: Float) {
-        store().edit { prefs -> prefs[sidebarHeightScaleKey] = scale.coerceIn(0.7f, 1.6f) }
+        store().edit { prefs -> prefs[sidebarHeightScaleKey] = scale.coerceIn(0.7f, 1.75f) }
+    }
+
+    suspend fun setTopBarWidthScale(scale: Float) {
+        store().edit { prefs -> prefs[topBarWidthScaleKey] = scale.coerceIn(0.7f, 2.0f) }
+    }
+
+    suspend fun setTopBarHeightScale(scale: Float) {
+        store().edit { prefs -> prefs[topBarHeightScaleKey] = scale.coerceIn(0.7f, 1.75f) }
     }
 
     suspend fun setHiddenSidebarRoutes(routes: Set<String>) {
@@ -755,7 +777,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     suspend fun setPhoneFontScale(scale: Float) {
-        store().edit { prefs -> prefs[phoneFontScaleKey] = scale.coerceIn(0.85f, 1.30f) }
+        store().edit { prefs -> prefs[phoneFontScaleKey] = scale.coerceIn(0.70f, 2.00f) }
     }
 
     suspend fun setPipEnabled(enabled: Boolean) {

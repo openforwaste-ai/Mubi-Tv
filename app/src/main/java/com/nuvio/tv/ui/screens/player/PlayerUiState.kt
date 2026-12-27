@@ -67,6 +67,10 @@ data class PlayerUiState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = true,
     val isExoBufferingWithPlayIntent: Boolean = false,
+    // True from the moment a seek is issued until playback is READY again
+    // (or a timeout fires): drives the frozen centre glyph and hides the
+    // centre buffering spinner for seek-caused buffering only.
+    val isSeekBuffering: Boolean = false,
     val playbackEnded: Boolean = false,
     val pendingExitReason: PlayerExitReason? = null,
     val title: String = "",

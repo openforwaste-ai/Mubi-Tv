@@ -1305,6 +1305,11 @@ internal fun PlayerRuntimeController.initializePlayer(
                                 isBuffering = if (NuvioExoPlayerPerformanceHelper.shouldSuppressBufferingUi(
                                     suppressBufferingUiForSeek, seekBufferingUiDeferred, isBuffering
                                 )) false else isBuffering,
+                                isSeekBuffering = if (playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED) {
+                                    false
+                                } else {
+                                    it.isSeekBuffering
+                                },
                                 playbackEnded = naturalEnded
                             )
                         }

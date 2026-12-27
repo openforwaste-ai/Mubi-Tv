@@ -681,6 +681,7 @@ class PlayerRuntimeController(
     internal var suppressBufferingUiForSeek: Boolean = false
     internal var isScrubbingModeActive: Boolean = false
     internal var seekBufferingUiJob: Job? = null
+    internal var seekBufferingClearJob: Job? = null
     internal var seekBufferingUiDeferred: Boolean = false
     internal val seekBufferingUiDelayMs = 1000L
 

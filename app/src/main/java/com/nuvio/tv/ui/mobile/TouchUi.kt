@@ -258,11 +258,13 @@ fun IconPillNav(
     widthScale: Float = 1f, heightScale: Float = 1f
 ) {
     if (!expanded) return
-    val wScale = widthScale.coerceIn(0.7f, 1.6f)
-    val hScale = heightScale.coerceIn(0.7f, 1.6f)
-    val uiScale = LocalPhoneUiScale.current.coerceIn(0.9f, 1.2f)
+    val wScale = widthScale.coerceIn(0.7f, 2.0f)
+    val hScale = heightScale.coerceIn(0.7f, 1.75f)
+    val uiScale = LocalPhoneUiScale.current.coerceIn(0.88f, 1.45f)
     val effW = wScale * uiScale
-    val effH = hScale * uiScale
+    // Height growth is damped (and the pill wraps its items, so hiding
+    // nav symbols already shrinks it) so the bar never gets too tall.
+    val effH = (1f + (hScale - 1f) * 0.55f) * uiScale
     Row(
         // Always respect the system navigation bar inset (3-button or
         // gesture) so the pill can never clash with the system buttons,

@@ -326,7 +326,7 @@ private fun SidebarNavigationItem(
                     this.selected = selected
                 }
                 .fillMaxWidth()
-                .padding(horizontal = NuvioTheme.spacing.lg - NuvioTheme.spacing.xxs, vertical = (NuvioTheme.spacing.sm + NuvioTheme.spacing.xxs) * heightScale),
+                .padding(horizontal = NuvioTheme.spacing.lg - NuvioTheme.spacing.xxs, vertical = (NuvioTheme.spacing.sm + NuvioTheme.spacing.xxs) * (1f + (heightScale.coerceIn(0.7f, 1.75f) - 1f) * 0.6f)),
             verticalAlignment = Alignment.CenterVertically
         ) {
         Box(
@@ -424,7 +424,7 @@ private fun SidebarProfileItem(
                     role = Role.Button
                 }
                 .fillMaxWidth()
-                .padding(horizontal = NuvioTheme.spacing.lg - NuvioTheme.spacing.xxs, vertical = (NuvioTheme.spacing.sm + NuvioTheme.spacing.xxs) * heightScale),
+                .padding(horizontal = NuvioTheme.spacing.lg - NuvioTheme.spacing.xxs, vertical = (NuvioTheme.spacing.sm + NuvioTheme.spacing.xxs) * (1f + (heightScale.coerceIn(0.7f, 1.75f) - 1f) * 0.6f)),
             verticalAlignment = Alignment.CenterVertically
         ) {
         Box(

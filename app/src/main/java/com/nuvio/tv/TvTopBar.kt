@@ -93,8 +93,16 @@ internal fun TvTopNavBar(
     onItemClick: (DrawerItem) -> Unit,
     onItemFocused: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
-    hazeState: HazeState? = null
+    hazeState: HazeState? = null,
+    widthScale: Float = 1f,
+    heightScale: Float = 1f
 ) {
+    // Separate width/height sizing (Original = 1f everywhere). Width runs
+    // the full Tiny..XXX Large range; height growth is damped so the bar
+    // never becomes too tall. The pill wraps its items, so hiding nav
+    // symbols shrinks it automatically.
+    val effW = widthScale.coerceIn(0.7f, 2.0f)
+    val effH = 1f + (heightScale.coerceIn(0.7f, 1.75f) - 1f) * 0.6f
     val homeRequester = drawerItemFocusRequesters[Screen.Home.route]
     DisposableEffect(homeRequester) {
         TvNavFocusHub.topHomeRequester = homeRequester
@@ -176,7 +184,7 @@ internal fun TvTopNavBar(
                     false
                 }
             }
-            .padding(horizontal = 6.dp, vertical = 5.dp),
+            .padding(horizontal = 6.dp * effW, vertical = 5.dp * effH),
         horizontalArrangement = Arrangement.spacedBy(1.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -200,7 +208,9 @@ internal fun TvTopNavBar(
                     focusedIndex.intValue = index
                     onItemFocused(index)
                 },
-                onClick = { onItemClick(item) }
+                onClick = { onItemClick(item) },
+                widthScale = effW,
+                heightScale = effH
             )
         }
     }
@@ -213,7 +223,9 @@ private fun TvTopNavItem(
     iconOnly: Boolean,
     focusRequester: FocusRequester,
     onFocused: () -> Unit = {},
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    widthScale: Float = 1f,
+    heightScale: Float = 1f
 ) {
     var focused by remember { mutableStateOf(false) }
     val pill = selected || focused
@@ -252,7 +264,7 @@ private fun TvTopNavItem(
                 role = Role.Tab
                 this.selected = selected
             }
-            .padding(horizontal = if (pill) 14.dp else 10.dp, vertical = 8.dp),
+            .padding(horizontal = (if (pill) 14.dp else 10.dp) * widthScale, vertical = 8.dp * heightScale),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (iconOnly) {
@@ -260,14 +272,14 @@ private fun TvTopNavItem(
                 iconRes = item.iconRes,
                 icon = item.icon,
                 tint = contentColor,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(20.dp * (1f + (widthScale.coerceIn(0.7f, 2.0f) - 1f) * 0.35f))
             )
         } else if (pill) {
             DrawerItemIcon(
                 iconRes = item.iconRes,
                 icon = item.icon,
                 tint = contentColor,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(19.dp * (1f + (widthScale.coerceIn(0.7f, 2.0f) - 1f) * 0.35f))
             )
             Spacer(Modifier.width(7.dp))
             Text(

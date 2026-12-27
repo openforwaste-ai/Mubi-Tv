@@ -32,6 +32,9 @@ internal fun PlaybackSettingsSections(
     transparentLetterbox: Boolean,
     zeroDoviLevel5: Boolean,
     releaseDecoderOnBackground: Boolean,
+    pipEnabled: Boolean = true,
+    pipOnBack: Boolean = false,
+    pipOnHome: Boolean = false,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit,
     onMemorySettingChanged: () -> Unit,
@@ -75,6 +78,9 @@ internal fun PlaybackSettingsSections(
                         transparentLetterbox = transparentLetterbox,
                         zeroDoviLevel5 = zeroDoviLevel5,
                         releaseDecoderOnBackground = releaseDecoderOnBackground,
+                        pipEnabled = pipEnabled,
+                        pipOnBack = pipOnBack,
+                        pipOnHome = pipOnHome,
                         onUpdate = onUpdate,
                         onOpenDialog = onOpenDialog,
                         onMemorySettingChanged = onMemorySettingChanged,
@@ -97,6 +103,9 @@ private fun PlaybackSectionContent(
     transparentLetterbox: Boolean,
     zeroDoviLevel5: Boolean,
     releaseDecoderOnBackground: Boolean,
+    pipEnabled: Boolean,
+    pipOnBack: Boolean,
+    pipOnHome: Boolean,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit,
     onMemorySettingChanged: () -> Unit,
@@ -105,7 +114,7 @@ private fun PlaybackSectionContent(
     enabledPluginNames: List<String>
 ) {
     when (section) {
-        PlaybackSection.PLAYER -> PlaybackPlayerSection(playerSettings, releaseDecoderOnBackground, onUpdate, onOpenDialog)
+        PlaybackSection.PLAYER -> PlaybackPlayerSection(playerSettings, releaseDecoderOnBackground, pipEnabled, pipOnBack, pipOnHome, onUpdate, onOpenDialog)
         PlaybackSection.STREAM_SELECTION -> PlaybackStreamSelectionSection(playerSettings, onUpdate, onOpenDialog, installedAddonNames, enabledPluginNames)
         PlaybackSection.UP_NEXT -> PlaybackUpNextSection(playerSettings, onUpdate, onOpenDialog)
         PlaybackSection.SKIP_SEGMENTS -> PlaybackSkipSegmentsSection(playerSettings, onUpdate)

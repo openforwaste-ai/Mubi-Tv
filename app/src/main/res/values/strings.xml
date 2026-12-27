@@ -1332,6 +1332,9 @@
     <string name="layout_preset_balanced">Balanced</string>
     <string name="layout_preset_comfort">Comfort</string>
     <string name="layout_preset_large">Large</string>
+    <string name="layout_preset_extra_large">Extra Large</string>
+    <string name="layout_preset_xx_large">XX Large</string>
+    <string name="layout_preset_xxx_large">XXX Large</string>
     <string name="layout_memory_only_scroll">Memory-Only Vertical Scroll</string>
     <string name="layout_memory_only_scroll_sub">Skip loading new images while scrolling vertically.</string>
     <string name="layout_preset_sharp">Sharp</string>
@@ -2698,6 +2701,17 @@
     <string name="nav_series">Series</string>
     <string name="nav_settings">Settings</string>
     <string name="layout_font_size">Font size</string>
+    <string name="size_tiny">Tiny</string>
+    <string name="size_extra_small">Extra Small</string>
+    <string name="size_small">Small</string>
+    <string name="size_original">Original</string>
+    <string name="size_medium">Medium</string>
+    <string name="size_large">Large</string>
+    <string name="size_extra_large">Extra Large</string>
+    <string name="size_xx_large">XX Large</string>
+    <string name="size_xxx_large">XXX Large</string>
+    <string name="layout_top_bar_width">Top bar width</string>
+    <string name="layout_top_bar_height">Top bar height</string>
     <string name="layout_font_size_sub">Applies everywhere — text, pills and symbols grow together. Posters keep their size.</string>
     <string name="layout_pip_title">Picture-in-picture</string>
     <string name="layout_pip_sub">Float the player over other apps in a resizable window.</string>
@@ -2707,7 +2721,7 @@
     <string name="layout_pip_back_sub">Pressing Back in the player opens the PiP window instead of leaving the player.</string>
     <string name="layout_pip_home">Home button opens PiP</string>
     <string name="layout_pip_home_sub">Pressing the system Home button in the player opens the PiP window.</string>
-    <string name="pip_unavailable">Picture-in-picture couldn't start on this device.</string>
+    <string name="pip_unavailable">Picture-in-picture could not start on this device.</string>
     <string name="nav_bar_toggle">Bottom bar / sidebar switch</string>
     <string name="layout_show_calendar">Show Calendar</string>
     <string name="layout_show_calendar_sub">Show Calendar in the sidebar and bottom bar. You can also reorder or hide it in Navigation tabs.</string>

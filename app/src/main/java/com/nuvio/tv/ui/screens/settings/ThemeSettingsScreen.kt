@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import kotlin.math.roundToInt
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -301,6 +302,19 @@ fun ThemeSettingsContent(
                     value = uiState.selectedFont.displayName,
                     onClick = { showFontDialog = true }
                 )
+                // Font size lives with the font picker (phone/tablet only;
+                // TV keeps the system size). Original = 100%.
+                if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+                    NamedSizeSettingsRow(
+                        title = stringResource(R.string.layout_font_size),
+                        subtitle = stringResource(R.string.layout_font_size_sub),
+                        percent = (uiState.phoneFontScale * 100).roundToInt(),
+                        stops = NamedSizeWidthStops,
+                        onSelectPercent = { percent ->
+                            viewModel.onEvent(ThemeSettingsEvent.SelectPhoneFontScale(percent / 100f))
+                        }
+                    )
+                }
                 SettingsActionRow(
                     title = stringResource(R.string.appearance_language),
                     subtitle = stringResource(R.string.appearance_language_subtitle),

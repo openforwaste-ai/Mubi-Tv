@@ -375,81 +375,51 @@ internal fun LayoutSidebarSection(
             )
         }
     }
-    // Navigation sizes. The bottom bar is phone/tablet only; sidebar sizes
-    // apply on every build (they drive the TV pill rail too).
+    // Navigation sizes (named stops; Original = the shipped 100%).
+    // Width and height are separate settings per bar. The bottom bar is
+    // phone/tablet only, the sidebar applies on phone/tablet, and the
+    // TV top bar has its own pair on TV builds. (Font size lives with
+    // the font picker in Appearance; PiP lives in Playback.)
     if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
-        SliderSettingsItem(
+        NamedSizeSettingsRow(
             title = stringResource(R.string.layout_bottom_bar_width),
-            value = (uiState.bottomBarWidthScale * 100).roundToInt(),
-            valueText = "${(uiState.bottomBarWidthScale * 100).roundToInt()}%",
-            minValue = 70,
-            maxValue = 160,
-            step = 5,
-            onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetBottomBarWidthScale(percent / 100f)) }
+            percent = (uiState.bottomBarWidthScale * 100).roundToInt(),
+            stops = NamedSizeWidthStops,
+            onSelectPercent = { percent -> onEvent(LayoutSettingsEvent.SetBottomBarWidthScale(percent / 100f)) }
         )
-        SliderSettingsItem(
+        NamedSizeSettingsRow(
             title = stringResource(R.string.layout_bottom_bar_height),
-            value = (uiState.bottomBarHeightScale * 100).roundToInt(),
-            valueText = "${(uiState.bottomBarHeightScale * 100).roundToInt()}%",
-            minValue = 70,
-            maxValue = 160,
-            step = 5,
-            onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetBottomBarHeightScale(percent / 100f)) }
+            percent = (uiState.bottomBarHeightScale * 100).roundToInt(),
+            stops = NamedSizeHeightStops,
+            onSelectPercent = { percent -> onEvent(LayoutSettingsEvent.SetBottomBarHeightScale(percent / 100f)) }
         )
-        SliderSettingsItem(
-            title = stringResource(R.string.layout_font_size),
-            subtitle = stringResource(R.string.layout_font_size_sub),
-            value = (uiState.phoneFontScale * 100).roundToInt(),
-            valueText = "${(uiState.phoneFontScale * 100).roundToInt()}%",
-            minValue = 85,
-            maxValue = 130,
-            step = 5,
-            onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetPhoneFontScale(percent / 100f)) }
+        NamedSizeSettingsRow(
+            title = stringResource(R.string.layout_sidebar_width),
+            percent = (uiState.sidebarWidthScale * 100).roundToInt(),
+            stops = NamedSizeWidthStops,
+            onSelectPercent = { percent -> onEvent(LayoutSettingsEvent.SetSidebarWidthScale(percent / 100f)) }
         )
-        // Picture-in-picture (mobilepip flavor only). The master switch
-        // gates everything: off hides the player PiP button and stops
-        // the Back/Home triggers.
-        if (com.nuvio.tv.ui.mobile.isPipFlavorBuild) {
-            SettingsToggleRow(
-                title = stringResource(R.string.layout_pip_enable),
-                subtitle = stringResource(R.string.layout_pip_enable_sub),
-                checked = uiState.pipEnabled,
-                onToggle = { onEvent(LayoutSettingsEvent.SetPipEnabled(!uiState.pipEnabled)) }
-            )
-            SettingsToggleRow(
-                title = stringResource(R.string.layout_pip_back),
-                subtitle = stringResource(R.string.layout_pip_back_sub),
-                checked = uiState.pipOnBack,
-                enabled = uiState.pipEnabled,
-                onToggle = { onEvent(LayoutSettingsEvent.SetPipOnBack(!uiState.pipOnBack)) }
-            )
-            SettingsToggleRow(
-                title = stringResource(R.string.layout_pip_home),
-                subtitle = stringResource(R.string.layout_pip_home_sub),
-                checked = uiState.pipOnHome,
-                enabled = uiState.pipEnabled,
-                onToggle = { onEvent(LayoutSettingsEvent.SetPipOnHome(!uiState.pipOnHome)) }
-            )
-        }
+        NamedSizeSettingsRow(
+            title = stringResource(R.string.layout_sidebar_height),
+            percent = (uiState.sidebarHeightScale * 100).roundToInt(),
+            stops = NamedSizeHeightStops,
+            onSelectPercent = { percent -> onEvent(LayoutSettingsEvent.SetSidebarHeightScale(percent / 100f)) }
+        )
     }
-    SliderSettingsItem(
-        title = stringResource(R.string.layout_sidebar_width),
-        value = (uiState.sidebarWidthScale * 100).roundToInt(),
-        valueText = "${(uiState.sidebarWidthScale * 100).roundToInt()}%",
-        minValue = 70,
-        maxValue = 160,
-        step = 5,
-        onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetSidebarWidthScale(percent / 100f)) }
-    )
-    SliderSettingsItem(
-        title = stringResource(R.string.layout_sidebar_height),
-        value = (uiState.sidebarHeightScale * 100).roundToInt(),
-        valueText = "${(uiState.sidebarHeightScale * 100).roundToInt()}%",
-        minValue = 70,
-        maxValue = 160,
-        step = 5,
-        onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetSidebarHeightScale(percent / 100f)) }
-    )
+    if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+        NamedSizeSettingsRow(
+            title = stringResource(R.string.layout_top_bar_width),
+            percent = (uiState.topBarWidthScale * 100).roundToInt(),
+            stops = NamedSizeWidthStops,
+            onSelectPercent = { percent -> onEvent(LayoutSettingsEvent.SetTopBarWidthScale(percent / 100f)) }
+        )
+        NamedSizeSettingsRow(
+            title = stringResource(R.string.layout_top_bar_height),
+            percent = (uiState.topBarHeightScale * 100).roundToInt(),
+            stops = NamedSizeHeightStops,
+            onSelectPercent = { percent -> onEvent(LayoutSettingsEvent.SetTopBarHeightScale(percent / 100f)) }
+        )
+    }
     // Navigation tabs: grip + arrows (or drag) to rearrange, switch to
     // show/hide — same tile pattern as the addon manager. The order drives
     // the TV top bar, the phone bottom bar and every sidebar style. At

@@ -304,7 +304,10 @@ internal fun LayoutPosterCardSection(
         PresetOption(stringResource(R.string.layout_preset_standard), 120),
         PresetOption(stringResource(R.string.layout_preset_balanced), 126),
         PresetOption(stringResource(R.string.layout_preset_comfort), 134),
-        PresetOption(stringResource(R.string.layout_preset_large), 140)
+        PresetOption(stringResource(R.string.layout_preset_large), 140),
+        PresetOption(stringResource(R.string.layout_preset_extra_large), 152),
+        PresetOption(stringResource(R.string.layout_preset_xx_large), 168),
+        PresetOption(stringResource(R.string.layout_preset_xxx_large), 188)
     )
     val radiusOptions = listOf(
         PresetOption(stringResource(R.string.layout_preset_sharp), 0),

@@ -47,6 +47,7 @@ import javax.inject.Inject
 @HiltViewModel
 class PlaybackSettingsViewModel @Inject constructor(
     private val playerSettingsDataStore: PlayerSettingsDataStore,
+    private val layoutPreferenceDataStore: com.nuvio.tv.data.local.LayoutPreferenceDataStore,
     private val deviceLocalPlayerPreferences: DeviceLocalPlayerPreferences,
     private val trailerSettingsDataStore: TrailerSettingsDataStore,
     private val addonRepository: AddonRepository,
@@ -60,6 +61,10 @@ class PlaybackSettingsViewModel @Inject constructor(
     val transparentLetterbox: Flow<Boolean> = deviceLocalPlayerPreferences.transparentLetterbox
     val zeroDoviLevel5: Flow<Boolean> = deviceLocalPlayerPreferences.zeroDoviLevel5
     val releaseDecoderOnBackground: Flow<Boolean> = deviceLocalPlayerPreferences.releaseDecoderOnBackground
+    // Picture-in-picture (mobilepip flavor only; honoured there only).
+    val pipEnabled: Flow<Boolean> = layoutPreferenceDataStore.pipEnabled
+    val pipOnBack: Flow<Boolean> = layoutPreferenceDataStore.pipOnBack
+    val pipOnHome: Flow<Boolean> = layoutPreferenceDataStore.pipOnHome
     val trailerSettings: Flow<TrailerSettings> = trailerSettingsDataStore.settings
     val torrentSettingsFlow: Flow<TorrentSettingsData> = torrentSettings.settings
     val torrentCacheState: StateFlow<TorrentCacheState> = torrentService.cacheState
@@ -198,6 +203,18 @@ class PlaybackSettingsViewModel @Inject constructor(
 
     suspend fun setReleaseDecoderOnBackground(enabled: Boolean) {
         deviceLocalPlayerPreferences.setReleaseDecoderOnBackground(enabled)
+    }
+
+    suspend fun setPipEnabled(enabled: Boolean) {
+        layoutPreferenceDataStore.setPipEnabled(enabled)
+    }
+
+    suspend fun setPipOnBack(enabled: Boolean) {
+        layoutPreferenceDataStore.setPipOnBack(enabled)
+    }
+
+    suspend fun setPipOnHome(enabled: Boolean) {
+        layoutPreferenceDataStore.setPipOnHome(enabled)
     }
 
     suspend fun setSkipIntroEnabled(enabled: Boolean) {

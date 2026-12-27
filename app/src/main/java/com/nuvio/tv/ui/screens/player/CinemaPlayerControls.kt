@@ -209,7 +209,7 @@ internal fun CinemaPlayerControls(
                     viewModel = viewModel,
                     chapters = uiState.chapters,
                     showChapterTitle = uiState.showChapterTitle,
-                    paused = !uiState.isPlaying && !uiState.isExoBufferingWithPlayIntent,
+                    paused = !uiState.isPlaying && !uiState.isExoBufferingWithPlayIntent && !uiState.isSeekBuffering,
                     dimmed = onTray || onButtons || menu != null,
                     scrubbing = scrubbing,
                     onScrubbing = { scrubbing = it },

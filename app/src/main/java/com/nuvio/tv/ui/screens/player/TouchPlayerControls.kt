@@ -1068,8 +1068,13 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             // its last settled (non-buffering) state; a real play/pause
             // press still lands once buffering ends.
             var displayedPlaying by remember { mutableStateOf(state.isPlaying) }
-            LaunchedEffect(state.isPlaying, state.isBuffering) {
-                if (!state.isBuffering) displayedPlaying = state.isPlaying
+            LaunchedEffect(state.isPlaying, state.isBuffering, state.isExoBufferingWithPlayIntent, state.isSeekBuffering) {
+                // Frozen during buffering, during play-intent buffering, and
+                // during seek-caused buffering (engines report isPlaying=false
+                // mid-seek even though playback continues).
+                if (!state.isBuffering && !state.isExoBufferingWithPlayIntent && !state.isSeekBuffering) {
+                    displayedPlaying = state.isPlaying
+                }
             }
             BigPlayPause(displayedPlaying, buttonSize = if (compact) 64.dp else 84.dp, modifier = Modifier.then(if (tvBuild) Modifier.focusRequester(playFocusRequester) else Modifier), tvBuild = tvBuild) { send(PlayerEvent.OnPlayPause) }
             if (state.skipButtonEnabled) {

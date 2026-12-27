@@ -730,11 +730,11 @@ open class MainActivity : ComponentActivity() {
                 val phoneFontUserScale = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
                     1f
                 } else {
-                    phoneFontScale.coerceIn(0.85f, 1.30f)
+                    phoneFontScale.coerceIn(0.70f, 2.00f)
                 }
                 // Symbols/pills follow at a damped rate (about half the
                 // text delta) so doubling the font never doubles chrome.
-                val phoneUiScale = (1f + (phoneFontUserScale - 1f) * 0.55f).coerceIn(0.92f, 1.17f)
+                val phoneUiScale = (1f + (phoneFontUserScale - 1f) * 0.55f).coerceIn(0.88f, 1.45f)
                 val clampedFontScaleDensity = remember(systemDensity, phoneFontUserScale) {
                     Density(
                         density = systemDensity.density,
@@ -1338,6 +1338,16 @@ open class MainActivity : ComponentActivity() {
                             val bottomBarHeightScale by layoutPreferenceDataStore.bottomBarHeightScale.collectAsState(1f)
                             val sidebarWidthScale by layoutPreferenceDataStore.sidebarWidthScale.collectAsState(1f)
                             val sidebarHeightScale by layoutPreferenceDataStore.sidebarHeightScale.collectAsState(1f)
+                            val topBarWidthScale by layoutPreferenceDataStore.topBarWidthScale.collectAsState(1f)
+                            val topBarHeightScale by layoutPreferenceDataStore.topBarHeightScale.collectAsState(1f)
+                            // Sidebar width follows how many nav symbols are
+                            // shown: hiding tabs narrows the panel a touch
+                            // (factor is exactly 1 when everything is shown).
+                            val navVisibleFraction = remember(visibleDrawerItems.size, hiddenSidebarRoutes) {
+                                val total = visibleDrawerItems.size + hiddenSidebarRoutes.size
+                                if (total <= 0) 1f else (visibleDrawerItems.size.toFloat() / total).coerceIn(0f, 1f)
+                            }
+                            val effectiveSidebarWidthScale = sidebarWidthScale * (0.92f + 0.08f * navVisibleFraction)
                             val pillItems = if (showPillToggle) {
                                 com.nuvio.tv.ui.mobile.withBarToggle(
                                     visibleDrawerItems,
@@ -1400,8 +1410,10 @@ open class MainActivity : ComponentActivity() {
                                         activeProfileAvatarImageUrl = activeProfileAvatarImageUrl,
                                         showProfileSelector = profiles.size > 1,
                                         onSwitchProfile = handleSwitchProfile,
-                                        sidebarWidthScale = sidebarWidthScale,
+                                        sidebarWidthScale = effectiveSidebarWidthScale,
                                         sidebarHeightScale = sidebarHeightScale,
+                                        topBarWidthScale = topBarWidthScale,
+                                        topBarHeightScale = topBarHeightScale,
                                         startExpanded = touch && isTvDevice && mainUiPrefs.cinemaLayout && !pillOn,
                                         onNavigate = { if (!it.startsWith("action:")) optimisticRoute = it },
                                         onExitApp = handleExitApp
@@ -1416,8 +1428,10 @@ open class MainActivity : ComponentActivity() {
                                         drawerItems = if (navTouch && !pillOn && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) com.nuvio.tv.ui.mobile.withBarToggle(visibleDrawerItems, sidebarTabOrder, hiddenSidebarRoutes, "Bottom bar", com.nuvio.tv.ui.mobile.BottomBarGlyph) else visibleDrawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         sidebarCollapsed = sidebarCollapsed,
-                                        sidebarWidthScale = sidebarWidthScale,
+                                        sidebarWidthScale = effectiveSidebarWidthScale,
                                         sidebarHeightScale = sidebarHeightScale,
+                                        topBarWidthScale = topBarWidthScale,
+                                        topBarHeightScale = topBarHeightScale,
                                         hideBuiltInHeaders = false,
                                         activeProfileName = activeProfile?.name ?: "",
                                         activeProfileColorHex = activeProfile?.avatarColorHex ?: "#1E88E5",
@@ -1788,6 +1802,8 @@ private fun LegacySidebarScaffold(
     onNavigate: (String) -> Unit,
     sidebarWidthScale: Float = 1f,
     sidebarHeightScale: Float = 1f,
+    topBarWidthScale: Float = 1f,
+    topBarHeightScale: Float = 1f,
     onExitApp: () -> Unit
 ) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -2143,6 +2159,8 @@ private fun LegacySidebarScaffold(
                         pendingContentFocusTransfer = currentRoute == item.route
                     },
                     hazeState = topBarHazeState,
+                    widthScale = topBarWidthScale,
+                    heightScale = topBarHeightScale,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(end = 20.dp, top = 14.dp)
@@ -2205,7 +2223,7 @@ private fun LegacySidebarButton(
     Card(
         onClick = onClick,
         modifier = modifier
-            .height(NuvioComponents.tokens.sidebar.itemHeight * heightScale)
+            .height(NuvioComponents.tokens.sidebar.itemHeight * (1f + (heightScale.coerceIn(0.7f, 1.75f) - 1f) * 0.6f))
             .graphicsLayer {
                 scaleX = itemScale
                 scaleY = itemScale
@@ -2305,6 +2323,8 @@ private fun ModernSidebarScaffold(
     startExpanded: Boolean = false,
     sidebarWidthScale: Float = 1f,
     sidebarHeightScale: Float = 1f,
+    topBarWidthScale: Float = 1f,
+    topBarHeightScale: Float = 1f,
     onExitApp: () -> Unit
 ) {
     val showSidebar = currentRoute in rootRoutes
@@ -2825,6 +2845,8 @@ private fun ModernSidebarScaffold(
                     },
                     onItemFocused = { focusedDrawerIndex = it },
                     hazeState = topBarHazeState,
+                    widthScale = topBarWidthScale,
+                    heightScale = topBarHeightScale,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(end = 20.dp, top = 14.dp)

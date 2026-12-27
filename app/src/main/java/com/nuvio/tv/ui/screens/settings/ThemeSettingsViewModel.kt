@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.ThemeDataStore
 import com.nuvio.tv.data.repository.MemberAccessRepository
 import com.nuvio.tv.domain.model.AppFont
@@ -32,6 +33,7 @@ data class ThemeSettingsUiState(
     val customThemeGradientEnabled: Boolean = false,
     val availableThemes: List<AppTheme> = availableAppThemes(CosmeticEntitlements.None),
     val selectedFont: AppFont = AppFont.INTER,
+    val phoneFontScale: Float = 1f,
     val availableFonts: List<AppFont> = AppFont.entries.toList(),
     val amoledMode: Boolean = false,
     val amoledSurfacesMode: Boolean = false,
@@ -43,6 +45,7 @@ sealed class ThemeSettingsEvent {
     data class SelectTheme(val theme: AppTheme) : ThemeSettingsEvent()
     data class SaveCustomTheme(val colors: CustomThemeColors) : ThemeSettingsEvent()
     data class SelectFont(val font: AppFont) : ThemeSettingsEvent()
+    data class SelectPhoneFontScale(val scale: Float) : ThemeSettingsEvent()
     data class ToggleAmoledMode(val enabled: Boolean) : ThemeSettingsEvent()
     data class ToggleAmoledSurfacesMode(val enabled: Boolean) : ThemeSettingsEvent()
     data class SelectSettingsUiStyle(val style: SettingsUiStyle) : ThemeSettingsEvent()
@@ -52,6 +55,7 @@ sealed class ThemeSettingsEvent {
 @HiltViewModel
 class ThemeSettingsViewModel @Inject constructor(
     private val themeDataStore: ThemeDataStore,
+    private val layoutPreferenceDataStore: LayoutPreferenceDataStore,
     private val memberAccessRepository: MemberAccessRepository,
     private val appIconManager: AppIconManager
 ) : ViewModel() {
@@ -94,6 +98,15 @@ class ThemeSettingsViewModel @Inject constructor(
                             customThemeGradientEnabled = gradientEnabled,
                             availableThemes = availableThemes
                         )
+                    }
+                }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.phoneFontScale
+                .distinctUntilChanged()
+                .collectLatest { scale ->
+                    _uiState.update { state ->
+                        if (state.phoneFontScale == scale) state else state.copy(phoneFontScale = scale)
                     }
                 }
         }
@@ -144,6 +157,7 @@ class ThemeSettingsViewModel @Inject constructor(
             is ThemeSettingsEvent.SelectTheme -> selectTheme(event.theme)
             is ThemeSettingsEvent.SaveCustomTheme -> saveCustomTheme(event.colors)
             is ThemeSettingsEvent.SelectFont -> selectFont(event.font)
+            is ThemeSettingsEvent.SelectPhoneFontScale -> selectPhoneFontScale(event.scale)
             is ThemeSettingsEvent.ToggleAmoledMode -> setAmoledMode(event.enabled)
             is ThemeSettingsEvent.ToggleAmoledSurfacesMode -> setAmoledSurfacesMode(event.enabled)
             is ThemeSettingsEvent.SelectSettingsUiStyle -> selectSettingsUiStyle(event.style)
@@ -173,6 +187,14 @@ class ThemeSettingsViewModel @Inject constructor(
         if (_uiState.value.selectedFont == font) return
         viewModelScope.launch {
             themeDataStore.setFont(font)
+        }
+    }
+
+    private fun selectPhoneFontScale(scale: Float) {
+        val clamped = scale.coerceIn(0.70f, 2.00f)
+        if (_uiState.value.phoneFontScale == clamped) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setPhoneFontScale(clamped)
         }
     }
 

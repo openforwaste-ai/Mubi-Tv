@@ -52,6 +52,8 @@ data class LayoutSettingsUiState(
     val bottomBarHeightScale: Float = 1f,
     val sidebarWidthScale: Float = 1f,
     val sidebarHeightScale: Float = 1f,
+    val topBarWidthScale: Float = 1f,
+    val topBarHeightScale: Float = 1f,
     val hiddenSidebarRoutes: Set<String> = emptySet(),
     val sidebarTabOrder: List<String> = emptyList(),
     val phoneFontScale: Float = 1f,
@@ -129,6 +131,8 @@ sealed class LayoutSettingsEvent {
     data class SetBottomBarHeightScale(val scale: Float) : LayoutSettingsEvent()
     data class SetSidebarWidthScale(val scale: Float) : LayoutSettingsEvent()
     data class SetSidebarHeightScale(val scale: Float) : LayoutSettingsEvent()
+    data class SetTopBarWidthScale(val scale: Float) : LayoutSettingsEvent()
+    data class SetTopBarHeightScale(val scale: Float) : LayoutSettingsEvent()
     data class SetSidebarTabHidden(val route: String, val hidden: Boolean) : LayoutSettingsEvent()
     data class SetSidebarTabOrder(val order: List<String>) : LayoutSettingsEvent()
     data class SetPhoneFontScale(val scale: Float) : LayoutSettingsEvent()
@@ -276,6 +280,16 @@ class LayoutSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             layoutPreferenceDataStore.sidebarHeightScale.distinctUntilChanged().collectLatest { value ->
                 updateUiStateIfChanged { it.copy(sidebarHeightScale = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.topBarWidthScale.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(topBarWidthScale = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.topBarHeightScale.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(topBarHeightScale = value) }
             }
         }
         viewModelScope.launch {
@@ -585,6 +599,8 @@ class LayoutSettingsViewModel @Inject constructor(
             is LayoutSettingsEvent.SetBottomBarHeightScale -> setBottomBarHeightScale(event.scale)
             is LayoutSettingsEvent.SetSidebarWidthScale -> setSidebarWidthScale(event.scale)
             is LayoutSettingsEvent.SetSidebarHeightScale -> setSidebarHeightScale(event.scale)
+            is LayoutSettingsEvent.SetTopBarWidthScale -> setTopBarWidthScale(event.scale)
+            is LayoutSettingsEvent.SetTopBarHeightScale -> setTopBarHeightScale(event.scale)
             is LayoutSettingsEvent.SetSidebarTabHidden -> setSidebarTabHidden(event.route, event.hidden)
             is LayoutSettingsEvent.SetSidebarTabOrder -> setSidebarTabOrder(event.order)
             is LayoutSettingsEvent.SetPhoneFontScale -> setPhoneFontScale(event.scale)
@@ -776,6 +792,20 @@ class LayoutSettingsViewModel @Inject constructor(
         }
     }
 
+    private fun setTopBarWidthScale(scale: Float) {
+        if (_uiState.value.topBarWidthScale == scale) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setTopBarWidthScale(scale)
+        }
+    }
+
+    private fun setTopBarHeightScale(scale: Float) {
+        if (_uiState.value.topBarHeightScale == scale) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setTopBarHeightScale(scale)
+        }
+    }
+
     private fun setSidebarTabHidden(route: String, hidden: Boolean) {
         val current = _uiState.value.hiddenSidebarRoutes
         val updated = if (hidden) current + route else current - route
@@ -793,7 +823,7 @@ class LayoutSettingsViewModel @Inject constructor(
     }
 
     private fun setPhoneFontScale(scale: Float) {
-        val clamped = scale.coerceIn(0.85f, 1.30f)
+        val clamped = scale.coerceIn(0.70f, 2.00f)
         if (_uiState.value.phoneFontScale == clamped) return
         viewModelScope.launch {
             layoutPreferenceDataStore.setPhoneFontScale(clamped)

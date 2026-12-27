@@ -1758,6 +1758,7 @@ fun PlayerScreen(
         // of the entire PlayerScreen.
         PlayerBufferingIndicator(
             isBuffering = uiState.isBuffering && !postPlayRecommendationState.isVisible,
+            suppressForSeek = uiState.isSeekBuffering,
             showLoadingOverlay = uiState.showLoadingOverlay,
             isTorrentStream = uiState.isTorrentStream,
             torrentBufferingMessage = uiState.torrentBufferingMessage,
@@ -5351,12 +5352,16 @@ private fun formatSubtitleDelay(delayMs: Int): String {
 private fun PlayerBufferingIndicator(
     isBuffering: Boolean,
     showLoadingOverlay: Boolean,
+    suppressForSeek: Boolean = false,
     isTorrentStream: Boolean,
     torrentBufferingMessage: String?,
     torrentBufferingProgress: Float,
     modifier: Modifier = Modifier
 ) {
-    if (!isBuffering || showLoadingOverlay) return
+    // Seek-caused buffering (+/-10s, scrub) keeps the last frame silently:
+    // no centre spinner flash. Real stalls still show it once the seek
+    // flag clears (READY never came / failsafe timeout).
+    if (!isBuffering || showLoadingOverlay || suppressForSeek) return
 
     Box(
         modifier = modifier.fillMaxSize(),
