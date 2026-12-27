@@ -880,6 +880,22 @@ internal fun PlayerRuntimeController.cancelStallWatchdog() {
 /** Tiny skip past the buffered edge to force Media3 to cancel the in-flight Range request. */
 private val STALL_WATCHDOG_SKIP_PAST_BUFFERED_MS = PlayerStallWatchdogPolicy.SKIP_PAST_BUFFERED_MS
 
+/**
+     * Test-build after-playback failover (ClipBox-style): a source that
+     * stalls after its first frame hands over to the next source at
+     * the same position instead of buffering forever. Gated to the
+     * test build; regular builds keep the seek/restart remedies only.
+     */
+private fun PlayerRuntimeController.tryStallSourceFallback(): Boolean {
+    if (!isMobileTestBuild || !hasRenderedFirstFrame || userPausedManually || isInBackground) {
+        return false
+    }
+    return tryFallbackToNextSourceAfterError(
+        context.getString(com.nuvio.tv.R.string.player_error_source_stalled),
+        force = true
+    )
+}
+
 /** Re-seeks past the buffered edge when bufferedPosition stops advancing during buffering. */
 internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
     if (stallWatchdogJob?.isActive == true) return
@@ -916,6 +932,11 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                         durationMs = livePlayer.duration,
                         stalledForMs = stalledForMs,
                         isInBackground = isInBackground,
+                        thresholdMs = if (isMobileTestBuild) {
+                            8_000L
+                        } else {
+                            PlayerRuntimeController.STALL_WATCHDOG_THRESHOLD_MS
+                        },
                     )
                 )
             ) {
@@ -933,6 +954,7 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                             "during STATE_BUFFERING (playhead=${livePlayer.currentPosition.coerceAtLeast(0L)}); " +
                             "skipping self-seek because duration is unknown"
                     )
+                    if (tryStallSourceFallback()) return@launch
                     return@launch
                 }
                 PlayerStallWatchdogPolicy.Decision.SkipBufferedNotAhead -> {
@@ -947,9 +969,9 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                     // forever; restart the stream at the seek target once.
                     val seekTarget = lastSeekTargetMs
                     val seekAgeMs = android.os.SystemClock.elapsedRealtime() - lastSeekAtElapsedMs
-                    if (seekTarget > 0L && seekAgeMs in 0L..120_000L &&
+                    val seekRestarted = seekTarget > 0L && seekAgeMs in 0L..120_000L &&
                         seekRestartAttemptedTargetMs != seekTarget && currentStreamUrl.isNotBlank()
-                    ) {
+                    if (seekRestarted) {
                         seekRestartAttemptedTargetMs = seekTarget
                         val startPaused = !livePlayer.playWhenReady
                         Log.w(
@@ -959,6 +981,7 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                         _uiState.update { it.copy(pendingSeekPosition = seekTarget) }
                         reinitializeCurrentStream(startPaused = startPaused)
                     }
+                    if (!seekRestarted && tryStallSourceFallback()) return@launch
                     return@launch
                 }
                 PlayerStallWatchdogPolicy.Decision.SkipTargetNotForward -> {
@@ -968,6 +991,7 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                             "during STATE_BUFFERING (playhead=${livePlayer.currentPosition.coerceAtLeast(0L)}); " +
                             "skipping self-seek because target is not forward"
                     )
+                    if (tryStallSourceFallback()) return@launch
                     return@launch
                 }
                 is PlayerStallWatchdogPolicy.Decision.SeekPastBufferedEdge -> {

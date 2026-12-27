@@ -1481,6 +1481,35 @@ class StreamAutoPlaySelectorTest {
         assertFalse(StreamAutoPlaySelector.isInstantPlayStream(torrent, maxQuality = "ANY"))
     }
 
+    @Test
+    fun `below HD is true for sub-HD and CAM but false for HD and torrent releases`() {
+        val subHd = stream(
+            addonName = "Plugin",
+            url = "https://example.com/movie-480p.m3u8",
+            name = "Movie 480p WEB-DL"
+        )
+        val cam = stream(
+            addonName = "Plugin",
+            url = "https://example.com/movie-cam.m3u8",
+            name = "Movie 1080p CAM"
+        )
+        val hd = stream(
+            addonName = "Plugin",
+            url = "https://example.com/movie-720p.m3u8",
+            name = "Movie 720p"
+        )
+        val torrent = stream(
+            addonName = "Torrentio",
+            name = "Movie 2160p BluRay 2.5GB",
+            infoHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
+
+        assertTrue(StreamAutoPlaySelector.isBelowHd(subHd))
+        assertTrue(StreamAutoPlaySelector.isBelowHd(cam))
+        assertFalse(StreamAutoPlaySelector.isBelowHd(hd))
+        assertFalse(StreamAutoPlaySelector.isBelowHd(torrent))
+    }
+
     private fun stream(
         addonName: String,
         url: String? = null,

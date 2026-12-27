@@ -536,6 +536,14 @@ object StreamAutoPlaySelector {
     }
 
     /**
+     * Below the HD floor (sub-720p, or a CAM-class release) -- ClipBox
+     * does not start a below-HD picture while a server that can bring
+     * HD is still answering; callers defer it briefly instead.
+     */
+    fun isBelowHd(stream: Stream): Boolean =
+        stream.toBestMatchCandidate(0).tier < 1
+
+    /**
      * HLS delivery: an .m3u8 URL/filename, or an explicit HLS label.
      * Adaptive HLS plays lag-free and usually carries the best
      * bitrate ladder, so it ranks above progressive files at the

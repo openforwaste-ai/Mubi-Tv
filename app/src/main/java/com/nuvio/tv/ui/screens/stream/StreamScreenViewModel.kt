@@ -1133,7 +1133,15 @@ class StreamScreenViewModel @Inject constructor(
                         // should not add to it.
                         val deferTorrentProbe = isMobileTestBuild && probe.isTorrent() &&
                             android.os.SystemClock.elapsedRealtime() - searchStartedAtMs < 6_000L
-                        if (!deferTorrentProbe && (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe) ||
+                        // ClipBox-style: do not start a below-HD picture
+                        // while an HD-capable source may still be
+                        // answering -- defer briefly (bounded), then the
+                        // normal grace/selection takes the best arrived.
+                        val deferSubHdProbe = isMobileTestBuild &&
+                            StreamAutoPlaySelector.isBelowHd(probe) &&
+                            android.os.SystemClock.elapsedRealtime() - searchStartedAtMs < 4_000L
+                        val deferProbe = deferTorrentProbe || deferSubHdProbe
+                        if (!deferProbe && (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe) ||
                             (isMobileTestBuild && StreamAutoPlaySelector.isTopQualityForEarlyPlay(
                                 probe,
                                 playerSettings.streamAutoPlayMaxQuality
@@ -1152,7 +1160,7 @@ class StreamScreenViewModel @Inject constructor(
                                 !probe.isTorrent())
                         )) {
                             goodEnoughEarlyPlayStream = probe
-                        } else if (!deferTorrentProbe && firstRegexMatchAtMs == null) {
+                        } else if (!deferProbe && firstRegexMatchAtMs == null) {
                             firstRegexMatchAtMs = android.os.SystemClock.elapsedRealtime()
                         }
                     }
