@@ -170,16 +170,19 @@ class AddonPreferences @Inject constructor(
     /**
      * Fast torrent-source addons seeded only in the experimental test
      * build (mobiletest flavour; see seedMobileTestFastAddonsIfNeeded).
-     * Torrentio and the ElfHosted Comet both serve streams from their
-     * root manifest without any per-user configuration. The
-     * MediaFusion/AIOStreams root manifests are deliberately not
-     * listed: the former returns no streams and the latter declares
-     * no resources until a personal config (debrid/Usenet service)
-     * is generated for them.
+     * Torrentio, the ElfHosted Comet and the Midnight MediaFusion all serve streams from their
+     * root manifest without any per-user configuration. For
+     * MediaFusion the Midnight public instance is seeded instead
+     * of ElfHosted's: ElfHosted's root manifest returns no streams
+     * (its public instance also has P2P off), while Midnight's
+     * root manifest serves P2P streams (Zilean/DMM) with no config.
+     * AIOStreams is not listed: its root manifest declares no
+     * resources until a personal config is generated for it.
      */
     private val mobileTestFastAddonUrls = listOf(
         "https://torrentio.strem.fun",
-        "https://comet.elfhosted.com"
+        "https://comet.elfhosted.com",
+        "https://mediafusionfortheweebs.midnightignite.me"
     )
 
     /**
