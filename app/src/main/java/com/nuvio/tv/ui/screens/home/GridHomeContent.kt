@@ -470,7 +470,7 @@ fun GridHomeContent(
                 start = NuvioTheme.spacing.xxxl,
                 end = NuvioTheme.spacing.xl,
                 top = topPadding,
-                bottom = NuvioTheme.spacing.xxl
+                bottom = NuvioTheme.spacing.xxl + if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) 88.dp else 0.dp
             ),
             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)

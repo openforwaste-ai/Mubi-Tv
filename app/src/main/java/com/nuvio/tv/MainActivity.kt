@@ -719,10 +719,23 @@ open class MainActivity : ComponentActivity() {
                     defaultBringIntoViewSpec
                 }
                 val systemDensity = LocalDensity.current
-                val clampedFontScaleDensity = remember(systemDensity) {
+                val phoneFontScale by layoutPreferenceDataStore.phoneFontScale.collectAsState(1f)
+                // Phone/tablet text scaling: the user's in‑app font size
+                // multiplies the (already clamped) system font scale so
+                // text grows everywhere — home, settings, player. TV
+                // builds keep exactly the previous behaviour.
+                val phoneFontUserScale = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+                    1f
+                } else {
+                    phoneFontScale.coerceIn(0.85f, 1.30f)
+                }
+                // Symbols/pills follow at a damped rate (about half the
+                // text delta) so doubling the font never doubles chrome.
+                val phoneUiScale = (1f + (phoneFontUserScale - 1f) * 0.55f).coerceIn(0.92f, 1.17f)
+                val clampedFontScaleDensity = remember(systemDensity, phoneFontUserScale) {
                     Density(
                         density = systemDensity.density,
-                        fontScale = systemDensity.fontScale.coerceAtMost(MAX_SUPPORTED_FONT_SCALE)
+                        fontScale = systemDensity.fontScale.coerceAtMost(MAX_SUPPORTED_FONT_SCALE) * phoneFontUserScale
                     )
                 }
                 val highlighterEnabled = BuildConfig.IS_DEBUG_BUILD && mainUiPrefs.composeHighlighterEnabled
@@ -740,6 +753,7 @@ open class MainActivity : ComponentActivity() {
                     com.nuvio.tv.ui.components.LocalLibraryMembershipLookup provides libraryMembershipLookup,
                     com.nuvio.tv.ui.theme.LocalCinemaStyle provides mainUiPrefs.cinemaLayout,
                     LocalDensity provides clampedFontScaleDensity,
+                    com.nuvio.tv.ui.mobile.LocalPhoneUiScale provides phoneUiScale,
                     LocalBringIntoViewSpec provides bringIntoViewSpec,
                     LocalFastHorizontalNavigationEnabled provides mainUiPrefs.fastHorizontalNavigationEnabled,
                     LocalRecompositionHighlighterEnabled provides highlighterEnabled,
@@ -1315,7 +1329,6 @@ open class MainActivity : ComponentActivity() {
                             val bottomBarHeightScale by layoutPreferenceDataStore.bottomBarHeightScale.collectAsState(1f)
                             val sidebarWidthScale by layoutPreferenceDataStore.sidebarWidthScale.collectAsState(1f)
                             val sidebarHeightScale by layoutPreferenceDataStore.sidebarHeightScale.collectAsState(1f)
-                            val threeButtonNav = remember { com.nuvio.tv.ui.mobile.isThreeButtonNavigation(context) }
                             if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild && navTouch && (currentRoute in rootRoutes && currentRoute != Screen.Settings.route || currentRoute == Screen.Detail.route)) {
                                 com.nuvio.tv.ui.mobile.IconPillNav(
                                     items = visibleDrawerItems,
@@ -1336,7 +1349,6 @@ open class MainActivity : ComponentActivity() {
                                     },
                                     modifier = Modifier
                                         .align(if (pillOn) androidx.compose.ui.Alignment.BottomCenter else androidx.compose.ui.Alignment.BottomStart)
-                                        .then(if (threeButtonNav) Modifier.navigationBarsPadding() else Modifier)
                                         .zIndex(10f)
                                 )
                             }

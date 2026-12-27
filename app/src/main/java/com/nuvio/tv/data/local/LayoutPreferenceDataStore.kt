@@ -103,6 +103,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val sidebarWidthScaleKey = floatPreferencesKey("sidebar_width_scale")
     private val sidebarHeightScaleKey = floatPreferencesKey("sidebar_height_scale")
     private val hiddenSidebarRoutesKey = stringSetPreferencesKey("hidden_sidebar_routes")
+    private val phoneFontScaleKey = floatPreferencesKey("phone_font_scale")
     private val sidebarTabOrderKey = stringPreferencesKey("sidebar_tab_order")
     private val modernSidebarEnabledKey = booleanPreferencesKey("modern_sidebar_enabled")
     private val legacyModernSidebarEnabledKey = booleanPreferencesKey("glass_sidepanel_enabled")
@@ -289,6 +290,11 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     val sidebarTabOrder: Flow<List<String>> = profileFlow { prefs ->
         prefs[sidebarTabOrderKey]?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
+    }
+
+    /** Phone/tablet only text scale (TV builds ignore it). */
+    val phoneFontScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[phoneFontScaleKey] ?: 1f).coerceIn(0.85f, 1.30f)
     }
 
     val modernSidebarEnabled: Flow<Boolean> = profileFlow { prefs ->
@@ -728,6 +734,10 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     suspend fun setSidebarTabOrder(order: List<String>) {
         store().edit { prefs -> prefs[sidebarTabOrderKey] = order.joinToString(",") }
+    }
+
+    suspend fun setPhoneFontScale(scale: Float) {
+        store().edit { prefs -> prefs[phoneFontScaleKey] = scale.coerceIn(0.85f, 1.30f) }
     }
 
     suspend fun setModernSidebarEnabled(enabled: Boolean) {

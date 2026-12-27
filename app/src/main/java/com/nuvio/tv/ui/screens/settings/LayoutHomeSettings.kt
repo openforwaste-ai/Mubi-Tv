@@ -396,6 +396,16 @@ internal fun LayoutSidebarSection(
             step = 5,
             onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetBottomBarHeightScale(percent / 100f)) }
         )
+        SliderSettingsItem(
+            title = stringResource(R.string.layout_font_size),
+            subtitle = stringResource(R.string.layout_font_size_sub),
+            value = (uiState.phoneFontScale * 100).roundToInt(),
+            valueText = "${(uiState.phoneFontScale * 100).roundToInt()}%",
+            minValue = 85,
+            maxValue = 130,
+            step = 5,
+            onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetPhoneFontScale(percent / 100f)) }
+        )
     }
     SliderSettingsItem(
         title = stringResource(R.string.layout_sidebar_width),

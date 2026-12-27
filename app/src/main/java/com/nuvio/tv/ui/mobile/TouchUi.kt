@@ -21,6 +21,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -146,6 +148,14 @@ fun withBottomBarToggle(items: List<DrawerItem>): List<DrawerItem> {
     return items + toggle
 }
 
+/**
+ * Damped phone UI scale derived from the font‑size setting: symbols and
+ * pill paddings grow/shrink at roughly half the text rate so a doubled
+ * font never doubles the chrome. Phone/tablet builds only; TV defaults
+ * to 1f (no provider value set there).
+ */
+val LocalPhoneUiScale = compositionLocalOf { 1f }
+
 val SidebarGlyph: ImageVector by lazy {
     ImageVector.Builder("Sidebar", 24.dp, 24.dp, 24f, 24f).apply {
         path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f) {
@@ -177,10 +187,16 @@ fun IconPillNav(
     if (!expanded) return
     val wScale = widthScale.coerceIn(0.7f, 1.6f)
     val hScale = heightScale.coerceIn(0.7f, 1.6f)
+    val uiScale = LocalPhoneUiScale.current.coerceIn(0.9f, 1.2f)
+    val effW = wScale * uiScale
+    val effH = hScale * uiScale
     Row(
-        modifier.padding(12.dp).clip(RoundedCornerShape(50)).background(Color(0xF01E1E20))
+        // Always respect the system navigation bar inset (3-button or
+        // gesture) so the pill can never clash with the system buttons,
+        // regardless of detection heuristics or page history.
+        modifier.navigationBarsPadding().padding(12.dp * uiScale).clip(RoundedCornerShape(50)).background(Color(0xF01E1E20))
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 6.dp * wScale, vertical = 6.dp * hScale),
+            .padding(horizontal = 6.dp * effW, vertical = 6.dp * effH),
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -188,12 +204,12 @@ fun IconPillNav(
             val on = item.route == selected
             Row(
                 Modifier.clip(RoundedCornerShape(50)).background(if (on) Color.White else Color.Transparent)
-                    .clickable { onClick(item.route) }.padding(horizontal = 14.dp * wScale, vertical = 10.dp * hScale),
+                    .clickable { onClick(item.route) }.padding(horizontal = 14.dp * effW, vertical = 10.dp * effH),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PillIcon(item, if (on) Color.Black else Color.White, Modifier.size(22.dp * hScale))
+                PillIcon(item, if (on) Color.Black else Color.White, Modifier.size(22.dp * effH))
                 if (on) {
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(8.dp * uiScale))
                     Text(item.label, color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Normal)
                 }
             }
@@ -201,9 +217,9 @@ fun IconPillNav(
         if (showToggle) {
             Row(
                 Modifier.clip(RoundedCornerShape(50))
-                    .clickable(onClick = onToggle).padding(horizontal = 14.dp * wScale, vertical = 10.dp * hScale),
+                    .clickable(onClick = onToggle).padding(horizontal = 14.dp * effW, vertical = 10.dp * effH),
                 verticalAlignment = Alignment.CenterVertically
-            ) { Icon(SidebarGlyph, null, Modifier.size(22.dp * hScale), Color.White) }
+            ) { Icon(SidebarGlyph, null, Modifier.size(22.dp * effH), Color.White) }
         }
     }
 }

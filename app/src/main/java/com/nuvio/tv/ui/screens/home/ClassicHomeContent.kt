@@ -928,7 +928,7 @@ fun ClassicHomeContent(
             )),
         contentPadding = PaddingValues(
             top = if (heroVisible) NuvioTheme.spacing.none else if (cinema) 80.dp else NuvioTheme.spacing.xl,
-            bottom = if (cinema) 5.dp else NuvioTheme.spacing.xl
+            bottom = if (cinema) 5.dp else if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) NuvioTheme.spacing.xl + 88.dp else NuvioTheme.spacing.xl
         ),
         // Cinema rows end with their own gap.
         verticalArrangement = Arrangement.spacedBy(if (cinema) NuvioTheme.spacing.none else NuvioTheme.spacing.xxl)

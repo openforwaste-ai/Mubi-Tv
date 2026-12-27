@@ -3,6 +3,7 @@
 package com.nuvio.tv.ui.screens.settings
 
 import com.nuvio.tv.ui.theme.CinemaGlyphs
+import com.nuvio.tv.ui.mobile.LocalPhoneUiScale
 
 import com.nuvio.tv.ui.components.cinemaFill
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
@@ -789,6 +790,7 @@ internal fun SettingsToggleRow(
     expandSubtitleOnFocus: Boolean = false
 ) {
     val cinema = LocalCinemaStyle.current
+    val uiScale = LocalPhoneUiScale.current
     val helpBeside = cinema && LocalSettingsHelp.current != null
     val contentAlpha = if (enabled) 1f else 0.4f
     var isFocused by remember { mutableStateOf(false) }
@@ -801,7 +803,7 @@ internal fun SettingsToggleRow(
         },
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = if (cinema) CinemaRowHeight else 62.dp)
+            .heightIn(min = (if (cinema) CinemaRowHeight else 62.dp) * uiScale)
             .focusProperties { canFocus = enabled }
             .semantics {
                 if (!enabled) disabled()
@@ -823,7 +825,7 @@ internal fun SettingsToggleRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = if (cinema) 15.dp else 18.dp, vertical = if (cinema) 7.dp else NuvioTheme.spacing.md),
+                .padding(horizontal = if (cinema) 15.dp else 18.dp, vertical = (if (cinema) 7.dp else NuvioTheme.spacing.md) * uiScale),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -843,7 +845,7 @@ internal fun SettingsToggleRow(
                             imageVector = titleTrailingIcon,
                             contentDescription = null,
                             tint = titleTrailingIconTint.copy(alpha = contentAlpha),
-                            modifier = Modifier.size(NuvioTheme.spacing.lg)
+                            modifier = Modifier.size(NuvioTheme.spacing.lg * uiScale)
                         )
                     }
                 }
@@ -885,6 +887,7 @@ internal fun SettingsActionRow(
     valueColor: Color = NuvioTheme.colors.TextSecondary
 ) {
     val cinema = LocalCinemaStyle.current
+    val uiScale = LocalPhoneUiScale.current
     val helpBeside = cinema && LocalSettingsHelp.current != null
     val contentAlpha = if (enabled) 1f else 0.4f
     var isFocused by remember { mutableStateOf(false) }
@@ -916,8 +919,8 @@ internal fun SettingsActionRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = if (cinema) CinemaRowHeight else 62.dp)
-                .padding(horizontal = if (cinema) 15.dp else 18.dp, vertical = if (cinema) 7.dp else NuvioTheme.spacing.md),
+                .heightIn(min = (if (cinema) CinemaRowHeight else 62.dp) * uiScale)
+                .padding(horizontal = if (cinema) 15.dp else 18.dp, vertical = (if (cinema) 7.dp else NuvioTheme.spacing.md) * uiScale),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (leadingRawIconRes != null) {
@@ -950,7 +953,7 @@ internal fun SettingsActionRow(
                             imageVector = titleTrailingIcon,
                             contentDescription = null,
                             tint = titleTrailingIconTint.copy(alpha = contentAlpha),
-                            modifier = Modifier.size(NuvioTheme.spacing.lg)
+                            modifier = Modifier.size(NuvioTheme.spacing.lg * uiScale)
                         )
                     }
                 }
@@ -1348,6 +1351,7 @@ internal fun SettingsTogglePill(
         CinemaSwitchValue(checked, alpha)
         return
     }
+    val uiScale = LocalPhoneUiScale.current
     val zen = isFlatSettingsStyle()
     val trackColor = when {
         zen && checked -> NuvioTheme.colors.Secondary.copy(alpha = 0.9f * alpha)
@@ -1361,8 +1365,8 @@ internal fun SettingsTogglePill(
     }
     Box(
         modifier = Modifier
-            .width(46.dp)
-            .height(NuvioTheme.spacing.xl)
+            .width(46.dp * uiScale)
+            .height(NuvioTheme.spacing.xl * uiScale)
             .clip(RoundedCornerShape(SettingsPillRadius))
             .background(trackColor)
             .padding(NuvioTheme.spacing.xxs),
@@ -1370,7 +1374,7 @@ internal fun SettingsTogglePill(
     ) {
         Box(
             modifier = Modifier
-                .size(20.dp)
+                .size(20.dp * uiScale)
                 .clip(CircleShape)
                 .background(knobColor)
         )
