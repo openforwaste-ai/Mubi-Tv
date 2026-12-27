@@ -20,7 +20,6 @@
     <application>
         <activity
             android:name=".MainActivity"
-            android:supportsPictureInPicture="true"
-            tools:replace="supportsPictureInPicture" />
+            android:supportsPictureInPicture="true" />
     </application>
 </manifest>

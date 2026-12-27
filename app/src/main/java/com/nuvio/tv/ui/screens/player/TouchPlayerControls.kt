@@ -92,6 +92,8 @@ import com.nuvio.tv.ui.mobile.isPipFlavorBuild
 import com.nuvio.tv.ui.mobile.TouchUiBridge
 import com.nuvio.tv.ui.mobile.PipGlyph
 import com.nuvio.tv.ui.mobile.enterPipMode
+import android.widget.Toast
+import com.nuvio.tv.R
 import com.nuvio.tv.ui.screens.detail.formatReleaseDate
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import androidx.tv.material3.Icon
@@ -614,9 +616,12 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // The system back gesture closes the player (or a settings panel first);
     // in true fullscreen it exits fullscreen first, like the reference.
     androidx.activity.compose.BackHandler(enabled = !panelOpen) {
-        // PiP flavor option: Back opens the PiP window instead of leaving.
-        if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value && TouchUiBridge.pipOnBack.value) {
-            activity?.let { enterPipMode(it) }
+        // PiP flavor option: Back opens the PiP window instead of leaving
+        // (falls through to the normal exit if PiP refuses to start).
+        val pipEntered = isPipFlavorBuild && TouchUiBridge.pipEnabled.value && TouchUiBridge.pipOnBack.value &&
+            (activity?.let { enterPipMode(it) } == true)
+        if (pipEntered) {
+            // PiP window is up; stay in the player underneath.
         } else if (offlineStallVisible || !isFullscreen) {
             // With the no-connection popup up, back must leave the player, not just fullscreen.
             onExit()
@@ -1277,7 +1282,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         // floats the playing video in a resizable PiP window.
                         if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value) {
                             BarIcon(PipGlyph, "Picture-in-picture", tvBuild = tvBuild) {
-                                activity?.let { enterPipMode(it) }
+                                val entered = activity?.let { enterPipMode(it) } == true
+                                if (!entered) {
+                                    Toast.makeText(context, R.string.pip_unavailable, Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                         BarIcon(

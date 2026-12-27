@@ -273,7 +273,7 @@ android {
         create("mobilepip") {
             dimension = "distribution"
             applicationId = "com.mubi.tv.mobilepip"
-            resValue("string", "app_name", "Mubi TV Mobile PiP")
+            resValue("string", "app_name", "mubi tv")
             buildConfigField("boolean", "IS_PIP_BUILD", "true")
             buildConfigField("boolean", "FEATURE_PLUGINS_ENABLED", "true")
             buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")

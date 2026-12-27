@@ -204,7 +204,6 @@ val PipGlyph: ImageVector by lazy {
  */
 fun enterPipMode(activity: Activity): Boolean {
     if (activity.isInPictureInPictureMode) return true
-    if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
     val params = PictureInPictureParams.Builder()
         .setAspectRatio(Rational(16, 9))
         .apply {
@@ -213,7 +212,13 @@ fun enterPipMode(activity: Activity): Boolean {
             }
         }
         .build()
-    return runCatching { activity.enterPictureInPictureMode(params) }.getOrDefault(false)
+    if (runCatching { activity.enterPictureInPictureMode(params) }.getOrDefault(false)) return true
+    // Fallback: minimal params — some OEMs reject the seamless-resize
+    // combination even though plain PiP entry works.
+    val fallback = PictureInPictureParams.Builder()
+        .setAspectRatio(Rational(16, 9))
+        .build()
+    return runCatching { activity.enterPictureInPictureMode(fallback) }.getOrDefault(false)
 }
 
 /**
