@@ -39,6 +39,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -149,6 +150,21 @@ fun PluginScreenContent(
     var repoPendingDeletion by remember { mutableStateOf<PluginRepository?>(null) }
     var repoRefocusRequester by remember { mutableStateOf<FocusRequester?>(null) }
     var hasEnteredQrMode by remember { mutableStateOf(false) }
+
+    // Repositories in their displayed order drive both the
+    // per-repository colour dots and the provider ordering below:
+    // enabled providers first (grouped by repository order), then
+    // disabled providers grouped by repository order.
+    val orderedRepositories = uiState.repositories.sortedBy { if (it.type.name == "EXTERNAL_DEX") 1 else 0 }
+    val repositoryIndexById = orderedRepositories.withIndex().associate { (index, repo) -> repo.id to index }
+    val originalIndexById = uiState.scrapers.withIndex().associate { it.value.id to it.index }
+    val orderedScrapers = uiState.scrapers.sortedWith(
+        compareBy<ScraperInfo>(
+            { if (it.enabled) 0 else 1 },
+            { repositoryIndexById[it.repositoryId] ?: Int.MAX_VALUE },
+            { originalIndexById[it.id] ?: Int.MAX_VALUE }
+        )
+    )
 
     LaunchedEffect(repoPendingDeletion) {
         if (repoPendingDeletion != null) {
@@ -291,10 +307,11 @@ fun PluginScreenContent(
                 }
             }
 
-            items(uiState.repositories.sortedBy { if (it.type.name == "EXTERNAL_DEX") 1 else 0 }, key = { it.id }) { repo ->
+            items(orderedRepositories, key = { it.id }) { repo ->
                 val repoScrapers = uiState.scrapers.filter { it.repositoryId == repo.id }
                 RepositoryCard(
                     repository = repo,
+                    colorDot = repositoryColorForIndex(repositoryIndexById[repo.id] ?: 0),
                     repoScrapers = repoScrapers,
                     onRefresh = { viewModel.onEvent(PluginUiEvent.RefreshRepository(repo.id)) },
                     onRemove = { repoPendingDeletion = repo },
@@ -318,9 +335,10 @@ fun PluginScreenContent(
                     )
                 }
 
-                items(uiState.scrapers, key = { it.id }) { scraper ->
+                items(orderedScrapers, key = { it.id }) { scraper ->
                     ScraperCard(
                         scraper = scraper,
+                        colorDot = repositoryIndexById[scraper.repositoryId]?.let { repositoryColorForIndex(it) },
                         onToggle = { enabled ->
                             viewModel.onEvent(PluginUiEvent.ToggleScraper(scraper.id, enabled))
                         },
@@ -1177,6 +1195,7 @@ private fun ConfirmScraperEnableDialog(
 @Composable
 private fun RepositoryCard(
     repository: PluginRepository,
+    colorDot: Color? = null,
     repoScrapers: List<ScraperInfo>,
     onRefresh: () -> Unit,
     onRemove: () -> Unit,
@@ -1253,6 +1272,13 @@ private fun RepositoryCard(
                 horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (colorDot != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(color = colorDot, shape = CircleShape)
+                    )
+                }
                 if (repoScrapers.isNotEmpty()) {
                     Surface(
                         onClick = { onToggleAll(!anyEnabled) },
@@ -1345,6 +1371,7 @@ private fun RepositoryCard(
 @Composable
 private fun ScraperCard(
     scraper: ScraperInfo,
+    colorDot: Color? = null,
     onToggle: (Boolean) -> Unit,
     onTest: () -> Unit,
     isTesting: Boolean,
@@ -1427,6 +1454,13 @@ private fun ScraperCard(
                     horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (colorDot != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(4.dp)
+                                .background(color = colorDot, shape = CircleShape)
+                        )
+                    }
                     // Test button
                     Button(
                         onClick = onTest,
@@ -1573,6 +1607,31 @@ private fun ScraperCard(
         }
     }
 }
+
+/**
+ * Light, high-visibility colours assigned to repositories by their
+ * position in the displayed repository list (first repository gets
+ * white, second sky, and so on). Every plugin of a repository uses
+ * its repository's colour. Colours cycle if there are more
+ * repositories than palette entries.
+ */
+private val RepositoryColorPalette = listOf(
+    Color(0xFFFFFFFF),
+    Color(0xFF7DD3FC),
+    Color(0xFF86EFAC),
+    Color(0xFFFDA4AF),
+    Color(0xFFC4B5FD),
+    Color(0xFFFCD34D),
+    Color(0xFF5EEAD4),
+    Color(0xFFF9A8D4),
+    Color(0xFFFDBA74),
+    Color(0xFFA5B4FC),
+    Color(0xFFFCA5A5),
+    Color(0xFFBEF264)
+)
+
+private fun repositoryColorForIndex(index: Int): Color =
+    RepositoryColorPalette[((index % RepositoryColorPalette.size) + RepositoryColorPalette.size) % RepositoryColorPalette.size]
 
 @Composable
 private fun TypeBadge(type: String) {
