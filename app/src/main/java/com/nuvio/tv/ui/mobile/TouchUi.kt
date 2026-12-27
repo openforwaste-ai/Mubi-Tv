@@ -263,13 +263,17 @@ fun openPipPermissionSettings(activity: Activity): Boolean {
  * missing PiP support from a generic rejection so the UI can guide the
  * user instead of failing silently.
  *
- * Direct entry only. This must never move the task to the background
- * hoping the system converts it to PiP afterwards: when the system
- * declines that conversion the user lands on the launcher (the app
- * "closes") and the player's stop lifecycle then pauses/releases
- * playback. Auto-enter remains available for genuine user-leave
- * transitions (Home button, see [publishAutoEnterPipParams]) where
- * the user is leaving anyway and a refusal costs nothing.
+ * Direct entry first. Some OEM builds (notably Lenovo ZUI tablets)
+ * refuse direct entry for this app even with the PiP permission
+ * allowed (verified on device: feature true, op allowed, resumed,
+ * focused -- entry still refused), so as a last resort this
+ * publishes seamless auto-enter params and moves the task back,
+ * then *verifies*: if PiP did not engage shortly after, the task
+ * is brought forward again and the params cleared instead of
+ * stranding the user on the launcher. (An earlier version of this
+ * fallback lacked the verification -- and PiP params were cleared
+ * on every mode-change(false), racing the pending transition --
+ * which is how a PiP tap used to close the app.)
  */
 fun enterPipMode(activity: Activity): PipEntryResult {
     if (activity.isInPictureInPictureMode) return PipEntryResult.ENTERED
@@ -302,8 +306,46 @@ fun enterPipMode(activity: Activity): PipEntryResult {
             return PipEntryResult.ENTERED
         }
     }
+    // Last resort (Android 12+): seamless auto-enter via a
+    // manufactured user-leave transition. Only attempted when the
+    // params publish cleanly, and always verified afterwards --
+    // see scheduleAutoEnterVerification.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && publishAutoEnterPipParams(activity)) {
+        if (runCatching { activity.moveTaskToBack(true) }.getOrDefault(false)) {
+            scheduleAutoEnterVerification(activity)
+            return PipEntryResult.ENTERED
+        }
+        clearAutoEnterPipParams(activity)
+    }
     Log.w("TouchUi", "enterPipMode: direct PiP entry refused by system")
     return PipEntryResult.FAILED
+}
+
+private val pipAutoEnterToken = Any()
+
+/**
+ * Verifies a moveTaskToBack auto-enter attempt: if PiP engaged, do
+ * nothing (MainActivity tracks the mode change and clears the
+ * params on actual PiP exit). If it did not, bring the task back
+ * to the front and drop the published params, so a refused PiP
+ * never strands the user on the launcher.
+ */
+private fun scheduleAutoEnterVerification(activity: Activity) {
+    val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    handler.removeCallbacksAndMessages(pipAutoEnterToken)
+    val check = Runnable {
+        if (activity.isInPictureInPictureMode || activity.isFinishing || activity.isDestroyed) {
+            return@Runnable
+        }
+        runCatching {
+            activity.getSystemService(android.app.ActivityManager::class.java)
+                ?.appTasks
+                ?.firstOrNull { it.taskId == activity.taskId }
+                ?.moveToFront()
+        }
+        clearAutoEnterPipParams(activity)
+    }
+    handler.postDelayed(check, pipAutoEnterToken, 2_500L)
 }
 
 /**
