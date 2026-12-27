@@ -103,6 +103,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val sidebarWidthScaleKey = floatPreferencesKey("sidebar_width_scale")
     private val sidebarHeightScaleKey = floatPreferencesKey("sidebar_height_scale")
     private val hiddenSidebarRoutesKey = stringSetPreferencesKey("hidden_sidebar_routes")
+    private val sidebarTabOrderKey = stringPreferencesKey("sidebar_tab_order")
     private val modernSidebarEnabledKey = booleanPreferencesKey("modern_sidebar_enabled")
     private val legacyModernSidebarEnabledKey = booleanPreferencesKey("glass_sidepanel_enabled")
     private val modernSidebarBlurEnabledKey = booleanPreferencesKey("modern_sidebar_blur_enabled")
@@ -284,6 +285,10 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     val hiddenSidebarRoutes: Flow<Set<String>> = profileFlow { prefs ->
         prefs[hiddenSidebarRoutesKey] ?: emptySet()
+    }
+
+    val sidebarTabOrder: Flow<List<String>> = profileFlow { prefs ->
+        prefs[sidebarTabOrderKey]?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
     }
 
     val modernSidebarEnabled: Flow<Boolean> = profileFlow { prefs ->
@@ -719,6 +724,10 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     suspend fun setHiddenSidebarRoutes(routes: Set<String>) {
         store().edit { prefs -> prefs[hiddenSidebarRoutesKey] = routes }
+    }
+
+    suspend fun setSidebarTabOrder(order: List<String>) {
+        store().edit { prefs -> prefs[sidebarTabOrderKey] = order.joinToString(",") }
     }
 
     suspend fun setModernSidebarEnabled(enabled: Boolean) {

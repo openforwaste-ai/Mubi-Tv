@@ -11,6 +11,7 @@ import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.screens.home.cinema.LocalCinemaPlace
 import com.nuvio.tv.ui.screens.home.cinema.CinemaPlace
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import com.nuvio.tv.ui.screens.home.cinema.LocalCinemaProfile
 import com.nuvio.tv.ui.screens.home.cinema.CinemaProfile
 import com.nuvio.tv.ui.util.isRtlLayout
@@ -242,6 +243,7 @@ import dev.chrisbanes.haze.hazeSource
 import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1132,6 +1134,7 @@ open class MainActivity : ComponentActivity() {
                     val strNavCalendar = stringResource(R.string.nav_calendar)
                     val strNavSettings = stringResource(R.string.nav_settings)
                     val hiddenSidebarRoutes by layoutPreferenceDataStore.hiddenSidebarRoutes.collectAsState(emptySet())
+                    val sidebarTabOrder by layoutPreferenceDataStore.sidebarTabOrder.collectAsState(emptyList())
                     val drawerItems = remember(
                         strNavHome,
                         strNavDiscover,
@@ -1207,9 +1210,19 @@ open class MainActivity : ComponentActivity() {
                             )
                         }
                     }
-                    val visibleDrawerItems = remember(drawerItems, hiddenSidebarRoutes) {
-                        val filtered = drawerItems.filterNot { it.route in hiddenSidebarRoutes }
-                        if (filtered.isEmpty()) drawerItems else filtered
+                    val orderedDrawerItems = remember(drawerItems, sidebarTabOrder) {
+                        if (sidebarTabOrder.isEmpty()) {
+                            drawerItems
+                        } else {
+                            drawerItems.sortedBy { item ->
+                                val orderIndex = sidebarTabOrder.indexOf(item.route)
+                                if (orderIndex < 0) Int.MAX_VALUE else orderIndex
+                            }
+                        }
+                    }
+                    val visibleDrawerItems = remember(orderedDrawerItems, hiddenSidebarRoutes) {
+                        val filtered = orderedDrawerItems.filterNot { it.route in hiddenSidebarRoutes }
+                        if (filtered.isEmpty()) orderedDrawerItems else filtered
                     }
                     val selectedDrawerRoute = visibleDrawerItems.firstOrNull { item ->
                         currentRoute == item.route || currentRoute?.startsWith("${item.route}/") == true
@@ -1615,6 +1628,89 @@ private fun SidebarFocusRecoveryEffect(
     }
 }
 
+/**
+ * TV Home shortcut: holding the remote's Left key for 2.5 seconds at a
+ * left dead end (e.g. the first poster of a row, where a Left tap goes
+ * nowhere) moves focus up to the top navigation bar without scrolling
+ * the page. The shortcut only arms when the press *starts* at a dead
+ * end — detected by probing Left focus movement and immediately
+ * restoring it — so holding Left mid-row (10th poster) keeps walking
+ * left through the row exactly as before and never jumps to the bar.
+ * Hero stepping (Play / + / i and hero paging) is untouched because the
+ * probe returns the event unconsumed in every non-armed case. Once the
+ * jump fires, Left repeats are swallowed until key-up so the still-held
+ * button cannot walk focus off the bar. TV builds, Home route only.
+ */
+@Composable
+private fun Modifier.tvLongLeftFocusToTopBar(
+    enabled: Boolean,
+    isRtl: Boolean,
+    topBarRequester: () -> FocusRequester?
+): Modifier {
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val enabledState = rememberUpdatedState(enabled)
+    val requesterState = rememberUpdatedState(topBarRequester)
+    val isRtlState = rememberUpdatedState(isRtl)
+    var holdJob by remember { mutableStateOf<Job?>(null) }
+    var triggered by remember { mutableStateOf(false) }
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            holdJob?.cancel()
+            holdJob = null
+            triggered = false
+        }
+    }
+    return this.onPreviewKeyEvent { event ->
+        if (!enabledState.value) return@onPreviewKeyEvent false
+        val edgeKey = if (isRtlState.value) Key.DirectionRight else Key.DirectionLeft
+        if (event.key != edgeKey) return@onPreviewKeyEvent false
+        if (triggered) {
+            if (event.type == KeyEventType.KeyUp) triggered = false
+            return@onPreviewKeyEvent true
+        }
+        when (event.type) {
+            KeyEventType.KeyUp -> {
+                holdJob?.cancel()
+                holdJob = null
+                false
+            }
+            KeyEventType.KeyDown -> {
+                if (event.nativeKeyEvent.repeatCount > 0 || TvNavFocusHub.topBarHasFocus) {
+                    // Auto-repeat traversal (mid-row hold) and presses
+                    // inside the bar itself are never the shortcut.
+                    false
+                } else {
+                    val probeDirection = if (isRtlState.value) FocusDirection.Right else FocusDirection.Left
+                    val restoreDirection = if (isRtlState.value) FocusDirection.Left else FocusDirection.Right
+                    val canMoveLeft = focusManager.moveFocus(probeDirection)
+                    if (canMoveLeft) {
+                        // Not at a dead end: put focus back and let the
+                        // press behave exactly as a normal Left tap/hold.
+                        focusManager.moveFocus(restoreDirection)
+                        false
+                    } else {
+                        // Left dead end: arm the 2.5s hold. The press
+                        // itself still flows to the content (which stays
+                        // put), and key-up before the delay cancels.
+                        holdJob?.cancel()
+                        holdJob = scope.launch {
+                            delay(2500)
+                            val target = requesterState.value()
+                            if (target != null && runCatching { target.requestFocus() }.isSuccess) {
+                                triggered = true
+                            }
+                            holdJob = null
+                        }
+                        false
+                    }
+                }
+            }
+            else -> false
+        }
+    }
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun LegacySidebarScaffold(
@@ -1888,6 +1984,18 @@ private fun LegacySidebarScaffold(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(
+                    Modifier.tvLongLeftFocusToTopBar(
+                        enabled = com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
+                            showSidebar &&
+                            currentRoute == Screen.Home.route,
+                        isRtl = isRtl,
+                        topBarRequester = {
+                            drawerItemFocusRequesters[selectedDrawerRoute]
+                                ?: drawerItemFocusRequesters[Screen.Home.route]
+                        }
+                    )
+                )
                 .onPreviewKeyEvent { keyEvent ->
                     // Long-press Back on a root route directly opens the sidebar,
                     // bypassing the "scroll row to start" BackHandler in home content.
@@ -1966,8 +2074,8 @@ private fun LegacySidebarScaffold(
                         pendingContentFocusTransfer = currentRoute == item.route
                     },
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 14.dp)
+                        .align(Alignment.TopEnd)
+                        .padding(end = 20.dp, top = 14.dp)
                 )
             }
         }
@@ -2346,6 +2454,18 @@ private fun ModernSidebarScaffold(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .then(
+                Modifier.tvLongLeftFocusToTopBar(
+                    enabled = com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
+                        showSidebar &&
+                        currentRoute == Screen.Home.route,
+                    isRtl = isRtl,
+                    topBarRequester = {
+                        drawerItemFocusRequesters[selectedDrawerRoute]
+                            ?: drawerItemFocusRequesters[Screen.Home.route]
+                    }
+                )
+            )
             .onPreviewKeyEvent { keyEvent ->
                 // Consume all Back key events after long-press until released,
                 // preventing the exit-app BackHandler from firing during the hold.
@@ -2623,8 +2743,8 @@ private fun ModernSidebarScaffold(
                     },
                     onItemFocused = { focusedDrawerIndex = it },
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 14.dp)
+                        .align(Alignment.TopEnd)
+                        .padding(end = 20.dp, top = 14.dp)
                 )
             } else if (
                 !sidebarCollapsed &&

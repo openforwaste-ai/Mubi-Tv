@@ -53,6 +53,7 @@ data class LayoutSettingsUiState(
     val sidebarWidthScale: Float = 1f,
     val sidebarHeightScale: Float = 1f,
     val hiddenSidebarRoutes: Set<String> = emptySet(),
+    val sidebarTabOrder: List<String> = emptyList(),
     val modernSidebarEnabled: Boolean = false,
     val modernSidebarBlurEnabled: Boolean = false,
     val modernLandscapePostersEnabled: Boolean = false,
@@ -125,6 +126,7 @@ sealed class LayoutSettingsEvent {
     data class SetSidebarWidthScale(val scale: Float) : LayoutSettingsEvent()
     data class SetSidebarHeightScale(val scale: Float) : LayoutSettingsEvent()
     data class SetSidebarTabHidden(val route: String, val hidden: Boolean) : LayoutSettingsEvent()
+    data class SetSidebarTabOrder(val order: List<String>) : LayoutSettingsEvent()
     data class SetModernSidebarEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetModernSidebarBlurEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetModernLandscapePostersEnabled(val enabled: Boolean) : LayoutSettingsEvent()
@@ -271,6 +273,11 @@ class LayoutSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             layoutPreferenceDataStore.hiddenSidebarRoutes.distinctUntilChanged().collectLatest { value ->
                 updateUiStateIfChanged { it.copy(hiddenSidebarRoutes = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.sidebarTabOrder.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(sidebarTabOrder = value) }
             }
         }
         viewModelScope.launch {
@@ -551,6 +558,7 @@ class LayoutSettingsViewModel @Inject constructor(
             is LayoutSettingsEvent.SetSidebarWidthScale -> setSidebarWidthScale(event.scale)
             is LayoutSettingsEvent.SetSidebarHeightScale -> setSidebarHeightScale(event.scale)
             is LayoutSettingsEvent.SetSidebarTabHidden -> setSidebarTabHidden(event.route, event.hidden)
+            is LayoutSettingsEvent.SetSidebarTabOrder -> setSidebarTabOrder(event.order)
             is LayoutSettingsEvent.SetModernSidebarEnabled -> setModernSidebarEnabled(event.enabled)
             is LayoutSettingsEvent.SetModernSidebarBlurEnabled -> setModernSidebarBlurEnabled(event.enabled)
             is LayoutSettingsEvent.SetModernLandscapePostersEnabled -> setModernLandscapePostersEnabled(event.enabled)
@@ -742,6 +750,13 @@ class LayoutSettingsViewModel @Inject constructor(
         if (updated == current) return
         viewModelScope.launch {
             layoutPreferenceDataStore.setHiddenSidebarRoutes(updated)
+        }
+    }
+
+    private fun setSidebarTabOrder(order: List<String>) {
+        if (_uiState.value.sidebarTabOrder == order) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setSidebarTabOrder(order)
         }
     }
 

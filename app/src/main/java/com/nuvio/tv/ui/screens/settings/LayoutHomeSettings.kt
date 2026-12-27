@@ -4,6 +4,19 @@ package com.nuvio.tv.ui.screens.settings
 
 import kotlin.math.roundToInt
 import com.nuvio.tv.ui.navigation.Screen
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.ToggleableState
+import com.nuvio.tv.ui.components.TvReorderList
+import com.nuvio.tv.ui.components.tvKeyClick
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -228,6 +241,100 @@ internal fun LayoutHomeContentSection(
     }
 }
 
+/**
+ * One navigation-tab tile (addon-tile pattern): grip to pick up / drop
+ * for rearranging, switch to show or hide the tab.
+ */
+@Composable
+private fun SidebarTabTile(
+    label: String,
+    visible: Boolean,
+    isMoving: Boolean,
+    toggleEnabled: Boolean,
+    onStartMove: () -> Unit,
+    onConfirmMove: () -> Unit,
+    onToggle: () -> Unit
+) {
+    val shape = RoundedCornerShape(NuvioTheme.radii.md)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (isMoving) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard, shape)
+            .border(
+                if (isMoving) 2.dp else 1.dp,
+                if (isMoving) NuvioTheme.colors.FocusRing else Color.Transparent,
+                shape
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val gripLabel = stringResource(R.string.cd_reorder)
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (isMoving) NuvioTheme.colors.Secondary else Color.Transparent, CircleShape)
+                .focusProperties { canFocus = true }
+                .tvKeyClick { if (isMoving) onConfirmMove() else onStartMove() }
+                .clickable { if (isMoving) onConfirmMove() else onStartMove() }
+                .semantics {
+                    role = Role.Button
+                    contentDescription = gripLabel
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                CinemaGlyphs.Grip,
+                contentDescription = null,
+                tint = if (isMoving) NuvioTheme.colors.OnSecondary else NuvioTheme.colors.TextSecondary
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
+            color = if (visible) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary,
+            modifier = Modifier.weight(1f)
+        )
+        SidebarTabSwitch(checked = visible, enabled = toggleEnabled, onToggle = onToggle)
+    }
+}
+
+@Composable
+private fun SidebarTabSwitch(checked: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(50)
+    val alpha = if (enabled) 1f else 0.4f
+    Box(
+        Modifier
+            .size(width = 48.dp, height = 28.dp)
+            .clip(shape)
+            .background(
+                if (checked) Color.White.copy(alpha = alpha) else Color.White.copy(alpha = 0.18f * alpha),
+                shape
+            )
+            .border(2.dp, if (focused) Color.White else Color.Transparent, shape)
+            .focusProperties { canFocus = true }
+            .onFocusChanged { focused = it.isFocused }
+            .tvKeyClick(enabled = enabled) { onToggle() }
+            .clickable(enabled = enabled) { onToggle() }
+            .semantics {
+                role = Role.Switch
+                toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+            }
+            .padding(4.dp),
+        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
+    ) {
+        Box(
+            Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(if (checked) Color.Black.copy(alpha = alpha) else Color.White.copy(alpha = 0.85f * alpha), CircleShape)
+        )
+    }
+}
+
 @Composable
 internal fun LayoutSidebarSection(
     uiState: LayoutSettingsUiState,
@@ -308,8 +415,10 @@ internal fun LayoutSidebarSection(
         step = 5,
         onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetSidebarHeightScale(percent / 100f)) }
     )
-    // Sidebar tabs: hide the destinations that are not used. Applies to
-    // every sidebar style and build variant; at least one tab stays shown.
+    // Navigation tabs: grip + arrows (or drag) to rearrange, switch to
+    // show/hide — same tile pattern as the addon manager. The order drives
+    // the TV top bar, the phone bottom bar and every sidebar style. At
+    // least one tab always stays shown.
     val sidebarTabItems = listOf(
         Screen.Home.route to stringResource(R.string.nav_home),
         Screen.Discover.route to stringResource(R.string.nav_discover),
@@ -317,30 +426,57 @@ internal fun LayoutSidebarSection(
         Screen.LiveTv.route to stringResource(R.string.nav_live_tv),
         Screen.Library.route to stringResource(R.string.nav_library),
         Screen.History.route to stringResource(R.string.nav_history),
+        Screen.Calendar.route to stringResource(R.string.nav_calendar),
         Screen.Settings.route to stringResource(R.string.nav_settings)
-    )
-    val hiddenTabs = uiState.hiddenSidebarRoutes
-    val calendarTabShown = !uiState.hideCalendar
-    val visibleTabCount = sidebarTabItems.count { it.first !in hiddenTabs } +
-        if (calendarTabShown && Screen.Calendar.route !in hiddenTabs) 1 else 0
-    sidebarTabItems.forEach { (route, label) ->
-        val tabVisible = route !in hiddenTabs
-        SettingsToggleRow(
-            title = label,
-            subtitle = null,
-            checked = tabVisible,
-            enabled = tabVisible || visibleTabCount > 1,
-            onToggle = { onEvent(LayoutSettingsEvent.SetSidebarTabHidden(route, tabVisible)) }
-        )
+    ).filter { (route, _) -> route != Screen.Calendar.route || !uiState.hideCalendar }
+    val tabOrder = uiState.sidebarTabOrder
+    val effectiveTabItems = if (tabOrder.isEmpty()) {
+        sidebarTabItems
+    } else {
+        sidebarTabItems.sortedBy { (route, _) ->
+            val orderIndex = tabOrder.indexOf(route)
+            if (orderIndex < 0) Int.MAX_VALUE else orderIndex
+        }
     }
-    if (calendarTabShown) {
-        val route = Screen.Calendar.route
+    var draftTabItems by remember(tabOrder, uiState.hideCalendar) { mutableStateOf(effectiveTabItems) }
+    var movingTabKey by remember { mutableStateOf<String?>(null) }
+    val hiddenTabs = uiState.hiddenSidebarRoutes
+    val visibleTabCount = effectiveTabItems.count { it.first !in hiddenTabs }
+    TvReorderList(
+        items = draftTabItems,
+        key = { it.first },
+        canMove = { movingTabKey == null },
+        movingKey = movingTabKey,
+        onStartMove = { movingTabKey = it },
+        onMoveBy = { route, direction ->
+            val from = draftTabItems.indexOfFirst { it.first == route }
+            val to = (from + direction).coerceIn(draftTabItems.indices)
+            if (from >= 0 && to != from) {
+                draftTabItems = draftTabItems.toMutableList().apply { add(to, removeAt(from)) }
+                to
+            } else {
+                from.takeIf { it >= 0 }
+            }
+        },
+        onConfirmMove = {
+            onEvent(LayoutSettingsEvent.SetSidebarTabOrder(draftTabItems.map { it.first }))
+            movingTabKey = null
+        },
+        onCancelMove = {
+            draftTabItems = effectiveTabItems
+            movingTabKey = null
+        },
+        modifier = Modifier.heightIn(max = 560.dp),
+        rowSpacing = NuvioTheme.spacing.sm
+    ) { (route, label), isMoving, onStartMove, onConfirmMove ->
         val tabVisible = route !in hiddenTabs
-        SettingsToggleRow(
-            title = stringResource(R.string.nav_calendar),
-            subtitle = null,
-            checked = tabVisible,
-            enabled = tabVisible || visibleTabCount > 1,
+        SidebarTabTile(
+            label = label,
+            visible = tabVisible,
+            isMoving = isMoving,
+            toggleEnabled = (tabVisible || visibleTabCount > 1) && movingTabKey == null,
+            onStartMove = onStartMove,
+            onConfirmMove = onConfirmMove,
             onToggle = { onEvent(LayoutSettingsEvent.SetSidebarTabHidden(route, tabVisible)) }
         )
     }
