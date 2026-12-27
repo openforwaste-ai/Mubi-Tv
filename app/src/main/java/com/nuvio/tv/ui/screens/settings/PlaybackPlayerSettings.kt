@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.settings
 
+import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -178,6 +179,7 @@ private fun AutoSkipToggle(
 @Composable
 internal fun PlaybackPlayerInterfaceSection(
     settings: PlayerSettings,
+    playerControlsScale: Float = 1f,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit
 ) {
@@ -223,6 +225,14 @@ internal fun PlaybackPlayerInterfaceSection(
         value = "${settings.skipButtonLengthSeconds}s",
         enabled = internalPlayer && settings.skipButtonEnabled,
         onClick = { onOpenDialog(PlaybackDialog.SKIP_BUTTON_LENGTH) }
+    )
+    NamedSizeSettingsRow(
+        title = stringResource(R.string.playback_controls_size),
+        subtitle = stringResource(R.string.playback_controls_size_sub),
+        percent = (playerControlsScale * 100).roundToInt(),
+        stops = NamedSizeWidthStops,
+        onSelectPercent = { percent -> onUpdate { setPlayerControlsScale(percent / 100f) } },
+        enabled = internalPlayer
     )
     SettingsToggleRow(
         title = stringResource(R.string.playback_parental_guide),

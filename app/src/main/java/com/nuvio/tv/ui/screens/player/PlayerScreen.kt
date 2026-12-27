@@ -1657,6 +1657,10 @@ fun PlayerScreen(
             // top, detail/episodes panel laid out below it in normal flow
             // (always visible, independently scrollable). TV: full-screen only.
             LaunchedEffect(Unit) { viewModel.loadEpisodes() }
+            CompositionLocalProvider(
+                com.nuvio.tv.ui.mobile.LocalPlayerControlsScale provides
+                    uiState.playerControlsScale.coerceIn(0.7f, 2.0f)
+            ) {
             TouchPlayerControls(
                 viewModel = viewModel,
                 onExit = { exitPlayer() },
@@ -1673,6 +1677,7 @@ fun PlayerScreen(
                     Modifier.fillMaxSize()
                 }
             )
+            }
             if (touchWindowed && uiState.error == null) {
                 Column(
                     Modifier.align(Alignment.TopStart)
@@ -3388,6 +3393,10 @@ private fun PlayerControlsOverlay(
                 resetHideTimer = onResetHideTimer,
                 hide = onHideControls
             )
+            CompositionLocalProvider(
+                com.nuvio.tv.ui.mobile.LocalPlayerControlsScale provides
+                    uiState.playerControlsScale.coerceIn(0.7f, 2.0f)
+            ) {
             CinemaPlayerControls(
                 onResumeTitle = onResumeTitle,
                 uiState = uiState,
@@ -3399,6 +3408,7 @@ private fun PlayerControlsOverlay(
                 pillFocus = progressBarUpFocusRequester,
                 modifier = controlsPlacement
             )
+            }
             CinemaMoreMenu(
                 uiState = uiState,
                 isLive = isLivePlayback,

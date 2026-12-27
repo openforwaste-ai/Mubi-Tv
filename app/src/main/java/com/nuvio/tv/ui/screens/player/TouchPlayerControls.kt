@@ -146,9 +146,11 @@ private fun SeekCircleButton(
     var focused by remember { mutableStateOf(false) }
     val hot = tvBuild && focused
     val scale by animateFloatAsState(if (hot) 1.15f else 1f, tween(120), label = "seekCircleScale")
+    val controlsScale = com.nuvio.tv.ui.mobile.LocalPlayerControlsScale.current.coerceIn(0.7f, 2.0f)
+    val iconScale = 1f + (controlsScale - 1f) * 0.45f
     Box(
         Modifier
-            .size(if (compact) 48.dp else 56.dp)
+            .size((if (compact) 48.dp else 56.dp) * controlsScale)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(if (hot) Color.White else Color(0xCC000000))
@@ -158,7 +160,7 @@ private fun SeekCircleButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = if (hot) Color.Black else Color.White, fontSize = if (compact) 11.sp else 13.sp, fontWeight = if (hot) FontWeight.Bold else FontWeight.SemiBold)
+        Text(label, color = if (hot) Color.Black else Color.White, fontSize = (if (compact) 11.sp else 13.sp) * iconScale, fontWeight = if (hot) FontWeight.Bold else FontWeight.SemiBold)
     }
 }
 
@@ -175,6 +177,8 @@ private fun RoundIconButton(
     var focused by remember { mutableStateOf(false) }
     val hot = tvBuild && focused && enabled
     val scale by animateFloatAsState(if (hot) 1.15f else 1f, tween(120), label = "roundIconScale")
+    val controlsScale = com.nuvio.tv.ui.mobile.LocalPlayerControlsScale.current.coerceIn(0.7f, 2.0f)
+    val iconScale = 1f + (controlsScale - 1f) * 0.45f
     val tint = when {
         hot -> Color.Black
         enabled -> Color.White
@@ -182,7 +186,7 @@ private fun RoundIconButton(
     }
     Box(
         modifier
-            .size(56.dp)
+            .size(56.dp * controlsScale)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(if (hot) Color.White else Color(0xCC000000))
@@ -191,7 +195,7 @@ private fun RoundIconButton(
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, desc, tint = tint, modifier = Modifier.size(28.dp))
+        Icon(icon, desc, tint = tint, modifier = Modifier.size(28.dp * iconScale))
     }
 }
 
@@ -335,9 +339,11 @@ private fun BarIcon(
     var focused by remember { mutableStateOf(false) }
     val hot = tvBuild && focused && enabled
     val scale by animateFloatAsState(if (hot) 1.15f else 1f, tween(120), label = "barIconScale")
+    val controlsScale = com.nuvio.tv.ui.mobile.LocalPlayerControlsScale.current.coerceIn(0.7f, 2.0f)
+    val iconScale = 1f + (controlsScale - 1f) * 0.45f
     Box(
         modifier
-            .size(48.dp)
+            .size(48.dp * controlsScale)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .then(if (tvBuild) Modifier.clip(RoundedCornerShape(50)) else Modifier)
             .background(if (hot) Color.White else Color.Transparent)
@@ -353,7 +359,7 @@ private fun BarIcon(
                 enabled -> Color.White
                 else -> Color.White.copy(alpha = 0.38f)
             },
-            modifier = Modifier.size(24.dp)
+            modifier = Modifier.size(24.dp * iconScale)
         )
     }
 }
@@ -1076,7 +1082,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     displayedPlaying = state.isPlaying
                 }
             }
-            BigPlayPause(displayedPlaying, buttonSize = if (compact) 64.dp else 84.dp, modifier = Modifier.then(if (tvBuild) Modifier.focusRequester(playFocusRequester) else Modifier), tvBuild = tvBuild) { send(PlayerEvent.OnPlayPause) }
+            BigPlayPause(displayedPlaying, buttonSize = (if (compact) 64.dp else 84.dp) * state.playerControlsScale.coerceIn(0.7f, 2.0f), modifier = Modifier.then(if (tvBuild) Modifier.focusRequester(playFocusRequester) else Modifier), tvBuild = tvBuild) { send(PlayerEvent.OnPlayPause) }
             if (state.skipButtonEnabled) {
                 SeekCircleButton("+10s", compact, tvBuild = tvBuild) {
                     send(PlayerEvent.OnSeekBy(10_000L))

@@ -229,6 +229,9 @@ fun enterPipMode(activity: Activity): Boolean {
  */
 val LocalPhoneUiScale = compositionLocalOf { 1f }
 
+/** Player-controls size factor (1f = Original); provided by PlayerScreen. */
+val LocalPlayerControlsScale = compositionLocalOf { 1f }
+
 val SidebarGlyph: ImageVector by lazy {
     ImageVector.Builder("Sidebar", 24.dp, 24.dp, 24f, 24f).apply {
         path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f) {

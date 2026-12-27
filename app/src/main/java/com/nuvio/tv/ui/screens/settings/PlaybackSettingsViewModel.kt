@@ -65,6 +65,7 @@ class PlaybackSettingsViewModel @Inject constructor(
     val pipEnabled: Flow<Boolean> = layoutPreferenceDataStore.pipEnabled
     val pipOnBack: Flow<Boolean> = layoutPreferenceDataStore.pipOnBack
     val pipOnHome: Flow<Boolean> = layoutPreferenceDataStore.pipOnHome
+    val playerControlsScale: Flow<Float> = layoutPreferenceDataStore.playerControlsScale
     val trailerSettings: Flow<TrailerSettings> = trailerSettingsDataStore.settings
     val torrentSettingsFlow: Flow<TorrentSettingsData> = torrentSettings.settings
     val torrentCacheState: StateFlow<TorrentCacheState> = torrentService.cacheState
@@ -215,6 +216,10 @@ class PlaybackSettingsViewModel @Inject constructor(
 
     suspend fun setPipOnHome(enabled: Boolean) {
         layoutPreferenceDataStore.setPipOnHome(enabled)
+    }
+
+    suspend fun setPlayerControlsScale(scale: Float) {
+        layoutPreferenceDataStore.setPlayerControlsScale(scale)
     }
 
     suspend fun setSkipIntroEnabled(enabled: Boolean) {

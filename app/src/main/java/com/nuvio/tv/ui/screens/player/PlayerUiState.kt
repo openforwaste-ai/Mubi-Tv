@@ -71,6 +71,7 @@ data class PlayerUiState(
     // (or a timeout fires): drives the frozen centre glyph and hides the
     // centre buffering spinner for seek-caused buffering only.
     val isSeekBuffering: Boolean = false,
+    val playerControlsScale: Float = 1f,
     val playbackEnded: Boolean = false,
     val pendingExitReason: PlayerExitReason? = null,
     val title: String = "",

@@ -887,6 +887,7 @@ class PlayerRuntimeController(
         }
         observeBlurUnwatchedEpisodes()
         observeEpisodeOptionsOverlayStyle()
+        observePlayerControlsScale()
         observeEpisodeWatchProgress()
         observeTorrentSettings()
         observeStreamBadgeSettings()

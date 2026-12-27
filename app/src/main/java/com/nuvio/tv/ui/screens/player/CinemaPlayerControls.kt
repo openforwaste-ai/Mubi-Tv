@@ -646,7 +646,7 @@ private fun Timeline(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(formatTime(positionMs), style = TimeText, color = Color.White, maxLines = 1)
-                if (paused) Icon(CinemaGlyphs.PauseRing, null, Modifier.size(15.dp), tint = Color.White)
+                if (paused) Icon(CinemaGlyphs.PauseRing, null, Modifier.size(15.dp * (1f + (com.nuvio.tv.ui.mobile.LocalPlayerControlsScale.current.coerceIn(0.7f, 2.0f) - 1f) * 0.35f)), tint = Color.White)
             }
             if (showChapterTitle) {
                 val index = PlayerChapters.indexAt(chapters, positionMs)
@@ -694,6 +694,9 @@ private fun RoundButton(
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
+    val controlsScale = com.nuvio.tv.ui.mobile.LocalPlayerControlsScale.current.coerceIn(0.7f, 2.0f)
+    val effHeight = 1f + (controlsScale - 1f) * 0.6f
+    val iconScale = 1f + (controlsScale - 1f) * 0.35f
     val lift = animateFloatAsState(
         if (pressed) CinemaTokens.PRESSED_SCALE else if (focused) 1.12f else 1f,
         if (pressed) CinemaTokens.cardPress(true) else CinemaTokens.buttonFocus(focused),
@@ -704,7 +707,7 @@ private fun RoundButton(
         onLongClick = onLongClick,
         interactionSource = interactions,
         modifier = modifier
-            .height(33.dp).widthIn(min = 33.dp, max = 140.dp)
+            .height(33.dp * effHeight).widthIn(min = 33.dp * effHeight, max = 140.dp * iconScale)
             .onFocusChanged { focused = it.isFocused }
             .graphicsLayer { scaleX = lift.value; scaleY = lift.value }
             .then(if (open) Modifier else Modifier.border(0.75.dp, Color.White.copy(alpha = 0.07f), CircleShape)),
@@ -726,7 +729,7 @@ private fun RoundButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(16.dp))
+            Icon(icon, contentDescription = label, modifier = Modifier.size(16.dp * iconScale))
             if (focused && (icon == CinemaGlyphs.Layers || icon == CinemaGlyphs.Episodes)) {
                 Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

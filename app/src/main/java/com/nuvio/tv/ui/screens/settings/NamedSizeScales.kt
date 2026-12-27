@@ -59,7 +59,8 @@ internal fun NamedSizeSettingsRow(
     subtitle: String? = null,
     percent: Int,
     stops: List<NamedSizeStop>,
-    onSelectPercent: (Int) -> Unit
+    onSelectPercent: (Int) -> Unit,
+    enabled: Boolean = true
 ) {
     var showDialog by remember { mutableStateOf(false) }
     val selected = nearestNamedSizeStop(percent, stops)
@@ -67,7 +68,8 @@ internal fun NamedSizeSettingsRow(
         title = title,
         subtitle = subtitle,
         value = "${stringResource(selected.labelRes)} · ${selected.percent}%",
-        onClick = { showDialog = true }
+        onClick = { showDialog = true },
+        enabled = enabled
     )
     if (showDialog) {
         val options = mutableListOf<SettingsPickerOption<Int>>()

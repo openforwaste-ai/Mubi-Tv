@@ -57,6 +57,7 @@ fun PlaybackSettingsContent(
     val pipEnabled by viewModel.pipEnabled.collectAsStateWithLifecycle(initialValue = true)
     val pipOnBack by viewModel.pipOnBack.collectAsStateWithLifecycle(initialValue = false)
     val pipOnHome by viewModel.pipOnHome.collectAsStateWithLifecycle(initialValue = false)
+    val playerControlsScale by viewModel.playerControlsScale.collectAsStateWithLifecycle(initialValue = 1f)
     val torrentSettings by viewModel.torrentSettingsFlow.collectAsStateWithLifecycle(initialValue = TorrentSettingsData())
     val torrentCacheState by viewModel.torrentCacheState.collectAsStateWithLifecycle()
     val torrentState by viewModel.torrentState.collectAsStateWithLifecycle()
@@ -120,6 +121,7 @@ fun PlaybackSettingsContent(
                 pipEnabled = pipEnabled,
                 pipOnBack = pipOnBack,
                 pipOnHome = pipOnHome,
+                playerControlsScale = playerControlsScale,
                 onUpdate = onUpdate,
                 onOpenDialog = { openDialog = it },
                 onMemorySettingChanged = { memoryUsageTrigger++ },

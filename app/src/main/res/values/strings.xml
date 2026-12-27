@@ -804,6 +804,8 @@
     <string name="playback_skip_button">Skip Button</string>
     <string name="playback_skip_button_sub">Show seek buttons beside play in the player.</string>
     <string name="playback_skip_button_length">Skip Button Length</string>
+    <string name="playback_controls_size">Player controls size</string>
+    <string name="playback_controls_size_sub">Size of the player buttons and controls. Original is the shipped size.</string>
     <string name="playback_skip_button_length_sub">How far one press of the seek buttons jumps.</string>
     <string name="playback_source_priority">Source Priority</string>
     <string name="playback_source_priority_sub">Tap up to 3 sources to try first, in the order tapped. The rest follow in their usual order.</string>

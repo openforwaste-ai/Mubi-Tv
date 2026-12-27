@@ -106,6 +106,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val topBarHeightScaleKey = floatPreferencesKey("top_bar_height_scale")
     private val hiddenSidebarRoutesKey = stringSetPreferencesKey("hidden_sidebar_routes")
     private val phoneFontScaleKey = floatPreferencesKey("phone_font_scale")
+    private val playerControlsScaleKey = floatPreferencesKey("player_controls_scale")
     private val pipEnabledKey = booleanPreferencesKey("pip_enabled")
     private val pipOnBackKey = booleanPreferencesKey("pip_on_back")
     private val pipOnHomeKey = booleanPreferencesKey("pip_on_home")
@@ -307,6 +308,11 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     val sidebarTabOrder: Flow<List<String>> = profileFlow { prefs ->
         prefs[sidebarTabOrderKey]?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
+    }
+
+    /** Player controls size (1f = Original). Applies to touch and cinema/TV controls. */
+    val playerControlsScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[playerControlsScaleKey] ?: 1f).coerceIn(0.70f, 2.00f)
     }
 
     /** Phone/tablet only text scale (TV builds ignore it). */
@@ -774,6 +780,10 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     suspend fun setSidebarTabOrder(order: List<String>) {
         store().edit { prefs -> prefs[sidebarTabOrderKey] = order.joinToString(",") }
+    }
+
+    suspend fun setPlayerControlsScale(scale: Float) {
+        store().edit { prefs -> prefs[playerControlsScaleKey] = scale.coerceIn(0.70f, 2.00f) }
     }
 
     suspend fun setPhoneFontScale(scale: Float) {

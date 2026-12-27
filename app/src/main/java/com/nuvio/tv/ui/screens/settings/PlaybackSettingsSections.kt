@@ -35,6 +35,7 @@ internal fun PlaybackSettingsSections(
     pipEnabled: Boolean = true,
     pipOnBack: Boolean = false,
     pipOnHome: Boolean = false,
+    playerControlsScale: Float = 1f,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit,
     onMemorySettingChanged: () -> Unit,
@@ -81,6 +82,7 @@ internal fun PlaybackSettingsSections(
                         pipEnabled = pipEnabled,
                         pipOnBack = pipOnBack,
                         pipOnHome = pipOnHome,
+                        playerControlsScale = playerControlsScale,
                         onUpdate = onUpdate,
                         onOpenDialog = onOpenDialog,
                         onMemorySettingChanged = onMemorySettingChanged,
@@ -106,6 +108,7 @@ private fun PlaybackSectionContent(
     pipEnabled: Boolean,
     pipOnBack: Boolean,
     pipOnHome: Boolean,
+    playerControlsScale: Float,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit,
     onMemorySettingChanged: () -> Unit,
@@ -118,7 +121,7 @@ private fun PlaybackSectionContent(
         PlaybackSection.STREAM_SELECTION -> PlaybackStreamSelectionSection(playerSettings, onUpdate, onOpenDialog, installedAddonNames, enabledPluginNames)
         PlaybackSection.UP_NEXT -> PlaybackUpNextSection(playerSettings, onUpdate, onOpenDialog)
         PlaybackSection.SKIP_SEGMENTS -> PlaybackSkipSegmentsSection(playerSettings, onUpdate)
-        PlaybackSection.PLAYER_INTERFACE -> PlaybackPlayerInterfaceSection(playerSettings, onUpdate, onOpenDialog)
+        PlaybackSection.PLAYER_INTERFACE -> PlaybackPlayerInterfaceSection(playerSettings, playerControlsScale, onUpdate, onOpenDialog)
         PlaybackSection.AUDIO -> PlaybackAudioSection(playerSettings, onUpdate, onOpenDialog)
         PlaybackSection.SUBTITLES -> PlaybackSubtitlesSection(playerSettings, onUpdate, onOpenDialog)
         PlaybackSection.VIDEO -> PlaybackVideoSection(playerSettings, transparentLetterbox, zeroDoviLevel5, onUpdate, onOpenDialog)

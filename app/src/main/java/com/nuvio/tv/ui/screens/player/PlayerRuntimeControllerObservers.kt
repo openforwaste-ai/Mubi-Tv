@@ -279,6 +279,14 @@ internal fun PlayerRuntimeController.observeBlurUnwatchedEpisodes() {
     }
 }
 
+internal fun PlayerRuntimeController.observePlayerControlsScale() {
+    scope.launch {
+        layoutPreferenceDataStore.playerControlsScale.collectLatest { scale ->
+            _uiState.update { it.copy(playerControlsScale = scale) }
+        }
+    }
+}
+
 internal fun PlayerRuntimeController.observeEpisodeOptionsOverlayStyle() {
     scope.launch {
         layoutPreferenceDataStore.episodeOptionsOverlayStyle.collectLatest { style ->
