@@ -86,7 +86,7 @@ import javax.inject.Inject
 private const val TAG = "StreamScreenViewModel"
 private const val DIRECT_AUTOPLAY_HARD_TIMEOUT_MS = 60_000L
 /** After the first regex match arrives, wait this long for a better one. */
-private const val BEST_MATCH_GRACE_MS = 7_000L
+private const val BEST_MATCH_GRACE_MS = 2_000L
 private const val STREAM_FILTER_PAGE_SIZE = 100
 
 @HiltViewModel
@@ -1052,11 +1052,15 @@ class StreamScreenViewModel @Inject constructor(
                 // good-enough match (HD + top prefix) is locked in
                 // immediately as an early play, skipping grace. Probing
                 // continues while grace is pending so a later-arriving
-                // good-enough stream still triggers early play.
+                // good-enough stream still triggers early play. In
+                // FIRST_STREAM mode the first playable within-cap stream
+                // locks in at once (instant play, no waiting for the
+                // remaining addons or the configured timeout).
                 if (!isAllLoaded && directFlowActive &&
                     (firstRegexMatchAtMs == null || isBestMatchGracePending()) &&
                     earlyBingeGroupMatch == null &&
-                    playerSettings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH &&
+                    (playerSettings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH ||
+                        playerSettings.streamAutoPlayMode == StreamAutoPlayMode.FIRST_STREAM) &&
                     playerSettings.streamAutoPlayTimeoutSeconds != 0
                 ) {
                     val probe = StreamAutoPlaySelector.selectAutoPlayStream(
@@ -1083,7 +1087,9 @@ class StreamScreenViewModel @Inject constructor(
                             playerSettings.streamAutoPlayMaxSizeMb
                         )
                     ) {
-                        if (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe)) {
+                        if (playerSettings.streamAutoPlayMode == StreamAutoPlayMode.FIRST_STREAM ||
+                            StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe)
+                        ) {
                             goodEnoughEarlyPlayStream = probe
                         } else if (firstRegexMatchAtMs == null) {
                             firstRegexMatchAtMs = android.os.SystemClock.elapsedRealtime()
