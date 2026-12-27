@@ -261,6 +261,16 @@ class PluginManager @Inject constructor(
     val pluginsEnabled: Flow<Boolean> = dataStore.pluginsEnabled
 
     val groupStreamsByRepository: Flow<Boolean> = dataStore.groupStreamsByRepository
+
+    val repositoryColorIndices: Flow<Map<String, Int>> = dataStore.repositoryColorIndices
+
+    val hiddenRepositoryIds: Flow<List<String>> = dataStore.hiddenRepositoryIds
+
+    suspend fun assignRepositoryColorIndices(repositoryIdsInOrder: List<String>): Map<String, Int> =
+        dataStore.assignRepositoryColorIndices(repositoryIdsInOrder)
+
+    suspend fun setRepositoryHidden(repositoryId: String, hidden: Boolean) =
+        dataStore.setRepositoryHidden(repositoryId, hidden)
     
     private val syncScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + Dispatchers.IO

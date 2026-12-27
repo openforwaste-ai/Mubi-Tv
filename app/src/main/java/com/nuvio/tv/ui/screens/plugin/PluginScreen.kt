@@ -157,8 +157,35 @@ fun PluginScreenContent(
     // disabled providers grouped by repository order.
     val orderedRepositories = uiState.repositories.sortedBy { if (it.type.name == "EXTERNAL_DEX") 1 else 0 }
     val repositoryIndexById = orderedRepositories.withIndex().associate { (index, repo) -> repo.id to index }
+    // Colours stick to the repository: persisted first assignments win.
+    // Repositories not yet persisted (just added, or a read-only profile
+    // that cannot persist) fill the smallest unused palette indices in
+    // displayed order for this session, matching what will be saved.
+    val effectiveRepositoryColorIndices: Map<String, Int> = run {
+        val indices = uiState.repositoryColorIndices.toMutableMap()
+        val usedIndices = indices.values.toMutableSet()
+        for (repository in orderedRepositories) {
+            if (repository.id !in indices) {
+                var nextIndex = 0
+                while (nextIndex in usedIndices) nextIndex++
+                indices[repository.id] = nextIndex
+                usedIndices += nextIndex
+            }
+        }
+        indices
+    }
+    // A repository's plugins are hidden from the providers list when the
+    // repository is hidden with its hide button, or when the whole
+    // repository is disabled. Hiding never changes any plugin's
+    // enabled state, and only repository-level controls hide plugins.
+    val enabledCountByRepositoryId = uiState.scrapers.groupBy { it.repositoryId }
+        .mapValues { (_, scrapers) -> scrapers.count { it.enabled } }
+    val visibleScrapers = uiState.scrapers.filter { scraper ->
+        scraper.repositoryId !in uiState.hiddenRepositoryIds &&
+            (enabledCountByRepositoryId[scraper.repositoryId] ?: 0) > 0
+    }
     val originalIndexById = uiState.scrapers.withIndex().associate { it.value.id to it.index }
-    val orderedScrapers = uiState.scrapers.sortedWith(
+    val orderedScrapers = visibleScrapers.sortedWith(
         compareBy<ScraperInfo>(
             { if (it.enabled) 0 else 1 },
             { repositoryIndexById[it.repositoryId] ?: Int.MAX_VALUE },
@@ -311,7 +338,15 @@ fun PluginScreenContent(
                 val repoScrapers = uiState.scrapers.filter { it.repositoryId == repo.id }
                 RepositoryCard(
                     repository = repo,
-                    colorDot = repositoryColorForIndex(repositoryIndexById[repo.id] ?: 0),
+                    colorDot = repositoryColorForIndex(
+                        effectiveRepositoryColorIndices[repo.id] ?: repositoryIndexById[repo.id] ?: 0
+                    ),
+                    isHidden = repo.id in uiState.hiddenRepositoryIds,
+                    onToggleHidden = {
+                        viewModel.onEvent(
+                            PluginUiEvent.SetRepositoryHidden(repo.id, repo.id !in uiState.hiddenRepositoryIds)
+                        )
+                    },
                     repoScrapers = repoScrapers,
                     onRefresh = { viewModel.onEvent(PluginUiEvent.RefreshRepository(repo.id)) },
                     onRemove = { repoPendingDeletion = repo },
@@ -325,11 +360,11 @@ fun PluginScreenContent(
             }
 
             // Scrapers section
-            if (uiState.scrapers.isNotEmpty()) {
+            if (orderedScrapers.isNotEmpty()) {
                 item {
                     Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
                     Text(
-                        text = stringResource(R.string.plugin_providers_section, uiState.scrapers.size),
+                        text = stringResource(R.string.plugin_providers_section, orderedScrapers.size),
                         style = MaterialTheme.typography.titleLarge,
                         color = NuvioTheme.colors.TextPrimary
                     )
@@ -338,7 +373,7 @@ fun PluginScreenContent(
                 items(orderedScrapers, key = { it.id }) { scraper ->
                     ScraperCard(
                         scraper = scraper,
-                        colorDot = repositoryIndexById[scraper.repositoryId]?.let { repositoryColorForIndex(it) },
+                        colorDot = effectiveRepositoryColorIndices[scraper.repositoryId]?.let { repositoryColorForIndex(it) },
                         onToggle = { enabled ->
                             viewModel.onEvent(PluginUiEvent.ToggleScraper(scraper.id, enabled))
                         },
@@ -1196,6 +1231,8 @@ private fun ConfirmScraperEnableDialog(
 private fun RepositoryCard(
     repository: PluginRepository,
     colorDot: Color? = null,
+    isHidden: Boolean = false,
+    onToggleHidden: () -> Unit = {},
     repoScrapers: List<ScraperInfo>,
     onRefresh: () -> Unit,
     onRemove: () -> Unit,
@@ -1208,9 +1245,10 @@ private fun RepositoryCard(
     val allEnabled = repoScrapers.isNotEmpty() && enabledCount == repoScrapers.size
     val anyEnabled = enabledCount > 0
     var isToggleFocused by remember { mutableStateOf(false) }
+    var isHideFocused by remember { mutableStateOf(false) }
     var isRefreshFocused by remember { mutableStateOf(false) }
     var isRemoveFocused by remember { mutableStateOf(false) }
-    val isCardFocused = isToggleFocused || isRefreshFocused || isRemoveFocused
+    val isCardFocused = isToggleFocused || isHideFocused || isRefreshFocused || isRemoveFocused
     val cardBorderColor by animateColorAsState(
         targetValue = if (isCardFocused) NuvioTheme.colors.FocusRing else Color.Transparent,
         label = "repositoryCardBorder"
@@ -1279,6 +1317,28 @@ private fun RepositoryCard(
                             .background(color = colorDot, shape = CircleShape)
                     )
                 }
+
+                Button(
+                    onClick = onToggleHidden,
+                    modifier = Modifier
+                        .onFocusChanged { isHideFocused = it.isFocused }
+                        .semantics { role = Role.Button },
+                    colors = ButtonDefaults.colors(
+                        containerColor = NuvioTheme.colors.Surface,
+                        contentColor = NuvioTheme.colors.TextSecondary,
+                        focusedContainerColor = NuvioTheme.colors.FocusBackground,
+                        focusedContentColor = NuvioTheme.colors.Primary
+                    ),
+                    shape = ButtonDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md))
+                ) {
+                    Icon(
+                        imageVector = if (isHidden) CinemaGlyphs.EyeOff else CinemaGlyphs.Eye,
+                        contentDescription = stringResource(
+                            if (isHidden) R.string.cd_show_repository else R.string.cd_hide_repository
+                        )
+                    )
+                }
+
                 if (repoScrapers.isNotEmpty()) {
                     Surface(
                         onClick = { onToggleAll(!anyEnabled) },
@@ -1609,11 +1669,13 @@ private fun ScraperCard(
 }
 
 /**
- * Light, high-visibility colours assigned to repositories by their
- * position in the displayed repository list (first repository gets
- * white, second sky, and so on). Every plugin of a repository uses
- * its repository's colour. Colours cycle if there are more
- * repositories than palette entries.
+ * Light, high-visibility colours for repositories. A repository's
+ * palette index is assigned the first time it is seen (first
+ * repository white, second sky, and so on), persisted per
+ * repository, and never changes afterwards -- reordering,
+ * adding, or removing other repositories does not recolour it.
+ * Every plugin of a repository uses its repository's colour.
+ * Indices beyond the palette cycle through it again.
  */
 private val RepositoryColorPalette = listOf(
     Color(0xFFFFFFFF),

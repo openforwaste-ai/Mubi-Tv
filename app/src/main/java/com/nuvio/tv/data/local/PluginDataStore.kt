@@ -81,6 +81,8 @@ class PluginDataStore @Inject constructor(
     private val groupStreamsByRepositoryKey = booleanPreferencesKey(GROUP_STREAMS_BY_REPOSITORY)
     private val pluginProviderPlaysKey = stringPreferencesKey("plugin_provider_plays")
     private val scraperSettingsKey = stringPreferencesKey("scraper_settings")
+    private val repositoryColorIndicesKey = stringPreferencesKey("repository_color_indices")
+    private val hiddenRepositoryIdsKey = stringPreferencesKey("hidden_repository_ids")
 
     private val seedPrefs: android.content.SharedPreferences by lazy {
         context.getSharedPreferences("plugin_seed_flags", Context.MODE_PRIVATE)
@@ -101,6 +103,9 @@ class PluginDataStore @Inject constructor(
         }
     private val pluginProviderPlaysAdapter = moshi.adapter<List<String>>(
         Types.newParameterizedType(List::class.java, String::class.java)
+    )
+    private val repositoryColorIndicesAdapter = moshi.adapter<Map<String, Int>>(
+        Types.newParameterizedType(Map::class.java, String::class.java, java.lang.Integer::class.java)
     )
 
     private val repoListType = Types.newParameterizedType(List::class.java, PluginRepository::class.java)
@@ -228,6 +233,75 @@ class PluginDataStore @Inject constructor(
             if (sharedPluginWriteBlocked()) return
         store().edit { prefs ->
             prefs[groupStreamsByRepositoryKey] = enabled
+        }
+    }
+
+    // Repository colour assignments: a repository's palette index is
+    // assigned the first time it is seen (smallest unused index, in the
+    // order repositories are first presented) and is then permanent --
+    // reordering, adding, or removing other repositories never changes
+    // it. Assignments for removed repositories are retained, so
+    // re-adding a repository restores its original colour.
+    val repositoryColorIndices: Flow<Map<String, Int>> = profileState { pid ->
+        factory.get(pid, FEATURE).data.map { prefs ->
+            prefs[repositoryColorIndicesKey]?.let { json ->
+                try {
+                    repositoryColorIndicesAdapter.fromJson(json) ?: emptyMap()
+                } catch (e: Exception) {
+                    emptyMap()
+                }
+            } ?: emptyMap()
+        }
+    }
+
+    suspend fun assignRepositoryColorIndices(repositoryIdsInOrder: List<String>): Map<String, Int> {
+        val current = repositoryColorIndices.first()
+        val additions = LinkedHashMap<String, Int>()
+        val usedIndices = current.values.toMutableSet()
+        for (repositoryId in repositoryIdsInOrder) {
+            if (repositoryId.isBlank() || current.containsKey(repositoryId) || additions.containsKey(repositoryId)) continue
+            var nextIndex = 0
+            while (nextIndex in usedIndices) nextIndex++
+            additions[repositoryId] = nextIndex
+            usedIndices += nextIndex
+        }
+        if (additions.isEmpty()) return current
+        val updated = current + additions
+        if (sharedPluginWriteBlocked()) return updated
+        val json = repositoryColorIndicesAdapter.toJson(updated)
+        store().edit { prefs ->
+            prefs[repositoryColorIndicesKey] = json
+        }
+        return updated
+    }
+
+    // Repositories hidden from the providers list (visibility only --
+    // hiding never changes any plugin's enabled state).
+    val hiddenRepositoryIds: Flow<List<String>> = profileState { pid ->
+        factory.get(pid, FEATURE).data.map { prefs ->
+            decodeHiddenRepositoryIds(prefs[hiddenRepositoryIdsKey])
+        }
+    }
+
+    suspend fun setRepositoryHidden(repositoryId: String, hidden: Boolean) {
+        if (sharedPluginWriteBlocked()) return
+        store().edit { prefs ->
+            val current = decodeHiddenRepositoryIds(prefs[hiddenRepositoryIdsKey]).toMutableList()
+            if (hidden) {
+                if (repositoryId !in current) current += repositoryId
+            } else {
+                current.remove(repositoryId)
+            }
+            prefs[hiddenRepositoryIdsKey] = pluginProviderPlaysAdapter.toJson(current)
+        }
+    }
+
+    private fun decodeHiddenRepositoryIds(json: String?): List<String> {
+        if (json.isNullOrBlank()) return emptyList()
+        return try {
+            pluginProviderPlaysAdapter.fromJson(json).orEmpty()
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 
