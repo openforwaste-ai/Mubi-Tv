@@ -1175,12 +1175,24 @@ class MetaDetailsViewModel @Inject constructor(
                 // after pressing Play. The most-seeded torrent is
                 // the one whose metadata arrives fastest, so warm
                 // that one; playback reuses the warmed torrent.
-                val torrentCandidate = prefetchedStreams
+                // Warm several of the likeliest torrent candidates,
+                // not just the single best: whichever of them ends
+                // up picked -- first choice or a fallback after a
+                // failed start -- its metadata is already fetched,
+                // so switching costs no metadata wait at all. The
+                // engine also keeps resume data on disk, so warmed
+                // torrents stay warm across app restarts.
+                val torrentCandidates = prefetchedStreams
                     .filter { it.isTorrent() && it.getEffectiveInfoHash() != null }
-                    .maxByOrNull { StreamAutoPlaySelector.torrentSeedCount(it) }
-                val infoHash = torrentCandidate?.getEffectiveInfoHash()
-                if (torrentCandidate != null && infoHash != null) {
-                    val trackers = torrentCandidate.sources
+                val warmCandidates = torrentCandidates
+                    .filter { !StreamAutoPlaySelector.isBelowHd(it) }
+                    .ifEmpty { torrentCandidates }
+                    .distinctBy { it.getEffectiveInfoHash()?.lowercase() }
+                    .sortedByDescending { StreamAutoPlaySelector.torrentSeedCount(it) }
+                    .take(5)
+                for (candidate in warmCandidates) {
+                    val infoHash = candidate.getEffectiveInfoHash() ?: continue
+                    val trackers = candidate.sources
                         ?.filter { it.startsWith("tracker:") }
                         ?.map { it.removePrefix("tracker:") }
                         ?: emptyList()
