@@ -206,7 +206,8 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
                 failedAddonName = failedAddonName,
                 failedInfoHash = failedInfoHash,
                 failedHashes = failedHashes,
-                failedStreamName = failedStreamName
+                failedStreamName = failedStreamName,
+                warmedInfoHashes = torrentService.warmedInfoHashesSnapshot()
             )
             if (next == null) {
                 // Keep waiting while the source search is still running —
@@ -287,7 +288,8 @@ internal fun nextSourceFallbackCandidate(
     failedInfoHash: String?,
     failedHashes: Set<String> = emptySet(),
     failedStreamName: String? = null,
-    originalAudioLanguage: String? = null
+    originalAudioLanguage: String? = null,
+    warmedInfoHashes: Set<String> = emptySet()
 ): Stream? {
     val untried = streams.filterNot { stream ->
         stream.sourceFallbackKey() in triedKeys ||
@@ -316,7 +318,8 @@ internal fun nextSourceFallbackCandidate(
         maxQuality = maxQuality,
         maxSizeMb = maxSizeMb,
         audioLanguages = settings.streamAutoPlayRankedAudioLanguages,
-        originalAudioLanguage = originalAudioLanguage
+        originalAudioLanguage = originalAudioLanguage,
+        warmedInfoHashes = warmedInfoHashes
     )
     // 1) Within the user's caps, regex, mode and source choice.
     select(

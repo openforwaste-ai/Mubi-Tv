@@ -3132,7 +3132,8 @@ private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
                 installedAddonNames = installedAddonNames,
                 triedKeys = triedKeys,
                 failedAddonName = failed.addonName,
-                failedInfoHash = failed.getEffectiveInfoHash()
+                failedInfoHash = failed.getEffectiveInfoHash(),
+                warmedInfoHashes = torrentService.warmedInfoHashesSnapshot()
             )?.also { next ->
                 Log.i(
                     PlayerRuntimeController.TAG,

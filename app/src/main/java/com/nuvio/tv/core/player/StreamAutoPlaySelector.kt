@@ -480,6 +480,16 @@ object StreamAutoPlaySelector {
     }
 
     /**
+     * True when this torrent's metadata fetch was already started
+     * earlier (detail-page warming / a previous add), so the
+     * metadata wait is partly or fully paid and the stream starts
+     * like a direct link instead of after a cold fetch.
+     */
+    private fun Stream.isWarmedTorrent(warmedInfoHashes: Set<String>): Boolean =
+        warmedInfoHashes.isNotEmpty() && isTorrent() &&
+            getEffectiveInfoHash()?.lowercase() in warmedInfoHashes
+
+    /**
      * Fast-path bar for the test build: locks a stream in on arrival
      * when nothing better can arrive under the user's quality cap —
      * Blu-ray/Remux at HD (any cap), a 1080p+ HDRip-or-better, or a
@@ -491,12 +501,15 @@ object StreamAutoPlaySelector {
     fun isTopQualityForEarlyPlay(
         stream: Stream,
         maxQuality: String,
-        preferDirectOverTorrentOnly: Boolean = BuildConfig.IS_TEST_BUILD
+        preferDirectOverTorrentOnly: Boolean = BuildConfig.IS_TEST_BUILD,
+        warmedInfoHashes: Set<String> = emptySet()
     ): Boolean {
         // A torrent-only stream still has to fetch torrent metadata
         // before its first frame, so it is never an instant-play lock
         // when direct streams are preferred over it.
-        if (preferDirectOverTorrentOnly && stream.isTorrent()) return false
+        if (preferDirectOverTorrentOnly && stream.isTorrent() &&
+            !stream.isWarmedTorrent(warmedInfoHashes)
+        ) return false
         val candidate = stream.toBestMatchCandidate(0)
         if (candidate.tier < 1) return false
         if (candidate.releaseRank >= 60) return true
@@ -517,15 +530,20 @@ object StreamAutoPlaySelector {
      * InstaPlay bar for the test build (ClipBox-style): the first
      * *good direct* stream plays straight away instead of waiting
      * out the grace window for a possibly better one. "Good" means
-     * a real HD direct stream -- not torrent-only (that still has to
-     * fetch torrent metadata before its first frame), not CAM --
+     * a real HD direct stream -- or a torrent whose metadata was
+     * already warmed on the detail page, so no cold fetch remains --
+     * not CAM --
      * either at 1080p or above, or an HDRip-or-better labelled HD
      * release. The caller probes the best stream of the partial
      * pool, so quality is still ranked among everything that has
      * already arrived; only slower sources are no longer waited on.
      */
-    fun isInstantPlayStream(stream: Stream, maxQuality: String): Boolean {
-        if (stream.isTorrent()) return false
+    fun isInstantPlayStream(
+        stream: Stream,
+        maxQuality: String,
+        warmedInfoHashes: Set<String> = emptySet()
+    ): Boolean {
+        if (stream.isTorrent() && !stream.isWarmedTorrent(warmedInfoHashes)) return false
         val candidate = stream.toBestMatchCandidate(0)
         if (candidate.tier < 1) return false
         if (candidate.effectiveResolution >= 1080) return true
@@ -765,6 +783,7 @@ object StreamAutoPlaySelector {
         maxSizeMb: Long = 0L,
         audioLanguages: List<String> = emptyList(),
         originalAudioLanguage: String? = null,
+        warmedInfoHashes: Set<String> = emptySet(),
         // Test build (default there): torrent-only P2P streams rank
         // behind every direct stream at the same regex level and are
         // picked only when no direct stream fits -- a torrent pick has
@@ -836,7 +855,9 @@ object StreamAutoPlaySelector {
             StreamAutoPlayMode.MANUAL -> null
             StreamAutoPlayMode.FIRST_STREAM -> {
                 if (preferDirectOverTorrentOnly) {
-                    selectionPool.firstOrNull { isPlayable(it) && !it.isTorrent() }
+                    selectionPool.firstOrNull {
+                        isPlayable(it) && (!it.isTorrent() || it.isWarmedTorrent(warmedInfoHashes))
+                    }
                         ?: selectionPool.firstOrNull { isPlayable(it) }
                 } else {
                     selectionPool.firstOrNull { isPlayable(it) }
@@ -873,7 +894,9 @@ object StreamAutoPlaySelector {
                 // torrent-only stream; torrents are the last resort.
                 fun pickBest(candidates: List<Pair<BestMatchCandidate, Boolean>>): Stream? {
                     val pool = if (preferDirectOverTorrentOnly) {
-                        candidates.filter { !it.first.stream.isTorrent() }.ifEmpty { candidates }
+                        candidates.filter {
+                            !it.first.stream.isTorrent() || it.first.stream.isWarmedTorrent(warmedInfoHashes)
+                        }.ifEmpty { candidates }
                     } else {
                         candidates
                     }

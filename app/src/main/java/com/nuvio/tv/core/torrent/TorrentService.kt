@@ -10,6 +10,8 @@ import com.nuvio.engine.NuvioStream
 import com.nuvio.tv.R
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -94,6 +96,18 @@ class TorrentService @Inject constructor(
     private var engineConfigurationKey: EngineConfigurationKey? = null
     private val knownTorrentIds = mutableSetOf<String>()
 
+    // Lowercase infohashes whose metadata fetch this process has
+    // already started (detail-page warming or a playback add) and
+    // that have not been pruned. Concurrent because the autoplay
+    // selector reads it from the UI thread while the engine adds
+    // torrents on IO. A warmed torrent's metadata wait is already
+    // partly or fully paid, so selection treats it as instant
+    // instead of demoting it behind direct streams.
+    private val metadataWarmedHashes: MutableSet<String> =
+        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
+    fun warmedInfoHashesSnapshot(): Set<String> = metadataWarmedHashes.toSet()
+
     // Bounded warm-metadata ledger for test-build prefetch. The
     // metadata itself stays in the engine's binary resume files --
     // already the compact form (piece hashes at 20 bytes each; a
@@ -143,6 +157,7 @@ class TorrentService @Inject constructor(
             val activeEngine = engine
             for (hash in pruned) {
                 knownTorrentIds.remove(hash)
+                metadataWarmedHashes.remove(hash)
                 if (activeEngine == null || hash == currentTorrentId) continue
                 runCatching { activeEngine.removeTorrent(hash) }
                     .onFailure { error ->
@@ -229,6 +244,7 @@ class TorrentService @Inject constructor(
                 try {
                     val canonicalHash = canonicalInfoHash(infoHash)
                     if (canonicalHash in knownTorrentIds) {
+                        metadataWarmedHashes += canonicalHash
                         recordWarmedTorrent(canonicalHash)
                         return@withTimeoutOrNull true
                     }
@@ -238,6 +254,7 @@ class TorrentService @Inject constructor(
                     )
                     val resolvedEngine = ensureEngine()
                     knownTorrentIds += resolvedEngine.addMagnet(magnetUri)
+                    metadataWarmedHashes += canonicalHash
                     recordWarmedTorrent(canonicalHash)
                     Log.d(
                         TorrentDiagnosticTag,
@@ -328,6 +345,7 @@ class TorrentService @Inject constructor(
             } else {
                 resolvedEngine.addMagnet(magnetUri).also { knownTorrentIds += it }
             }
+            metadataWarmedHashes += canonicalHash
             ensureCurrentGeneration(generation)
             logPhase(startedAtMs, phase.get(), "torrent=${diagnosticId(torrentId)} cached=$reusedTorrent")
 
@@ -534,6 +552,7 @@ class TorrentService @Inject constructor(
             engine = null
             engineConfigurationKey = null
             knownTorrentIds.clear()
+            metadataWarmedHashes.clear()
         }
         withContext(NonCancellable) {
             try {

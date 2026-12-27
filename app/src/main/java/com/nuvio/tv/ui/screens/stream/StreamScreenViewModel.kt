@@ -1074,6 +1074,17 @@ class StreamScreenViewModel @Inject constructor(
                     )
                 } else null
 
+                // Test build: torrents whose metadata was already
+                // warmed on the detail page start like direct links,
+                // so the probe treats them as instant-play eligible
+                // and the final pick does not demote them behind
+                // direct streams (which may be slower to first frame).
+                val warmedInfoHashes = if (isMobileTestBuild) {
+                    torrentService.warmedInfoHashesSnapshot()
+                } else {
+                    emptySet()
+                }
+
                 // Auto-select only after all addons have responded or the
                 // configured timeout has elapsed. This gives slower addons a
                 // chance to return higher-quality streams before the selector
@@ -1107,7 +1118,8 @@ class StreamScreenViewModel @Inject constructor(
                         preferBingeGroupInSelection = persistedBingeGroup != null,
                         maxQuality = playerSettings.streamAutoPlayMaxQuality,
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
-                        audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage
+                        audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage,
+                        warmedInfoHashes = warmedInfoHashes
                     )
                     // The probe runs on a partial pool (some addons may not
                     // have responded yet): never lock in — or even start the
@@ -1132,6 +1144,7 @@ class StreamScreenViewModel @Inject constructor(
                         // long enough that the slowest addon's timeout
                         // should not add to it.
                         val deferTorrentProbe = isMobileTestBuild && probe.isTorrent() &&
+                            probe.getEffectiveInfoHash()?.lowercase() !in warmedInfoHashes &&
                             android.os.SystemClock.elapsedRealtime() - searchStartedAtMs < 6_000L
                         // ClipBox-style: do not start a below-HD picture
                         // while an HD-capable source may still be
@@ -1144,13 +1157,15 @@ class StreamScreenViewModel @Inject constructor(
                         if (!deferProbe && (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe) ||
                             (isMobileTestBuild && StreamAutoPlaySelector.isTopQualityForEarlyPlay(
                                 probe,
-                                playerSettings.streamAutoPlayMaxQuality
+                                playerSettings.streamAutoPlayMaxQuality,
+                                warmedInfoHashes = warmedInfoHashes
                             )) ||
                             // Test-build InstaPlay: the first good direct
                             // stream in the partial pool locks at once.
                             (isMobileTestBuild && StreamAutoPlaySelector.isInstantPlayStream(
                                 probe,
-                                playerSettings.streamAutoPlayMaxQuality
+                                playerSettings.streamAutoPlayMaxQuality,
+                                warmedInfoHashes = warmedInfoHashes
                             )) ||
                             // Test-build FIRST_STREAM: the first direct
                             // stream is the pick by definition -- lock it
@@ -1186,7 +1201,8 @@ class StreamScreenViewModel @Inject constructor(
                         preferBingeGroupInSelection = persistedBingeGroup != null,
                         maxQuality = playerSettings.streamAutoPlayMaxQuality,
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
-                        audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage
+                        audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage,
+                        warmedInfoHashes = warmedInfoHashes
                     )
                 }
                 if (selectedAutoPlayStream != null) {

@@ -1293,6 +1293,45 @@ class StreamAutoPlaySelectorTest {
     }
 
     @Test
+    fun `warmed torrent is instant-play eligible and not demoted behind direct`() {
+        val torrent = stream(
+            addonName = "Torrentio",
+            name = "Movie 2160p BluRay 2.5GB",
+            infoHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
+        val direct = stream(
+            addonName = "Plugin",
+            url = "https://example.com/movie-1080p.m3u8",
+            name = "Movie 1080p WEB-DL 1.5GB"
+        )
+        val warmed = setOf("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+
+        // Cold torrent: never instant. Warmed torrent: instant at 1080p+.
+        assertFalse(StreamAutoPlaySelector.isInstantPlayStream(torrent, "2160P"))
+        assertTrue(
+            StreamAutoPlaySelector.isInstantPlayStream(
+                torrent,
+                "2160P",
+                warmedInfoHashes = warmed
+            )
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(torrent, direct),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "Movie",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("Torrentio", "Plugin"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            preferDirectOverTorrentOnly = true,
+            warmedInfoHashes = warmed
+        )
+
+        assertEquals(torrent, selected)
+    }
+
+    @Test
     fun `torrent keeps quality ranking when direct preference is off`() {
         val torrent = stream(
             addonName = "Torrentio",
