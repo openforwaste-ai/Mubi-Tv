@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Singleton
 class TorrentService @Inject constructor(
@@ -45,6 +46,12 @@ class TorrentService @Inject constructor(
         private const val WARM_INDEX_PREFS = "torrent_metadata_warm_index"
         private const val WARM_INDEX_KEY = "entries_v1"
         private const val MAX_WARMED_TORRENTS = 120
+        // Warm-up slippage budgets: warming must never delay or
+        // destabilise playback, so it waits only briefly for the
+        // start mutex and abandons after a bounded total budget.
+        private const val PREFETCH_TOTAL_TIMEOUT_MS = 15_000L
+        private const val PREFETCH_LOCK_TIMEOUT_MS = 2_000L
+        private const val PREFETCH_LOCK_POLL_MS = 100L
     }
 
     private data class EngineConfigurationKey(
@@ -181,17 +188,49 @@ class TorrentService @Inject constructor(
      * the user is still on the detail page. A later [startStream]
      * for the same hash reuses the torrent and its already-fetched
      * metadata. Best-effort: failures are swallowed and a later
-     * start fetches metadata as usual. No-op when P2P is disabled.
+     * start fetches metadata as usual. No-op (returns false) when
+     * P2P is disabled.
+     *
+     * Slippage contract -- warming is strictly lower priority than
+     * playback and must never fall apart the start path:
+     * - It waits only briefly for [startMutex] (polling tryLock).
+     *   If a playback start is in flight (it holds the mutex while
+     *   awaiting metadata), warming steps aside immediately instead
+     *   of delaying Play by up to a whole metadata fetch.
+     * - The whole attempt, including the settings read and the
+     *   engine calls, is time-boxed: a hung engine call abandons
+     *   the attempt instead of stalling the caller forever.
+     * - Cancellation is honoured (never swallowed as a generic
+     *   failure): a superseded or timed-out attempt releases the
+     *   mutex and reports false. If the native add completed just
+     *   as the attempt was abandoned, a duplicate add later is
+     *   harmless -- the engine resolves to the same torrent.
+     *
+     * Returns true only when the torrent is known to the engine
+     * (already warmed or just added).
      */
-    suspend fun prefetchMetadata(infoHash: String, trackers: List<String> = emptyList()) {
-        if (!torrentSettings.settings.first().p2pEnabled) return
+    suspend fun prefetchMetadata(infoHash: String, trackers: List<String> = emptyList()): Boolean =
         withContext(Dispatchers.IO) {
-            startMutex.withLock {
-                runCatching {
+            withTimeoutOrNull(PREFETCH_TOTAL_TIMEOUT_MS) {
+                if (!torrentSettings.settings.first().p2pEnabled) {
+                    return@withTimeoutOrNull false
+                }
+                // Brief tryLock poll instead of a timed lock(): a
+                // timeout landing exactly as the lock is granted
+                // could otherwise leak the held mutex. Polling
+                // either acquires cleanly or never holds anything.
+                var acquired = false
+                val deadline = SystemClock.uptimeMillis() + PREFETCH_LOCK_TIMEOUT_MS
+                while (!acquired && SystemClock.uptimeMillis() < deadline) {
+                    acquired = startMutex.tryLock()
+                    if (!acquired) delay(PREFETCH_LOCK_POLL_MS)
+                }
+                if (!acquired) return@withTimeoutOrNull false
+                try {
                     val canonicalHash = canonicalInfoHash(infoHash)
                     if (canonicalHash in knownTorrentIds) {
                         recordWarmedTorrent(canonicalHash)
-                        return@runCatching
+                        return@withTimeoutOrNull true
                     }
                     val magnetUri = buildMagnetUri(
                         canonicalHash,
@@ -204,15 +243,20 @@ class TorrentService @Inject constructor(
                         TorrentDiagnosticTag,
                         "prefetch metadata torrent=${diagnosticId(canonicalHash)}"
                     )
-                }.onFailure { error ->
+                    true
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
                     Log.w(
                         TorrentDiagnosticTag,
                         "prefetch metadata failed: ${diagnosticMessage(error.message)}"
                     )
+                    false
+                } finally {
+                    startMutex.unlock()
                 }
-            }
+            } ?: false
         }
-    }
 
     suspend fun clearCache(): TorrentCacheClearResult = withContext(Dispatchers.IO) {
         startMutex.withLock {

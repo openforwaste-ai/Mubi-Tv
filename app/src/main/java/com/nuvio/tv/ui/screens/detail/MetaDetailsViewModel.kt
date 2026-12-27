@@ -66,6 +66,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
@@ -92,6 +94,14 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 
 private const val TAG = "MetaDetailsViewModel"
+
+// Detail-page prefetch slippage budgets (test build): the whole
+// collect-and-warm pass is bounded so a never-completing search
+// cannot leak collectors, and the TMDB->IMDB conversion that
+// gates the early start may not hang the page with it.
+private const val STREAM_PREFETCH_BUDGET_MS = 60_000L
+private const val TMDB_ID_CONVERSION_TIMEOUT_MS = 5_000L
+private const val MAX_WARMED_TORRENTS_PER_TITLE = 5
 
 /**
  * Whether pressing Back on the full-screen trailer should hand playback back to the
@@ -167,7 +177,15 @@ class MetaDetailsViewModel @Inject constructor(
     private var idleTimerJob: Job? = null
     private var trailerFetchJob: Job? = null
     private var streamPrefetchKey: String? = null
+    private var streamPrefetchJob: Job? = null
+    // Warm budget is per prefetch target (keyed exactly like
+    // streamPrefetchKey): switching title/episode resets it, so an
+    // earlier target can never starve the current one. Hashes that
+    // failed to warm are blacklisted for this target instead of
+    // burning budget slots or retrying on every emission.
+    private var warmedForPrefetchKey: String? = null
     private val warmedTorrentHashes = mutableSetOf<String>()
+    private val failedWarmTorrentHashes = mutableSetOf<String>()
     private var moreLikeThisJob: Job? = null
     private var collectionJob: Job? = null
 
@@ -1152,18 +1170,35 @@ class MetaDetailsViewModel @Inject constructor(
         val videoId = video?.id ?: meta.id
         val season = video?.season
         val episode = video?.episode
-        val key = listOf(meta.apiType, videoId, season, episode).joinToString("|")
+        val key = listOf(meta.apiType.lowercase(), videoId, season, episode).joinToString("|")
         if (key == streamPrefetchKey) return
         streamPrefetchKey = key
-        viewModelScope.launch {
-            runCatching {
-                collectStreamsAndWarmTorrentMetadata(
-                    type = meta.apiType,
-                    videoId = videoId,
-                    season = season,
-                    episode = episode,
-                    contentId = meta.id
-                )
+        // Slippage: a target switch (title/episode) supersedes any
+        // earlier prefetch, including the early movie one. Cancelling
+        // the old collector is safe -- the repository session search
+        // lives in its own scope and keeps running for Play -- and
+        // stops stale warming from competing with the current target.
+        // The 60s budget bounds the collector itself: if some addon
+        // never answers, warming stops there instead of leaking a
+        // collector for as long as the page lives (the session cache
+        // still completes and serves Play).
+        streamPrefetchJob?.cancel()
+        streamPrefetchJob = viewModelScope.launch {
+            try {
+                withTimeoutOrNull(STREAM_PREFETCH_BUDGET_MS) {
+                    collectStreamsAndWarmTorrentMetadata(
+                        type = meta.apiType,
+                        videoId = videoId,
+                        season = season,
+                        episode = episode,
+                        contentId = meta.id,
+                        warmKey = key
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // Best-effort warm-up only; Play resolves streams itself.
             }
         }
     }
@@ -1181,25 +1216,45 @@ class MetaDetailsViewModel @Inject constructor(
     private fun prefetchMovieStreamsEarly() {
         if (!isMobileTestBuild || isServerItem) return
         if (!itemType.equals("movie", ignoreCase = true)) return
-        viewModelScope.launch {
+        streamPrefetchJob = viewModelScope.launch {
+            // Slippage: the TMDB->IMDB conversion is time-boxed so a
+            // hung lookup abandons only the early start (the detail
+            // prefetch still runs once meta loads), and cancelling
+            // this job -- superseded by the hero prefetch, or the
+            // page closing -- aborts the conversion cleanly instead
+            // of launching a stale search afterwards.
             val imdbId = when {
-                itemId.startsWith("tt", ignoreCase = true) -> itemId
+                itemId.startsWith("tt", ignoreCase = true) -> itemId.lowercase()
                 itemId.startsWith("tmdb:") -> itemId.removePrefix("tmdb:")
                     .toIntOrNull()
-                    ?.let { tmdbService.tmdbToImdb(it, "movie") }
+                    ?.let { tmdbId ->
+                        withTimeoutOrNull(TMDB_ID_CONVERSION_TIMEOUT_MS) {
+                            tmdbService.tmdbToImdb(tmdbId, "movie")
+                        }
+                    }
                 else -> null
             } ?: return@launch
             val key = listOf("movie", imdbId, null, null).joinToString("|")
+            // The hero prefetch may already have claimed this exact
+            // target while the conversion was in flight; its collector
+            // (or this target's session cache) covers it, so stop here.
             if (key == streamPrefetchKey) return@launch
             streamPrefetchKey = key
-            runCatching {
-                collectStreamsAndWarmTorrentMetadata(
-                    type = "movie",
-                    videoId = imdbId,
-                    season = null,
-                    episode = null,
-                    contentId = imdbId
-                )
+            try {
+                withTimeoutOrNull(STREAM_PREFETCH_BUDGET_MS) {
+                    collectStreamsAndWarmTorrentMetadata(
+                        type = "movie",
+                        videoId = imdbId,
+                        season = null,
+                        episode = null,
+                        contentId = imdbId,
+                        warmKey = key
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // Best-effort warm-up only; Play resolves streams itself.
             }
         }
     }
@@ -1218,14 +1273,31 @@ class MetaDetailsViewModel @Inject constructor(
      * picked -- first choice or a fallback -- its metadata is
      * already fetched. The engine also keeps resume data on disk,
      * so warmed torrents stay warm across app restarts.
+     *
+     * Slippage handling: the budget is per [warmKey] target (a
+     * target switch resets it, so an earlier title/episode can
+     * never starve the current one); candidates the engine failed
+     * or timed out on are blacklisted for this target rather than
+     * retried on every emission; [ensureActive] checks stop a
+     * superseded collector promptly instead of letting it keep
+     * warming on behalf of a title the user already left; and each
+     * engine call is itself time-boxed and mutex-deferential
+     * inside [TorrentService.prefetchMetadata], so one slow add
+     * cannot stall the loop -- or Play -- indefinitely.
      */
     private suspend fun collectStreamsAndWarmTorrentMetadata(
         type: String,
         videoId: String,
         season: Int?,
         episode: Int?,
-        contentId: String?
+        contentId: String?,
+        warmKey: String
     ) {
+        if (warmedForPrefetchKey != warmKey) {
+            warmedForPrefetchKey = warmKey
+            warmedTorrentHashes.clear()
+            failedWarmTorrentHashes.clear()
+        }
         streamRepository.getStreamsFromAllAddons(
             type = type,
             videoId = videoId,
@@ -1235,6 +1307,7 @@ class MetaDetailsViewModel @Inject constructor(
             priorityBingeGroup = null,
             contentId = contentId
         ).collect { result ->
+            currentCoroutineContext().ensureActive()
             if (result !is NetworkResult.Success) return@collect
             val arrivedStreams = result.data.flatMap { it.streams }
             val torrentCandidates = arrivedStreams
@@ -1243,17 +1316,26 @@ class MetaDetailsViewModel @Inject constructor(
                 .filter { !StreamAutoPlaySelector.isBelowHd(it) }
                 .ifEmpty { torrentCandidates }
                 .distinctBy { it.getEffectiveInfoHash()?.lowercase() }
-                .filter { it.getEffectiveInfoHash()?.lowercase() !in warmedTorrentHashes }
+                .filter {
+                    val hash = it.getEffectiveInfoHash()?.lowercase()
+                    hash != null && hash !in warmedTorrentHashes && hash !in failedWarmTorrentHashes
+                }
                 .sortedByDescending { StreamAutoPlaySelector.torrentSeedCount(it) }
-                .take((5 - warmedTorrentHashes.size).coerceAtLeast(0))
+                .take((MAX_WARMED_TORRENTS_PER_TITLE - warmedTorrentHashes.size).coerceAtLeast(0))
             for (candidate in warmCandidates) {
+                currentCoroutineContext().ensureActive()
                 val infoHash = candidate.getEffectiveInfoHash() ?: continue
-                warmedTorrentHashes += infoHash.lowercase()
+                val hash = infoHash.lowercase()
                 val trackers = candidate.sources
                     ?.filter { it.startsWith("tracker:") }
                     ?.map { it.removePrefix("tracker:") }
                     ?: emptyList()
-                torrentService.prefetchMetadata(infoHash, trackers)
+                val warmed = torrentService.prefetchMetadata(infoHash, trackers)
+                if (warmed) {
+                    warmedTorrentHashes += hash
+                } else {
+                    failedWarmTorrentHashes += hash
+                }
             }
         }
     }
