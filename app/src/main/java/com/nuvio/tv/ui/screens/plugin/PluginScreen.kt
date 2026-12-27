@@ -186,13 +186,27 @@ fun PluginScreenContent(
         scraper.enabled || scraper.repositoryId in uiState.showDisabledRepositoryIds
     }
     val originalIndexById = uiState.scrapers.withIndex().associate { it.value.id to it.index }
-    val orderedScrapers = visibleScrapers.sortedWith(
-        compareBy<ScraperInfo>(
-            { if (it.enabled) 0 else 1 },
-            { repositoryIndexById[it.repositoryId] ?: Int.MAX_VALUE },
-            { originalIndexById[it.id] ?: Int.MAX_VALUE }
-        )
-    )
+    // Stable presentation order: the enabled-first grouping applies
+    // whenever the visible plugin set or the repository order
+    // changes, but toggling a plugin in place must not move its
+    // card. Re-sorting on every toggle teleported the focused card
+    // from the disabled group to the top group, lost focus, and
+    // the focus restorer yanked the page back to the top -- so
+    // enabling plugins one by one now flips each switch in place
+    // and the page (and focus) stays exactly where it was.
+    val visibleScraperIds = visibleScrapers.map { it.id }.toSet()
+    val stableScraperOrderById = remember(visibleScraperIds, repositoryIndexById) {
+        visibleScrapers.sortedWith(
+            compareBy<ScraperInfo>(
+                { if (it.enabled) 0 else 1 },
+                { repositoryIndexById[it.repositoryId] ?: Int.MAX_VALUE },
+                { originalIndexById[it.id] ?: Int.MAX_VALUE }
+            )
+        ).withIndex().associate { (index, scraper) -> scraper.id to index }
+    }
+    val orderedScrapers = visibleScrapers.sortedBy {
+        stableScraperOrderById[it.id] ?: Int.MAX_VALUE
+    }
 
     LaunchedEffect(repoPendingDeletion) {
         if (repoPendingDeletion != null) {
