@@ -417,10 +417,15 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                                 )
                                 if (isMobileTestBuild && !playHealthRecorded) {
                                     playHealthRecorded = true
+                                    StreamSourceHealth.initialize(context)
                                     StreamSourceHealth.record(
                                         currentAddonName.orEmpty(),
                                         clickToFirstFrameMs.coerceAtLeast(0L),
                                         true
+                                    )
+                                    StreamSourceHealth.recordPlaySuccess(
+                                        contentId?.takeIf { it.isNotBlank() } ?: currentVideoId,
+                                        currentAddonName.orEmpty()
                                     )
                                 }
                                 finishLoadingDiagnostics("mpv_first_frame_ready")
@@ -568,10 +573,15 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     val clickToFirstFrameMs = launchStartedAtElapsedMs
                         ?.let { (android.os.SystemClock.elapsedRealtime() - it).coerceAtLeast(0L) }
                         ?: 0L
+                    StreamSourceHealth.initialize(context)
                     StreamSourceHealth.record(
                         currentAddonName.orEmpty(),
                         clickToFirstFrameMs,
                         true
+                    )
+                    StreamSourceHealth.recordPlaySuccess(
+                        contentId?.takeIf { it.isNotBlank() } ?: currentVideoId,
+                        currentAddonName.orEmpty()
                     )
                 }
 

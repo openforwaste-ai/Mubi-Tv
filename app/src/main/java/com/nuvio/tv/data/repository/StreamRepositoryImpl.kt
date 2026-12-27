@@ -76,7 +76,13 @@ class StreamRepositoryImpl @Inject constructor(
     private val builtInUsenetService: BuiltInUsenetService,
     private val serverStreams: ServerStreams
 ) : StreamRepository {
-    private val streamSearchSessions = StreamSearchSessionCache()
+    // Test build keeps many more completed searches warm than the
+    // regular 12, so reopening a recently viewed title reuses the
+    // results instead of asking every addon again. TTL stays 15 min:
+    // addon stream URLs can expire.
+    private val streamSearchSessions = StreamSearchSessionCache(
+        maxEntries = if (BuildConfig.IS_TEST_BUILD) 48 else 12
+    )
     private val localPluginSearchPaused = MutableStateFlow(false)
 
     override fun setLocalPluginSearchPaused(paused: Boolean) {
@@ -328,7 +334,9 @@ class StreamRepositoryImpl @Inject constructor(
                 // ones. Results still emit as they arrive; regular
                 // builds launch everything at once as before.
                 val orderedStreamAddons = if (BuildConfig.IS_TEST_BUILD) {
-                    StreamSourceHealth.orderByHealth(streamAddons) { it.displayName }
+                    StreamSourceHealth.initialize(context)
+                    val titleKey = contentId?.takeIf { it.isNotBlank() } ?: videoId
+                    StreamSourceHealth.orderByHealth(streamAddons, { it.displayName }, titleKey)
                 } else {
                     streamAddons
                 }

@@ -992,7 +992,7 @@ class PluginManager @Inject constructor(
         // semaphore then admits them first), later ones staggered
         // in behind. Health is the shared in-memory source memory.
         val orderedScrapers = if (BuildConfig.IS_TEST_BUILD) {
-            StreamSourceHealth.orderByHealth(scrapers) { it.name }
+            StreamSourceHealth.orderByHealth(scrapers, { it.name }, tmdbId)
         } else {
             scrapers
         }

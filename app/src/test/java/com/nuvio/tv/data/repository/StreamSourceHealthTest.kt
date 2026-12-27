@@ -46,6 +46,39 @@ class StreamSourceHealthTest {
     }
 
     @Test
+    fun `three failures stop deprioritising after six hours`() {
+        var fakeNow = 1_000_000L
+        StreamSourceHealth.nowMs = { fakeNow }
+        repeat(3) {
+            StreamSourceHealth.record("Empty", latencyMs = 100L, success = false)
+        }
+        StreamSourceHealth.record("Known", latencyMs = 2_000L, success = true)
+
+        assertEquals(3, StreamSourceHealth.consecutiveFailures("Empty"))
+        val deprioritised = StreamSourceHealth.orderByHealth(listOf("Empty", "Unknown", "Known")) { it }
+        assertEquals(listOf("Unknown", "Known", "Empty"), deprioritised)
+
+        fakeNow += 6 * 60 * 60 * 1_000L + 1L
+
+        assertEquals(0, StreamSourceHealth.consecutiveFailures("Empty"))
+        val restored = StreamSourceHealth.orderByHealth(listOf("Empty", "Unknown", "Known")) { it }
+        assertEquals(listOf("Empty", "Unknown", "Known"), restored)
+    }
+
+    @Test
+    fun `last good source for a title is ordered first for that title only`() {
+        StreamSourceHealth.record("Slow", latencyMs = 4_000L, success = true)
+        StreamSourceHealth.record("Fast", latencyMs = 300L, success = true)
+        StreamSourceHealth.recordPlaySuccess("tt123", "Slow")
+
+        val sameTitle = StreamSourceHealth.orderByHealth(listOf("Fast", "Slow"), { it }, "tt123")
+        assertEquals(listOf("Slow", "Fast"), sameTitle)
+
+        val otherTitle = StreamSourceHealth.orderByHealth(listOf("Fast", "Slow"), { it }, "tt999")
+        assertEquals(listOf("Fast", "Slow"), otherTitle)
+    }
+
+    @Test
     fun `unknown sources keep their original order`() {
         val ordered = StreamSourceHealth.orderByHealth(listOf("A", "B", "C")) { it }
 
