@@ -465,10 +465,10 @@ object StreamAutoPlaySelector {
         val candidate = stream.toBestMatchCandidate(0)
         if (candidate.tier < 1) return false
         // Resolution leads the ranking, so the early-play bar does
-        // too: WEB-DL-or-better locks at any HD resolution, and any
+        // too: Blu-ray-or-better locks at any HD resolution, and any
         // 1080p+ HD stream with at least an HDRip-class prefix locks
         // immediately instead of letting a 720p wait out the grace.
-        return candidate.releaseRank >= 50 ||
+        return candidate.releaseRank >= 60 ||
             (candidate.effectiveResolution >= 1080 && candidate.releaseRank >= 35)
     }
 
