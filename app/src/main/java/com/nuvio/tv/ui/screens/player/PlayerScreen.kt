@@ -584,7 +584,12 @@ fun PlayerScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
-                    viewModel.pauseForLifecycle()
+                    // In picture-in-picture the activity pauses while the
+                    // video keeps playing in the PiP window — don't pause.
+                    val hostActivity = context as? androidx.activity.ComponentActivity
+                    if (hostActivity?.isInPictureInPictureMode != true) {
+                        viewModel.pauseForLifecycle()
+                    }
                 }
                 Lifecycle.Event.ON_STOP -> {
                     // This back stack entry also stops when the player is navigated away from or

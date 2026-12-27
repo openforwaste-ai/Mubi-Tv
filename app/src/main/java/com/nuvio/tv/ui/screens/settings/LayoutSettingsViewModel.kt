@@ -55,6 +55,9 @@ data class LayoutSettingsUiState(
     val hiddenSidebarRoutes: Set<String> = emptySet(),
     val sidebarTabOrder: List<String> = emptyList(),
     val phoneFontScale: Float = 1f,
+    val pipEnabled: Boolean = true,
+    val pipOnBack: Boolean = false,
+    val pipOnHome: Boolean = false,
     val modernSidebarEnabled: Boolean = false,
     val modernSidebarBlurEnabled: Boolean = false,
     val modernLandscapePostersEnabled: Boolean = false,
@@ -129,6 +132,9 @@ sealed class LayoutSettingsEvent {
     data class SetSidebarTabHidden(val route: String, val hidden: Boolean) : LayoutSettingsEvent()
     data class SetSidebarTabOrder(val order: List<String>) : LayoutSettingsEvent()
     data class SetPhoneFontScale(val scale: Float) : LayoutSettingsEvent()
+    data class SetPipEnabled(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetPipOnBack(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetPipOnHome(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetModernSidebarEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetModernSidebarBlurEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetModernLandscapePostersEnabled(val enabled: Boolean) : LayoutSettingsEvent()
@@ -285,6 +291,21 @@ class LayoutSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             layoutPreferenceDataStore.phoneFontScale.distinctUntilChanged().collectLatest { value ->
                 updateUiStateIfChanged { it.copy(phoneFontScale = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.pipEnabled.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(pipEnabled = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.pipOnBack.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(pipOnBack = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.pipOnHome.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(pipOnHome = value) }
             }
         }
         viewModelScope.launch {
@@ -567,6 +588,9 @@ class LayoutSettingsViewModel @Inject constructor(
             is LayoutSettingsEvent.SetSidebarTabHidden -> setSidebarTabHidden(event.route, event.hidden)
             is LayoutSettingsEvent.SetSidebarTabOrder -> setSidebarTabOrder(event.order)
             is LayoutSettingsEvent.SetPhoneFontScale -> setPhoneFontScale(event.scale)
+            is LayoutSettingsEvent.SetPipEnabled -> setPipEnabled(event.enabled)
+            is LayoutSettingsEvent.SetPipOnBack -> setPipOnBack(event.enabled)
+            is LayoutSettingsEvent.SetPipOnHome -> setPipOnHome(event.enabled)
             is LayoutSettingsEvent.SetModernSidebarEnabled -> setModernSidebarEnabled(event.enabled)
             is LayoutSettingsEvent.SetModernSidebarBlurEnabled -> setModernSidebarBlurEnabled(event.enabled)
             is LayoutSettingsEvent.SetModernLandscapePostersEnabled -> setModernLandscapePostersEnabled(event.enabled)
@@ -773,6 +797,27 @@ class LayoutSettingsViewModel @Inject constructor(
         if (_uiState.value.phoneFontScale == clamped) return
         viewModelScope.launch {
             layoutPreferenceDataStore.setPhoneFontScale(clamped)
+        }
+    }
+
+    private fun setPipEnabled(enabled: Boolean) {
+        if (_uiState.value.pipEnabled == enabled) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setPipEnabled(enabled)
+        }
+    }
+
+    private fun setPipOnBack(enabled: Boolean) {
+        if (_uiState.value.pipOnBack == enabled) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setPipOnBack(enabled)
+        }
+    }
+
+    private fun setPipOnHome(enabled: Boolean) {
+        if (_uiState.value.pipOnHome == enabled) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setPipOnHome(enabled)
         }
     }
 

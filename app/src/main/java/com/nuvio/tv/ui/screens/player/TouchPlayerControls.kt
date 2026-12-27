@@ -88,6 +88,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.input.key.type
 import com.nuvio.tv.ui.mobile.isTvFlavorBuild
+import com.nuvio.tv.ui.mobile.isPipFlavorBuild
+import com.nuvio.tv.ui.mobile.TouchUiBridge
+import com.nuvio.tv.ui.mobile.PipGlyph
+import com.nuvio.tv.ui.mobile.enterPipMode
 import com.nuvio.tv.ui.screens.detail.formatReleaseDate
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import androidx.tv.material3.Icon
@@ -610,8 +614,15 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // The system back gesture closes the player (or a settings panel first);
     // in true fullscreen it exits fullscreen first, like the reference.
     androidx.activity.compose.BackHandler(enabled = !panelOpen) {
-        // With the no-connection popup up, back must leave the player, not just fullscreen.
-        if (offlineStallVisible || !isFullscreen) onExit() else onToggleFullscreen()
+        // PiP flavor option: Back opens the PiP window instead of leaving.
+        if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value && TouchUiBridge.pipOnBack.value) {
+            activity?.let { enterPipMode(it) }
+        } else if (offlineStallVisible || !isFullscreen) {
+            // With the no-connection popup up, back must leave the player, not just fullscreen.
+            onExit()
+        } else {
+            onToggleFullscreen()
+        }
     }
     if (panelOpen) {
         // Tap outside the settings panel to go back to the video.
@@ -619,6 +630,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         return
     }
     if (state.showLoadingOverlay || state.error != null) return
+    // In system PiP only the video shows; all chrome stays hidden.
+    if (TouchUiBridge.pipMode.value) return
 
     LaunchedEffect(visible, state.isPlaying, touches, drag != null, rootChildFocused) {
         if (visible && state.isPlaying && drag == null && !rootChildFocused) {
@@ -1260,6 +1273,13 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     // Fullscreen button (far right, like the reference):
                     // expands the windowed box to fill the whole screen.
                     if (!tvBuild) {
+                        // PiP button (mobilepip flavor, master switch on):
+                        // floats the playing video in a resizable PiP window.
+                        if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value) {
+                            BarIcon(PipGlyph, "Picture-in-picture", tvBuild = tvBuild) {
+                                activity?.let { enterPipMode(it) }
+                            }
+                        }
                         BarIcon(
                             if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
                             if (isFullscreen) "Exit fullscreen" else "Fullscreen",

@@ -720,6 +720,9 @@ open class MainActivity : ComponentActivity() {
                 }
                 val systemDensity = LocalDensity.current
                 val phoneFontScale by layoutPreferenceDataStore.phoneFontScale.collectAsState(1f)
+                val pipEnabledPref by layoutPreferenceDataStore.pipEnabled.collectAsState(true)
+                val pipOnBackPref by layoutPreferenceDataStore.pipOnBack.collectAsState(false)
+                val pipOnHomePref by layoutPreferenceDataStore.pipOnHome.collectAsState(false)
                 // Phone/tablet text scaling: the user's in‑app font size
                 // multiplies the (already clamped) system font scale so
                 // text grows everywhere — home, settings, player. TV
@@ -1323,18 +1326,35 @@ open class MainActivity : ComponentActivity() {
                         androidx.compose.runtime.SideEffect {
                             com.nuvio.tv.ui.mobile.TouchUiBridge.pillActive.value = navTouch && pillOn
                             com.nuvio.tv.ui.mobile.TouchUiBridge.playerRoute.value = currentRoute?.startsWith("player/") == true
+                            com.nuvio.tv.ui.mobile.TouchUiBridge.pipEnabled.value =
+                                com.nuvio.tv.ui.mobile.isPipFlavorBuild && pipEnabledPref
+                            com.nuvio.tv.ui.mobile.TouchUiBridge.pipOnBack.value =
+                                com.nuvio.tv.ui.mobile.isPipFlavorBuild && pipOnBackPref
+                            com.nuvio.tv.ui.mobile.TouchUiBridge.pipOnHome.value =
+                                com.nuvio.tv.ui.mobile.isPipFlavorBuild && pipOnHomePref
                         }
                         Box(modifier = Modifier.fillMaxSize()) {
                             val bottomBarWidthScale by layoutPreferenceDataStore.bottomBarWidthScale.collectAsState(1f)
                             val bottomBarHeightScale by layoutPreferenceDataStore.bottomBarHeightScale.collectAsState(1f)
                             val sidebarWidthScale by layoutPreferenceDataStore.sidebarWidthScale.collectAsState(1f)
                             val sidebarHeightScale by layoutPreferenceDataStore.sidebarHeightScale.collectAsState(1f)
+                            val pillItems = if (showPillToggle) {
+                                com.nuvio.tv.ui.mobile.withBarToggle(
+                                    visibleDrawerItems,
+                                    sidebarTabOrder,
+                                    hiddenSidebarRoutes,
+                                    "Sidebar",
+                                    com.nuvio.tv.ui.mobile.SidebarGlyph
+                                )
+                            } else {
+                                visibleDrawerItems
+                            }
                             if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild && navTouch && (currentRoute in rootRoutes && currentRoute != Screen.Settings.route || currentRoute == Screen.Detail.route)) {
                                 com.nuvio.tv.ui.mobile.IconPillNav(
-                                    items = visibleDrawerItems,
+                                    items = pillItems,
                                     selected = selectedDrawerRoute,
                                     expanded = pillOn,
-                                    showToggle = showPillToggle,
+                                    showToggle = false,
                                     widthScale = bottomBarWidthScale,
                                     heightScale = bottomBarHeightScale,
                                     onToggle = {
@@ -1342,9 +1362,14 @@ open class MainActivity : ComponentActivity() {
                                         sidebarPrefs.edit().putBoolean("pill_nav", pillNav).apply()
                                     },
                                     onClick = { route ->
-                                        navController.navigate(route) {
-                                            popUpTo(navController.graph.startDestinationId) { inclusive = route == Screen.Home.route }
-                                            launchSingleTop = true
+                                        if (route == com.nuvio.tv.ui.mobile.BAR_TOGGLE_ROUTE) {
+                                            pillNav = !pillNav
+                                            sidebarPrefs.edit().putBoolean("pill_nav", pillNav).apply()
+                                        } else {
+                                            navController.navigate(route) {
+                                                popUpTo(navController.graph.startDestinationId) { inclusive = route == Screen.Home.route }
+                                                launchSingleTop = true
+                                            }
                                         }
                                     },
                                     modifier = Modifier
@@ -1364,7 +1389,7 @@ open class MainActivity : ComponentActivity() {
                                         startDestination = startDestination,
                                         currentRoute = currentRoute,
                                         rootRoutes = if (navTouch && pillOn) emptySet() else rootRoutes,
-                                        drawerItems = if (navTouch && !pillOn && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) com.nuvio.tv.ui.mobile.withBottomBarToggle(visibleDrawerItems) else visibleDrawerItems,
+                                        drawerItems = if (navTouch && !pillOn && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) com.nuvio.tv.ui.mobile.withBarToggle(visibleDrawerItems, sidebarTabOrder, hiddenSidebarRoutes, "Bottom bar", com.nuvio.tv.ui.mobile.BottomBarGlyph) else visibleDrawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         selectedDrawerItem = selectedDrawerItem,
                                         sidebarCollapsed = sidebarCollapsed,
@@ -1388,7 +1413,7 @@ open class MainActivity : ComponentActivity() {
                                         startDestination = startDestination,
                                         currentRoute = currentRoute,
                                         rootRoutes = if (navTouch && pillOn) emptySet() else rootRoutes,
-                                        drawerItems = if (navTouch && !pillOn && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) com.nuvio.tv.ui.mobile.withBottomBarToggle(visibleDrawerItems) else visibleDrawerItems,
+                                        drawerItems = if (navTouch && !pillOn && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) com.nuvio.tv.ui.mobile.withBarToggle(visibleDrawerItems, sidebarTabOrder, hiddenSidebarRoutes, "Bottom bar", com.nuvio.tv.ui.mobile.BottomBarGlyph) else visibleDrawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         sidebarCollapsed = sidebarCollapsed,
                                         sidebarWidthScale = sidebarWidthScale,
@@ -1484,6 +1509,24 @@ open class MainActivity : ComponentActivity() {
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             deviceSessionRegistration.requestForegroundRegistration()
         }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Home-button PiP (mobilepip flavor): pressing Home in the player
+        // floats the video instead of backgrounding the app.
+        if (com.nuvio.tv.ui.mobile.isPipFlavorBuild &&
+            com.nuvio.tv.ui.mobile.TouchUiBridge.pipEnabled.value &&
+            com.nuvio.tv.ui.mobile.TouchUiBridge.pipOnHome.value &&
+            com.nuvio.tv.ui.mobile.TouchUiBridge.playerRoute.value
+        ) {
+            com.nuvio.tv.ui.mobile.enterPipMode(this)
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode)
+        com.nuvio.tv.ui.mobile.TouchUiBridge.pipMode.value = isInPictureInPictureMode
     }
 
     override fun onResume() {

@@ -199,6 +199,7 @@ android {
         buildConfigField("boolean", "DOVI_NATIVE_ENABLED", enableDoviNative.toString())
         buildConfigField("boolean", "DOVI_EXTRACTOR_HOOK_READY", doviExtractorHookReady.toString())
         buildConfigField("boolean", "IS_TV_BUILD", "false")
+        buildConfigField("boolean", "IS_PIP_BUILD", "false")
         if (enableDoviNative) {
             externalNativeBuild {
                 cmake {
@@ -265,6 +266,22 @@ android {
         // launcher name, Leanback required (src/tv manifest). Install the
         // arm64-v8a split APK (not the universal one) to roughly halve
         // the native-library footprint vs the universal build.
+        // Copy of the mobile (phone/tablet) app with picture-in-picture:
+        // own app id and launcher name, touchscreen required (src/mobilepip
+        // manifest). PiP code paths are gated on IS_PIP_BUILD so the other
+        // builds never show the PiP button or settings.
+        create("mobilepip") {
+            dimension = "distribution"
+            applicationId = "com.mubi.tv.mobilepip"
+            resValue("string", "app_name", "Mubi TV Mobile PiP")
+            buildConfigField("boolean", "IS_PIP_BUILD", "true")
+            buildConfigField("boolean", "FEATURE_PLUGINS_ENABLED", "true")
+            buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")
+            buildConfigField("boolean", "FEATURE_IN_APP_TRAILERS_ENABLED", "true")
+            buildConfigField("boolean", "FEATURE_EXTERNAL_TRAILERS_ENABLED", "true")
+            buildConfigField("boolean", "FEATURE_EXTERNAL_PLAYBACK_KEEP_ALIVE_ENABLED", "true")
+            buildConfigField("boolean", "FEATURE_CUSTOM_SERVER_CONNECTIONS_ENABLED", "true")
+        }
         create("tv") {
             dimension = "distribution"
             applicationId = "com.mubi.tv.bs"

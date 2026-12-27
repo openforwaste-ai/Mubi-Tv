@@ -104,6 +104,9 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val sidebarHeightScaleKey = floatPreferencesKey("sidebar_height_scale")
     private val hiddenSidebarRoutesKey = stringSetPreferencesKey("hidden_sidebar_routes")
     private val phoneFontScaleKey = floatPreferencesKey("phone_font_scale")
+    private val pipEnabledKey = booleanPreferencesKey("pip_enabled")
+    private val pipOnBackKey = booleanPreferencesKey("pip_on_back")
+    private val pipOnHomeKey = booleanPreferencesKey("pip_on_home")
     private val sidebarTabOrderKey = stringPreferencesKey("sidebar_tab_order")
     private val modernSidebarEnabledKey = booleanPreferencesKey("modern_sidebar_enabled")
     private val legacyModernSidebarEnabledKey = booleanPreferencesKey("glass_sidepanel_enabled")
@@ -295,6 +298,21 @@ class LayoutPreferenceDataStore @Inject constructor(
     /** Phone/tablet only text scale (TV builds ignore it). */
     val phoneFontScale: Flow<Float> = profileFlow { prefs ->
         (prefs[phoneFontScaleKey] ?: 1f).coerceIn(0.85f, 1.30f)
+    }
+
+    /** Master PiP switch. Only honoured in the mobilepip flavor. */
+    val pipEnabled: Flow<Boolean> = profileFlow { prefs ->
+        prefs[pipEnabledKey] ?: true
+    }
+
+    /** When true, Back in the player opens PiP instead of leaving it. */
+    val pipOnBack: Flow<Boolean> = profileFlow { prefs ->
+        prefs[pipOnBackKey] ?: false
+    }
+
+    /** When true, the system Home button opens PiP from the player. */
+    val pipOnHome: Flow<Boolean> = profileFlow { prefs ->
+        prefs[pipOnHomeKey] ?: false
     }
 
     val modernSidebarEnabled: Flow<Boolean> = profileFlow { prefs ->
@@ -738,6 +756,18 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     suspend fun setPhoneFontScale(scale: Float) {
         store().edit { prefs -> prefs[phoneFontScaleKey] = scale.coerceIn(0.85f, 1.30f) }
+    }
+
+    suspend fun setPipEnabled(enabled: Boolean) {
+        store().edit { prefs -> prefs[pipEnabledKey] = enabled }
+    }
+
+    suspend fun setPipOnBack(enabled: Boolean) {
+        store().edit { prefs -> prefs[pipOnBackKey] = enabled }
+    }
+
+    suspend fun setPipOnHome(enabled: Boolean) {
+        store().edit { prefs -> prefs[pipOnHomeKey] = enabled }
     }
 
     suspend fun setModernSidebarEnabled(enabled: Boolean) {

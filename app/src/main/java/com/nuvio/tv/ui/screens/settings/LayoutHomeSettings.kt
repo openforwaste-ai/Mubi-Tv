@@ -406,6 +406,31 @@ internal fun LayoutSidebarSection(
             step = 5,
             onValueChange = { percent -> onEvent(LayoutSettingsEvent.SetPhoneFontScale(percent / 100f)) }
         )
+        // Picture-in-picture (mobilepip flavor only). The master switch
+        // gates everything: off hides the player PiP button and stops
+        // the Back/Home triggers.
+        if (com.nuvio.tv.ui.mobile.isPipFlavorBuild) {
+            SettingsToggleRow(
+                title = stringResource(R.string.layout_pip_enable),
+                subtitle = stringResource(R.string.layout_pip_enable_sub),
+                checked = uiState.pipEnabled,
+                onToggle = { onEvent(LayoutSettingsEvent.SetPipEnabled(!uiState.pipEnabled)) }
+            )
+            SettingsToggleRow(
+                title = stringResource(R.string.layout_pip_back),
+                subtitle = stringResource(R.string.layout_pip_back_sub),
+                checked = uiState.pipOnBack,
+                enabled = uiState.pipEnabled,
+                onToggle = { onEvent(LayoutSettingsEvent.SetPipOnBack(!uiState.pipOnBack)) }
+            )
+            SettingsToggleRow(
+                title = stringResource(R.string.layout_pip_home),
+                subtitle = stringResource(R.string.layout_pip_home_sub),
+                checked = uiState.pipOnHome,
+                enabled = uiState.pipEnabled,
+                onToggle = { onEvent(LayoutSettingsEvent.SetPipOnHome(!uiState.pipOnHome)) }
+            )
+        }
     }
     SliderSettingsItem(
         title = stringResource(R.string.layout_sidebar_width),
@@ -437,8 +462,14 @@ internal fun LayoutSidebarSection(
         Screen.Library.route to stringResource(R.string.nav_library),
         Screen.History.route to stringResource(R.string.nav_history),
         Screen.Calendar.route to stringResource(R.string.nav_calendar),
-        Screen.Settings.route to stringResource(R.string.nav_settings)
-    ).filter { (route, _) -> route != Screen.Calendar.route || !uiState.hideCalendar }
+        Screen.Settings.route to stringResource(R.string.nav_settings),
+        // The custom bottom-bar/sidebar switch button (phone/tablet
+        // only): reorderable and hideable like every other nav entry.
+        com.nuvio.tv.ui.mobile.BAR_TOGGLE_ROUTE to stringResource(R.string.nav_bar_toggle)
+    ).filter { (route, _) ->
+        (route != Screen.Calendar.route || !uiState.hideCalendar) &&
+            (route != com.nuvio.tv.ui.mobile.BAR_TOGGLE_ROUTE || !com.nuvio.tv.ui.mobile.isTvFlavorBuild)
+    }
     val tabOrder = uiState.sidebarTabOrder
     val effectiveTabItems = if (tabOrder.isEmpty()) {
         sidebarTabItems
@@ -492,9 +523,9 @@ internal fun LayoutSidebarSection(
     }
     if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
         SettingsToggleRow(
-            title = stringResource(R.string.layout_hide_calendar),
-            subtitle = stringResource(R.string.layout_hide_calendar_sub),
-            checked = uiState.hideCalendar,
+            title = stringResource(R.string.layout_show_calendar),
+            subtitle = stringResource(R.string.layout_show_calendar_sub),
+            checked = !uiState.hideCalendar,
             onToggle = { onEvent(LayoutSettingsEvent.SetHideCalendar(!uiState.hideCalendar)) }
         )
     }

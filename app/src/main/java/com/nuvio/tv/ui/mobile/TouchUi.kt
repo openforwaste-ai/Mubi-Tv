@@ -1,6 +1,10 @@
 package com.nuvio.tv.ui.mobile
 
 import android.content.pm.PackageManager
+import android.app.Activity
+import android.app.PictureInPictureParams
+import android.os.Build
+import android.util.Rational
 import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -123,6 +127,14 @@ object TouchUiBridge {
     val pillActive = mutableStateOf(false)
     /** True while the player route is showing: the root applies no inset padding there. */
     val playerRoute = mutableStateOf(false)
+    /** True while the activity is in system picture-in-picture. */
+    val pipMode = mutableStateOf(false)
+    /** Master PiP switch mirrored from prefs (mobilepip flavor only). */
+    val pipEnabled = mutableStateOf(true)
+    /** Back-in-player-opens-PiP mirrored from prefs. */
+    val pipOnBack = mutableStateOf(false)
+    /** Home-button-opens-PiP mirrored from prefs. */
+    val pipOnHome = mutableStateOf(false)
     fun edge(default: Dp): Dp = if (pillActive.value) 16.dp else default
 }
 
@@ -143,9 +155,65 @@ val BottomBarGlyph: ImageVector by lazy {
 }
 
 /** Adds the "bottom bar" switch as the last sidebar item, matching the bottom bar order. */
-fun withBottomBarToggle(items: List<DrawerItem>): List<DrawerItem> {
-    val toggle = DrawerItem(route = "action:bottom_bar", label = "Bottom bar", icon = BottomBarGlyph)
-    return items + toggle
+/** Route of the custom bottom-bar/sidebar switch button. */
+const val BAR_TOGGLE_ROUTE = "action:bottom_bar"
+
+/**
+ * Inserts the custom switch button into a bar's items at its saved
+ * navigation order position (or at the end when never reordered), and
+ * omits it entirely when hidden in Navigation tabs settings. Phone /
+ * tablet bars only — TV surfaces never call this.
+ */
+fun withBarToggle(
+    items: List<DrawerItem>,
+    order: List<String>,
+    hidden: Set<String>,
+    label: String,
+    icon: ImageVector
+): List<DrawerItem> {
+    val toggle = DrawerItem(route = BAR_TOGGLE_ROUTE, label = label, icon = icon)
+    if (toggle.route in hidden) return items
+    val toggleIndex = order.indexOf(toggle.route)
+    if (toggleIndex < 0) return items + toggle
+    val insertAt = items.count { item ->
+        val itemIndex = order.indexOf(item.route)
+        itemIndex in 0 until toggleIndex
+    }
+    return items.toMutableList().apply { add(insertAt.coerceIn(0, size), toggle) }
+}
+
+/** PiP symbol (rounded window with a filled small window), matching the other glyphs. */
+val PipGlyph: ImageVector by lazy {
+    ImageVector.Builder("Pip", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f) {
+            moveTo(7f, 3.5f); lineTo(17f, 3.5f); curveTo(20.5f, 3.5f, 20.5f, 3.5f, 20.5f, 7f)
+            lineTo(20.5f, 17f); curveTo(20.5f, 20.5f, 20.5f, 20.5f, 17f, 20.5f)
+            lineTo(7f, 20.5f); curveTo(3.5f, 20.5f, 3.5f, 20.5f, 3.5f, 17f)
+            lineTo(3.5f, 7f); curveTo(3.5f, 3.5f, 3.5f, 3.5f, 7f, 3.5f); close()
+        }
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(11.5f, 12.5f); lineTo(18f, 12.5f); lineTo(18f, 18f); lineTo(11.5f, 18f); close()
+        }
+    }.build()
+}
+
+/**
+ * Enters system picture-in-picture for [activity] (16:9, seamlessly
+ * resizable on Android 12+). Returns false when PiP is unavailable or
+ * the system rejects the request; callers keep the current UI then.
+ */
+fun enterPipMode(activity: Activity): Boolean {
+    if (activity.isInPictureInPictureMode) return true
+    if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
+    val params = PictureInPictureParams.Builder()
+        .setAspectRatio(Rational(16, 9))
+        .apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setSeamlessResizeEnabled(true)
+            }
+        }
+        .build()
+    return runCatching { activity.enterPictureInPictureMode(params) }.getOrDefault(false)
 }
 
 /**

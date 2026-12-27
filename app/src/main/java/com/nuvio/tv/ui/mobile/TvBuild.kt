@@ -8,3 +8,11 @@ import com.nuvio.tv.BuildConfig
  * so every TV-only UI behaviour is gated on this flag.
  */
 val isTvFlavorBuild: Boolean = BuildConfig.IS_TV_BUILD
+
+/**
+ * True only in the `mobilepip` flavor ("Mubi TV Mobile PiP"): the copy of
+ * the mobile app that ships picture-in-picture. PiP settings, the player
+ * PiP button and the Back/Home PiP triggers are gated on this flag, so
+ * the regular mobile/full builds never show them.
+ */
+val isPipFlavorBuild: Boolean = BuildConfig.IS_PIP_BUILD
