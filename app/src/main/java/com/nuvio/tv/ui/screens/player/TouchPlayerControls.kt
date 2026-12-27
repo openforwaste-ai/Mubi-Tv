@@ -99,6 +99,7 @@ import com.nuvio.tv.R
 import com.nuvio.tv.ui.screens.detail.formatReleaseDate
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
