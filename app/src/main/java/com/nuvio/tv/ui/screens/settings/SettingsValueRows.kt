@@ -65,7 +65,28 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import kotlin.math.roundToInt
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import com.nuvio.tv.ui.components.NuvioDialog
+import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 
+/**
+ * Settings value rows are popup pickers, not sliders: tapping a row opens
+ * a list dialog with preset stops (5-unit gaps for most ranges) plus fixed
+ * -1 / +1 fine-tune buttons inside the dialog. Tapping a preset picks that
+ * exact value; -1/+1 nudge the current value by one unit (e.g. preset 5
+ * becomes 6), and picking a preset afterwards lands on the preset itself
+ * (never 11 or 1). Ranges keep their [minValue]..[maxValue] bounds.
+ */
 @Composable
 internal fun SliderSettingsItem(
     title: String,
@@ -81,33 +102,35 @@ internal fun SliderSettingsItem(
     modifier: Modifier = Modifier,
     showStepper: Boolean = true
 ) {
-    val span = (maxValue - minValue).toFloat()
-    val progress = if (span > 0f) (value - minValue).toFloat() / span else 0f
-
-    SliderSettingsItemLayout(
+    var showDialog by remember { mutableStateOf(false) }
+    SettingsActionRow(
         title = title,
-        valueText = valueText,
         subtitle = subtitle,
-        enabled = enabled,
-        progressFraction = progress,
-        sliderValue = value.toFloat(),
-        sliderRange = minValue.toFloat()..maxValue.toFloat(),
-        onSliderProgressChange = { target ->
-            val newValue = target.roundToInt().coerceIn(minValue, maxValue)
-            if (newValue != value) onValueChange(newValue)
-        },
-        onDecrease = {
-            val newValue = (value - step).coerceAtLeast(minValue)
-            if (newValue != value) onValueChange(newValue)
-        },
-        onIncrease = {
-            val newValue = (value + step).coerceAtMost(maxValue)
-            if (newValue != value) onValueChange(newValue)
-        },
+        value = valueText,
+        onClick = { showDialog = true },
         onFocused = onFocused,
-        modifier = modifier,
-        showStepper = showStepper
+        enabled = enabled,
+        modifier = modifier
     )
+    if (showDialog) {
+        val presets = valuePresets(minValue, maxValue, step)
+        val suffix = valueSuffix(valueText)
+        PopupValuePickerDialog(
+            title = title,
+            presets = presets,
+            labels = presets.map { formatPresetValue(it, suffix) },
+            selectedValue = value.coerceIn(minValue, maxValue),
+            formatSelected = { formatPresetValue(it, suffix) },
+            stepUp = { current -> (current + 1).takeIf { it <= maxValue } },
+            stepDown = { current -> (current - 1).takeIf { it >= minValue } },
+            onAdjust = { newValue -> if (newValue != value) onValueChange(newValue) },
+            onPresetSelected = { newValue ->
+                if (newValue != value) onValueChange(newValue)
+                showDialog = false
+            },
+            onDismiss = { showDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -120,223 +143,202 @@ internal fun SliderSettingsItem(
     subtitle: String? = null,
     onFocused: () -> Unit = {},
     enabled: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    optionLabels: List<String> = emptyList()
 ) {
     require(values.isNotEmpty()) { "SliderSettingsItem.values must not be empty" }
 
-    val index = values.indexOf(selected).coerceAtLeast(0)
-    val lastIndex = values.lastIndex
-    val progress = if (lastIndex > 0) index.toFloat() / lastIndex.toFloat() else 0f
-
-    SliderSettingsItemLayout(
+    var showDialog by remember { mutableStateOf(false) }
+    SettingsActionRow(
         title = title,
-        valueText = valueText,
         subtitle = subtitle,
-        enabled = enabled,
-        progressFraction = progress,
-        sliderValue = index.toFloat(),
-        sliderRange = 0f..lastIndex.toFloat(),
-        onSliderProgressChange = { target ->
-            val newValue = values[target.roundToInt().coerceIn(0, lastIndex)]
-            if (newValue != selected) onValueChange(newValue)
-        },
-        onDecrease = {
-            val newValue = values[(index - 1).coerceAtLeast(0)]
-            if (newValue != selected) onValueChange(newValue)
-        },
-        onIncrease = {
-            val newValue = values[(index + 1).coerceAtMost(lastIndex)]
-            if (newValue != selected) onValueChange(newValue)
-        },
+        value = valueText,
+        onClick = { showDialog = true },
         onFocused = onFocused,
+        enabled = enabled,
         modifier = modifier
     )
+    if (showDialog) {
+        val labels = values.mapIndexed { index, entry ->
+            optionLabels.getOrElse(index) { entry.toString() }
+        }
+        PopupValuePickerDialog(
+            title = title,
+            presets = values,
+            labels = labels,
+            selectedValue = selected,
+            formatSelected = { pending ->
+                labels.getOrElse(values.indexOf(pending)) { pending.toString() }
+            },
+            // Enumerated lists have no unit steps: -1/+1 walk the list.
+            stepUp = { current -> values.getOrNull(values.indexOf(current) + 1) },
+            stepDown = { current ->
+                val index = values.indexOf(current)
+                if (index > 0) values[index - 1] else null
+            },
+            onAdjust = { newValue -> if (newValue != selected) onValueChange(newValue) },
+            onPresetSelected = { newValue ->
+                if (newValue != selected) onValueChange(newValue)
+                showDialog = false
+            },
+            onDismiss = { showDialog = false }
+        )
+    }
 }
 
-@Composable
-private fun SliderSettingsItemLayout(
-    title: String,
-    valueText: String,
-    subtitle: String?,
-    enabled: Boolean,
-    progressFraction: Float,
-    sliderValue: Float,
-    sliderRange: ClosedFloatingPointRange<Float>,
-    onSliderProgressChange: (Float) -> Unit,
-    onDecrease: () -> Unit,
-    onIncrease: () -> Unit,
-    onFocused: () -> Unit,
-    modifier: Modifier,
-    showStepper: Boolean = true
-) {
-    var isFocused by remember { mutableStateOf(false) }
-    val contentAlpha = if (enabled) 1f else 0.4f
-    val isRtl = isRtlLayout()
-    val shape = settingsTallRowShape()
+/** Preset stops for a range: 5-unit gaps (or the site's larger step), every
+ *  unit on tiny ranges, always including both bounds. */
+private fun valuePresets(minValue: Int, maxValue: Int, step: Int): List<Int> {
+    if (maxValue <= minValue) return listOf(minValue)
+    val gap = when {
+        maxValue - minValue <= 15 -> 1
+        step <= 5 -> 5
+        else -> step
+    }
+    val presets = mutableListOf<Int>()
+    var current = minValue
+    while (current < maxValue) {
+        presets += current
+        current += gap
+    }
+    presets += maxValue
+    return presets.distinct()
+}
 
-    SettingsRowCard(
-        focused = isFocused,
-        help = subtitle,
-        onClick = { },
-        modifier = modifier
-            .fillMaxWidth()
-            .onFocusChanged { state ->
-                val nowFocused = state.isFocused
-                if (isFocused != nowFocused) {
-                    isFocused = nowFocused
-                    if (nowFocused) onFocused()
-                }
-            }
-            .onKeyEvent { event ->
-                if (!enabled) return@onKeyEvent false
-                if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onKeyEvent false
-                when (event.nativeKeyEvent.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        if (isRtl) onIncrease() else onDecrease()
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        if (isRtl) onDecrease() else onIncrease()
-                        true
-                    }
-                    else -> false
-                }
-            }
-            .semantics {
-                progressBarRangeInfo = ProgressBarRangeInfo(sliderValue, sliderRange)
-                setProgress { target ->
-                    onSliderProgressChange(target)
-                    true
-                }
-            },
-        colors = settingsRowColors(),
-        border = settingsRowBorder(contentAlpha = if (enabled) 1f else 0.3f, shape = shape),
-        shape = CardDefaults.shape(shape = shape),
-        scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+/** Unit suffix ("s", "%", " MB"...) recovered from the row's value text so
+ *  popup labels match the row formatting. Long/localized texts give up and
+ *  fall back to plain numbers. */
+private fun valueSuffix(valueText: String): String {
+    val suffix = valueText.filter { !it.isDigit() && it != '.' && it != ',' && it != '-' }.trim()
+    if (suffix.isBlank() || suffix.length > 6) return ""
+    return if (valueText.contains(" $suffix")) " $suffix" else suffix
+}
+
+private fun formatPresetValue(value: Int, suffix: String): String =
+    if (suffix.isEmpty()) value.toString() else "$value$suffix"
+
+@Composable
+private fun PopupValuePickerDialog(
+    title: String,
+    presets: List<Int>,
+    labels: List<String>,
+    selectedValue: Int,
+    formatSelected: (Int) -> String,
+    stepUp: (Int) -> Int?,
+    stepDown: (Int) -> Int?,
+    onAdjust: (Int) -> Unit,
+    onPresetSelected: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var pending by remember { mutableIntStateOf(selectedValue) }
+    val focusRequester = remember { FocusRequester() }
+    val focusedIndex = presets.indexOf(selectedValue).let { index ->
+        if (index >= 0) {
+            index
+        } else {
+            val above = presets.indexOfFirst { it > selectedValue }
+            if (above >= 0) above else presets.lastIndex
+        }
+    }.coerceAtLeast(0)
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = focusedIndex)
+
+    LaunchedEffect(focusedIndex) {
+        focusRequester.requestFocusAfterFrames()
+    }
+
+    NuvioDialog(
+        onDismiss = onDismiss,
+        title = title,
+        width = 420.dp,
+        suppressFirstKeyUp = false
     ) {
-        Column(
+        // Fixed -1 / +1 fine-tune: nudges the pending value by one unit
+        // (or one list entry) and applies it live, dialog stays open.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+        ) {
+            PopupAdjustButton(
+                label = "-1",
+                enabled = stepDown(pending) != null
+            ) {
+                stepDown(pending)?.let { next ->
+                    pending = next
+                    onAdjust(next)
+                }
+            }
+            Text(
+                text = formatSelected(pending),
+                modifier = Modifier.weight(1f),
+                color = NuvioTheme.colors.Primary,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center
+            )
+            PopupAdjustButton(
+                label = "+1",
+                enabled = stepUp(pending) != null
+            ) {
+                stepUp(pending)?.let { next ->
+                    pending = next
+                    onAdjust(next)
+                }
+            }
+        }
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = SettingsRowContentInset, vertical = NuvioTheme.spacing.md)
+                .heightIn(max = 320.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+            LazyColumn(
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
+                contentPadding = PaddingValues(vertical = NuvioTheme.spacing.xs)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) cinemaRowTextStyle() else MaterialTheme.typography.bodyLarge,
-                        color = NuvioTheme.colors.TextPrimary.copy(alpha = contentAlpha),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (subtitle != null && LocalSettingsHelp.current == null) {
-                        Spacer(modifier = Modifier.height(NuvioTheme.spacing.xxs))
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = NuvioTheme.colors.TextSecondary.copy(alpha = contentAlpha),
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))
-
-                Text(
-                    text = valueText.keepLtr(),
-                    style = if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) cinemaRowTextStyle() else MaterialTheme.typography.bodyLarge,
-                    color = NuvioTheme.colors.Primary.copy(alpha = contentAlpha)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                /*
-                 * Plus and minus are optional: a row whose value is moved with the arrow keys on a
-                 * remote can hide them, while rows that rely on them keep looking the same, because
-                 * `showStepper` defaults to true.
-                 */
-                if (showStepper) {
-                    SliderStepButton(
-                        icon = CinemaGlyphs.Minus,
-                        contentDescription = stringResource(R.string.cd_decrease),
-                        enabled = enabled,
-                        onClick = onDecrease,
-                        onFocused = onFocused
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(NuvioTheme.spacing.sm)
-                        .clip(RoundedCornerShape(NuvioTheme.radii.xs))
-                        .background(NuvioTheme.colors.BackgroundElevated)
-                        .then(
-                            if (enabled) {
-                                Modifier.pointerInput(enabled, sliderRange, isRtl) {
-                                    awaitPointerEventScope {
-                                        while (true) {
-                                            val down = awaitPointerEvent(PointerEventPass.Initial)
-                                                .changes.firstOrNull { it.changedToDown() } ?: continue
-                                            fun applyAt(x: Float) {
-                                                val fraction = if (size.width > 0) {
-                                                    (x / size.width).coerceIn(0f, 1f)
-                                                } else {
-                                                    0f
-                                                }
-                                                val rtlFraction = if (isRtl) 1f - fraction else fraction
-                                                onSliderProgressChange(
-                                                    sliderRange.start +
-                                                        rtlFraction * (sliderRange.endInclusive - sliderRange.start)
-                                                )
-                                            }
-                                            applyAt(down.position.x)
-                                            down.consume()
-                                            var dragging = true
-                                            while (dragging) {
-                                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                                val change = event.changes.firstOrNull { it.id == down.id }
-                                                if (change == null || !change.pressed) {
-                                                    dragging = false
-                                                } else {
-                                                    applyAt(change.position.x)
-                                                    change.consume()
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                Modifier
-                            }
-                        )
-                ) {
-                    Box(
+                itemsIndexed(
+                    items = presets,
+                    key = { index, preset -> "$index-$preset" }
+                ) { index, preset ->
+                    val isSelected = preset == pending
+                    Card(
+                        onClick = { onPresetSelected(preset) },
                         modifier = Modifier
-                            .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
-                            .height(NuvioTheme.spacing.sm)
-                            .clip(RoundedCornerShape(NuvioTheme.radii.xs))
-                            .background(NuvioTheme.colors.Primary.copy(alpha = contentAlpha))
-                    )
-                }
-
-                if (showStepper) {
-                    SliderStepButton(
-                        icon = CinemaGlyphs.Plus,
-                        contentDescription = stringResource(R.string.cd_increase),
-                        enabled = enabled,
-                        onClick = onIncrease,
-                        onFocused = onFocused
-                    )
+                            .fillMaxWidth()
+                            .then(if (index == focusedIndex) Modifier.focusRequester(focusRequester) else Modifier)
+                            .semantics {
+                                role = Role.RadioButton
+                                this.selected = isSelected
+                            },
+                        colors = CardDefaults.colors(
+                            containerColor = if (isSelected) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
+                            focusedContainerColor = NuvioTheme.colors.FocusBackground
+                        ),
+                        shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
+                        scale = CardDefaults.scale(focusedScale = 1f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(NuvioTheme.spacing.lg),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = labels.getOrElse(index) { preset.toString() },
+                                modifier = Modifier.weight(1f),
+                                color = if (isSelected) NuvioTheme.colors.Primary else NuvioTheme.colors.TextPrimary,
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            if (isSelected) {
+                                Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))
+                                Icon(
+                                    imageVector = CinemaGlyphs.Tick,
+                                    contentDescription = null,
+                                    tint = NuvioTheme.colors.Primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -344,55 +346,29 @@ private fun SliderSettingsItemLayout(
 }
 
 @Composable
-private fun SliderStepButton(
-    icon: ImageVector,
-    contentDescription: String,
+private fun PopupAdjustButton(
+    label: String,
     enabled: Boolean,
-    onClick: () -> Unit,
-    onFocused: () -> Unit
+    onClick: () -> Unit
 ) {
-    var isFocused by remember { mutableStateOf(false) }
-    val contentAlpha = if (enabled) 1f else 0.4f
-    val flat = isFlatSettingsStyle()
-
-    Card(
-        onClick = { if (enabled) onClick() },
-        modifier = Modifier.onFocusChanged { state ->
-            val nowFocused = state.isFocused
-            if (isFocused != nowFocused) {
-                isFocused = nowFocused
-                if (nowFocused) onFocused()
-            }
-        },
-        colors = CardDefaults.colors(
-            containerColor = com.nuvio.tv.ui.components.cinemaFill(NuvioTheme.colors.Background, Color.Gray.copy(alpha = 0.28f)),
-            focusedContainerColor = if (flat) settingsFocusFillColor() else com.nuvio.tv.ui.components.cinemaFill(NuvioTheme.colors.Background, Color.Gray.copy(alpha = 0.55f))
-        ),
-        border = if (flat) {
-            CardDefaults.border(border = Border.None, focusedBorder = Border.None)
-        } else {
-            CardDefaults.border(
-                focusedBorder = Border(
-                    border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                    shape = CircleShape
-                )
-            )
-        },
-        shape = CardDefaults.shape(shape = CircleShape),
-        scale = CardDefaults.scale(focusedScale = 1.1f)
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(if (focused) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard, shape)
+            .border(1.dp, if (focused) NuvioTheme.colors.FocusRing else Color.Transparent, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(38.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = (if (isFocused) NuvioTheme.colors.OnPrimary else NuvioTheme.colors.TextPrimary)
-                    .copy(alpha = contentAlpha),
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        Text(
+            text = label,
+            color = if (enabled) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary.copy(alpha = 0.4f),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 

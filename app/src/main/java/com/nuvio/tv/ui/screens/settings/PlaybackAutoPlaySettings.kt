@@ -117,12 +117,17 @@ internal fun PlaybackStreamSelectionSection(
             subtitle = streamMaxQualityLabel(settings.streamAutoPlayMaxQuality),
             onClick = { onOpenDialog(PlaybackDialog.STREAM_MAX_QUALITY) }
         )
+        val maxSizeLabels = mutableListOf<String>()
+        for (option in STREAM_MAX_SIZE_OPTIONS_MB) {
+            maxSizeLabels += streamMaxSizeLabel(option.toLong())
+        }
         SliderSettingsItem(
             title = stringResource(R.string.autoplay_max_size),
             values = STREAM_MAX_SIZE_OPTIONS_MB,
             selected = nearestStreamMaxSizeOption(settings.streamAutoPlayMaxSizeMb),
             valueText = streamMaxSizeLabel(settings.streamAutoPlayMaxSizeMb),
-            onValueChange = { sizeMb -> onUpdate { setStreamAutoPlayMaxSizeMb(sizeMb.toLong()) } }
+            onValueChange = { sizeMb -> onUpdate { setStreamAutoPlayMaxSizeMb(sizeMb.toLong()) } },
+            optionLabels = maxSizeLabels
         )
         SettingsActionRow(
             title = stringResource(R.string.autoplay_audio_language),
@@ -225,6 +230,14 @@ internal fun PlaybackStreamSelectionSection(
     }
 
     val timeoutSeconds = settings.streamAutoPlayTimeoutSeconds
+    val timeoutLabels = mutableListOf<String>()
+    for (option in PlayerSettings.STREAM_AUTOPLAY_TIMEOUT_VALUES) {
+        timeoutLabels += when (option) {
+            0 -> stringResource(R.string.autoplay_timeout_instant)
+            PlayerSettings.STREAM_AUTOPLAY_TIMEOUT_UNLIMITED -> stringResource(R.string.autoplay_timeout_unlimited)
+            else -> "${option}s"
+        }
+    }
     SliderSettingsItem(
         title = stringResource(R.string.autoplay_timeout_title),
         subtitle = stringResource(R.string.autoplay_timeout_sub),
@@ -235,7 +248,8 @@ internal fun PlaybackStreamSelectionSection(
             PlayerSettings.STREAM_AUTOPLAY_TIMEOUT_UNLIMITED -> stringResource(R.string.autoplay_timeout_unlimited)
             else -> "${timeoutSeconds}s"
         },
-        onValueChange = { seconds -> onUpdate { setStreamAutoPlayTimeoutSeconds(seconds) } }
+        onValueChange = { seconds -> onUpdate { setStreamAutoPlayTimeoutSeconds(seconds) } },
+        optionLabels = timeoutLabels
     )
 
     SettingsToggleRow(
