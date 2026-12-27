@@ -244,7 +244,6 @@ import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
-import com.nuvio.tv.ui.components.rememberButtonBackdrop
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1738,7 +1737,15 @@ private fun LegacySidebarScaffold(
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val showSidebar = currentRoute in rootRoutes
-    val topBarHazeState = rememberButtonBackdrop(enabled = com.nuvio.tv.ui.mobile.isTvFlavorBuild)
+    val topBarHazeState = remember {
+        if (com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+        ) {
+            HazeState()
+        } else {
+            null
+        }
+    }
 
     LaunchedEffect(currentRoute) {
         longPressBackHeld.value = false
@@ -2244,7 +2251,15 @@ private fun ModernSidebarScaffold(
     onExitApp: () -> Unit
 ) {
     val showSidebar = currentRoute in rootRoutes
-    val topBarHazeState = rememberButtonBackdrop(enabled = com.nuvio.tv.ui.mobile.isTvFlavorBuild)
+    val topBarHazeState = remember {
+        if (com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+        ) {
+            HazeState()
+        } else {
+            null
+        }
+    }
     val sidebarTokens = NuvioComponents.tokens.sidebar
     val navWidthScale = sidebarWidthScale
     val collapsedSidebarWidth = if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.collapsedWidth * navWidthScale

@@ -145,10 +145,10 @@ internal fun TvTopNavBar(
                 }
             )
             .background(
-                Color(0xFF0D0F12).copy(alpha = if (hazeState != null) 0.38f else 0.52f),
+                Color(0xFF0D0F12).copy(alpha = if (hazeState != null) 0.30f else 0.52f),
                 pillShape
             )
-            .border(1.dp, Color.White.copy(alpha = 0.14f), pillShape)
+            .border(1.dp, Color.White.copy(alpha = 0.20f), pillShape)
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) {
                     false
@@ -176,8 +176,8 @@ internal fun TvTopNavBar(
                     false
                 }
             }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(1.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         drawerItems.forEachIndexed { index, item ->
@@ -186,10 +186,10 @@ internal fun TvTopNavBar(
                 Box(
                     Modifier
                         .width(1.dp)
-                        .size(1.dp, 22.dp)
-                        .background(Color.White.copy(alpha = 0.24f))
+                        .size(1.dp, 20.dp)
+                        .background(Color.White.copy(alpha = 0.30f))
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(6.dp))
             }
             TvTopNavItem(
                 item = item,
@@ -218,7 +218,7 @@ private fun TvTopNavItem(
     var focused by remember { mutableStateOf(false) }
     val pill = selected || focused
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.08f else 1f,
+        targetValue = if (focused) 1.06f else 1f,
         animationSpec = tween(durationMillis = 160),
         label = "tvTopNavItemScale"
     )
@@ -227,7 +227,7 @@ private fun TvTopNavItem(
         animationSpec = tween(durationMillis = 160),
         label = "tvTopNavPill"
     )
-    val contentColor = if (pill) Color.Black else Color.White.copy(alpha = 0.88f)
+    val contentColor = if (pill) Color.Black else Color.White.copy(alpha = 0.92f)
     val pillShape = RoundedCornerShape(50)
 
     Row(
@@ -238,10 +238,6 @@ private fun TvTopNavItem(
             }
             .clip(pillShape)
             .background(pillColor, pillShape)
-            .then(
-                if (focused) Modifier.border(2.dp, Color.Black.copy(alpha = 0.85f), pillShape)
-                else Modifier
-            )
             .focusRequester(focusRequester)
             .focusProperties { canFocus = true }
             .onFocusChanged {
@@ -256,7 +252,7 @@ private fun TvTopNavItem(
                 role = Role.Tab
                 this.selected = selected
             }
-            .padding(horizontal = if (pill) 14.dp else 10.dp, vertical = 8.dp),
+            .padding(horizontal = if (pill) 12.dp else 9.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (iconOnly) {
@@ -264,27 +260,27 @@ private fun TvTopNavItem(
                 iconRes = item.iconRes,
                 icon = item.icon,
                 tint = contentColor,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
         } else if (pill) {
             DrawerItemIcon(
                 iconRes = item.iconRes,
                 icon = item.icon,
                 tint = contentColor,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(18.dp)
             )
-            Spacer(Modifier.width(7.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = item.label,
                 color = contentColor,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium
             )
         } else {
             Text(
                 text = item.label,
                 color = contentColor,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Medium
             )
         }
