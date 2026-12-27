@@ -70,7 +70,7 @@ data class TmdbFilterBrowseUiState(
         get() = companyId != null || networkId != null
 
     /** The curated Studio picker entry matching the active ids, if any. */
-    val selectedStudioEntry: DiscoverStudioEntry?
+    internal val selectedStudioEntry: DiscoverStudioEntry?
         get() = (discoverStudioNetworks + discoverStudios).firstOrNull { entry ->
             (companyId != null && entry.companyId == companyId) ||
                 (networkId != null && entry.networkId == networkId)
@@ -236,7 +236,7 @@ class TmdbFilterBrowseViewModel @Inject constructor(
      * networks only exist on the TV endpoint (the genre is cleared then,
      * as genre ids differ between the movie and TV lists).
      */
-    fun onStudioSelected(entry: DiscoverStudioEntry) {
+    internal fun onStudioSelected(entry: DiscoverStudioEntry) {
         val current = _uiState.value
         val nextTab = if (entry.networkId != null && current.tab == TmdbFilterTab.MOVIE) {
             TmdbFilterTab.TV
