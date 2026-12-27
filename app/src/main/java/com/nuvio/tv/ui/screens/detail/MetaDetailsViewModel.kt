@@ -167,6 +167,7 @@ class MetaDetailsViewModel @Inject constructor(
     private var idleTimerJob: Job? = null
     private var trailerFetchJob: Job? = null
     private var streamPrefetchKey: String? = null
+    private val warmedTorrentHashes = mutableSetOf<String>()
     private var moreLikeThisJob: Job? = null
     private var collectionJob: Job? = null
 
@@ -229,6 +230,7 @@ class MetaDetailsViewModel @Inject constructor(
         observeHideUnreleasedContent()
         observeTmdbSettingsForMoreLikeThis()
         observeRewatchRuns()
+        prefetchMovieStreamsEarly()
         loadMeta()
     }
 
@@ -1155,53 +1157,103 @@ class MetaDetailsViewModel @Inject constructor(
         streamPrefetchKey = key
         viewModelScope.launch {
             runCatching {
-                // Test build: warm torrent metadata progressively --
-                // on every partial result, not only once the whole
-                // search completes. Users typically press Play a few
-                // seconds after the page opens, so waiting for the
-                // slowest addon would waste most of that time; the
-                // first answers already contain warmable torrents,
-                // and metadata fetching then overlaps the rest of
-                // the search, the remaining page dwell, and player
-                // startup. Partial progress is kept by the engine,
-                // so even a head start of a few seconds counts.
-                // Up to five distinct HD candidates (most-seeded
-                // first) are warmed per title: whichever ends up
-                // picked -- first choice or a fallback -- its
-                // metadata is already fetched. The engine also
-                // keeps resume data on disk, so warmed torrents
-                // stay warm across app restarts.
-                val warmedHashes = mutableSetOf<String>()
-                streamRepository.getStreamsFromAllAddons(
+                collectStreamsAndWarmTorrentMetadata(
                     type = meta.apiType,
                     videoId = videoId,
                     season = season,
                     episode = episode,
-                    forceRefresh = false,
-                    priorityBingeGroup = null,
                     contentId = meta.id
-                ).collect { result ->
-                    if (result !is NetworkResult.Success) return@collect
-                    val arrivedStreams = result.data.flatMap { it.streams }
-                    val torrentCandidates = arrivedStreams
-                        .filter { it.isTorrent() && it.getEffectiveInfoHash() != null }
-                    val warmCandidates = torrentCandidates
-                        .filter { !StreamAutoPlaySelector.isBelowHd(it) }
-                        .ifEmpty { torrentCandidates }
-                        .distinctBy { it.getEffectiveInfoHash()?.lowercase() }
-                        .filter { it.getEffectiveInfoHash()?.lowercase() !in warmedHashes }
-                        .sortedByDescending { StreamAutoPlaySelector.torrentSeedCount(it) }
-                        .take(5 - warmedHashes.size)
-                    for (candidate in warmCandidates) {
-                        val infoHash = candidate.getEffectiveInfoHash() ?: continue
-                        warmedHashes += infoHash.lowercase()
-                        val trackers = candidate.sources
-                            ?.filter { it.startsWith("tracker:") }
-                            ?.map { it.removePrefix("tracker:") }
-                            ?: emptyList()
-                        torrentService.prefetchMetadata(infoHash, trackers)
-                    }
-                }
+                )
+            }
+        }
+    }
+
+    /**
+     * Test-build early start for movies: the stream search only
+     * needs the title's IMDB id, which navigation already carries
+     * (or TMDB resolves in one cached call shared with the meta
+     * load), so it can begin before meta even arrives instead of
+     * after. Series still wait for meta -- the hero/next episode
+     * is only known once its video list loads. The repository
+     * session cache joins this search with the later detail-page
+     * prefetch, so nothing is ever searched twice.
+     */
+    private fun prefetchMovieStreamsEarly() {
+        if (!isMobileTestBuild || isServerItem) return
+        if (!itemType.equals("movie", ignoreCase = true)) return
+        viewModelScope.launch {
+            val imdbId = when {
+                itemId.startsWith("tt", ignoreCase = true) -> itemId
+                itemId.startsWith("tmdb:") -> itemId.removePrefix("tmdb:")
+                    .toIntOrNull()
+                    ?.let { tmdbService.tmdbToImdb(it, "movie") }
+                else -> null
+            } ?: return@launch
+            val key = listOf("movie", imdbId, null, null).joinToString("|")
+            if (key == streamPrefetchKey) return@launch
+            streamPrefetchKey = key
+            runCatching {
+                collectStreamsAndWarmTorrentMetadata(
+                    type = "movie",
+                    videoId = imdbId,
+                    season = null,
+                    episode = null,
+                    contentId = imdbId
+                )
+            }
+        }
+    }
+
+    /**
+     * Streams [videoId] and warms torrent metadata progressively --
+     * on every partial result, not only once the whole search
+     * completes. Users typically press Play a few seconds after the
+     * page opens, so waiting for the slowest addon would waste
+     * most of that time; the first answers already contain warmable
+     * torrents, and metadata fetching then overlaps the rest of
+     * the search, the remaining page dwell, and player startup.
+     * Partial progress is kept by the engine, so even a head start
+     * of a few seconds counts. Up to five distinct HD candidates
+     * (most-seeded first) are warmed per title: whichever ends up
+     * picked -- first choice or a fallback -- its metadata is
+     * already fetched. The engine also keeps resume data on disk,
+     * so warmed torrents stay warm across app restarts.
+     */
+    private suspend fun collectStreamsAndWarmTorrentMetadata(
+        type: String,
+        videoId: String,
+        season: Int?,
+        episode: Int?,
+        contentId: String?
+    ) {
+        streamRepository.getStreamsFromAllAddons(
+            type = type,
+            videoId = videoId,
+            season = season,
+            episode = episode,
+            forceRefresh = false,
+            priorityBingeGroup = null,
+            contentId = contentId
+        ).collect { result ->
+            if (result !is NetworkResult.Success) return@collect
+            val arrivedStreams = result.data.flatMap { it.streams }
+            val torrentCandidates = arrivedStreams
+                .filter { it.isTorrent() && it.getEffectiveInfoHash() != null }
+            val warmCandidates = torrentCandidates
+                .filter { !StreamAutoPlaySelector.isBelowHd(it) }
+                .ifEmpty { torrentCandidates }
+                .distinctBy { it.getEffectiveInfoHash()?.lowercase() }
+                .filter { it.getEffectiveInfoHash()?.lowercase() !in warmedTorrentHashes }
+                .sortedByDescending { StreamAutoPlaySelector.torrentSeedCount(it) }
+                .take((5 - warmedTorrentHashes.size).coerceAtLeast(0))
+            for (candidate in warmCandidates) {
+                val infoHash = candidate.getEffectiveInfoHash() ?: continue
+                warmedTorrentHashes += infoHash.lowercase()
+                val trackers = candidate.sources
+                    ?.filter { it.startsWith("tracker:") }
+                    ?.map { it.removePrefix("tracker:") }
+                    ?: emptyList()
+                torrentService.prefetchMetadata(infoHash, trackers)
             }
         }
     }
