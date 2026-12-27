@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -52,6 +53,8 @@ class AddonPreferences @Inject constructor(
     private val customStreamRemovedKey = booleanPreferencesKey("custom_stream_addons_removed_v1")
     private val penguPlaySeededKey = booleanPreferencesKey("penguplay_addon_seeded_v1")
     private val penguPlayRemovedKey = booleanPreferencesKey("penguplay_addon_removed_v1")
+    private val mobileTestFastSeededKey = booleanPreferencesKey("mobiletest_fast_addons_seeded_v1")
+    private val mobileTestFastRemovedKey = stringPreferencesKey("mobiletest_fast_addons_removed_v1")
     private val manifestSuffix = "/manifest.json"
 
     private fun canonicalizeUrl(url: String): String {
@@ -164,6 +167,61 @@ class AddonPreferences @Inject constructor(
         }
     }
 
+    /**
+     * Fast torrent-source addons seeded only in the experimental test
+     * build (mobiletest flavour; see seedMobileTestFastAddonsIfNeeded).
+     * Torrentio and the ElfHosted Comet both serve streams from their
+     * root manifest without any per-user configuration. The
+     * MediaFusion/AIOStreams root manifests are deliberately not
+     * listed: the former returns no streams and the latter declares
+     * no resources until a personal config (debrid/Usenet service)
+     * is generated for them.
+     */
+    private val mobileTestFastAddonUrls = listOf(
+        "https://torrentio.strem.fun",
+        "https://comet.elfhosted.com"
+    )
+
+    /**
+     * One-time seeding of the fast torrent addons in the test build
+     * only. Runs once per profile store; an explicit in-app removal
+     * is respected forever (see [removeAddon]). Seeded addons go to
+     * the front of the list so the fastest sources are
+     * queried/presented first.
+     */
+    suspend fun seedMobileTestFastAddonsIfNeeded() {
+        if (!isMobileTestBuild) return
+        val ds = store()
+        val snapshot = ds.data.first()
+        val removedUrls = parseUrlList(snapshot[mobileTestFastRemovedKey] ?: "[]")
+            .map(::canonicalizeUrl)
+        val wantedUrls = mobileTestFastAddonUrls
+            .map(::canonicalizeUrl)
+            .filter { wanted -> removedUrls.none { it.equals(wanted, ignoreCase = true) } }
+        val current = getCurrentList(snapshot)
+        val missingUrls = wantedUrls.filter { wanted ->
+            current.none { canonicalizeUrl(it).equals(wanted, ignoreCase = true) }
+        }
+        if (missingUrls.isEmpty() && snapshot[mobileTestFastSeededKey] == true) return
+        ds.edit { preferences ->
+            val editCurrent = getCurrentList(preferences)
+            val stillMissing = wantedUrls.filter { wanted ->
+                editCurrent.none { canonicalizeUrl(it).equals(wanted, ignoreCase = true) }
+            }
+            if (stillMissing.isNotEmpty()) {
+                val kept = editCurrent.filter { existing ->
+                    stillMissing.none { canonicalizeUrl(existing).equals(it, ignoreCase = true) }
+                }
+                preferences[orderedUrlsKey] = gson.toJson(stillMissing + kept)
+                val states = getCurrentEnabledStates(preferences).toMutableMap()
+                stillMissing.forEach { states[it] = true }
+                preferences[addonEnabledStatesKey] = gson.toJson(states)
+            }
+            preferences.remove(legacyUrlsKey)
+            preferences[mobileTestFastSeededKey] = true
+        }
+    }
+
     suspend fun addAddon(url: String): Boolean {
            val active = profileManager.activeProfile
            if (active != null && !active.isPrimary && active.usesPrimaryAddons) return false
@@ -178,6 +236,14 @@ class AddonPreferences @Inject constructor(
             preferences[addonEnabledStatesKey] = gson.toJson(states)
             if (normalizedUrl.equals(canonicalizeUrl(penguPlayAddonUrl), ignoreCase = true)) {
                 preferences.remove(penguPlayRemovedKey)
+            }
+            if (mobileTestFastAddonUrls.map(::canonicalizeUrl)
+                    .any { it.equals(normalizedUrl, ignoreCase = true) }
+            ) {
+                val removed = parseUrlList(preferences[mobileTestFastRemovedKey] ?: "[]")
+                    .map(::canonicalizeUrl)
+                    .filter { !it.equals(normalizedUrl, ignoreCase = true) }
+                preferences[mobileTestFastRemovedKey] = gson.toJson(removed)
             }
             changed = true
         }
@@ -205,6 +271,17 @@ class AddonPreferences @Inject constructor(
             preferences[addonEnabledStatesKey] = gson.toJson(states)
             if (normalizedUrl.equals(canonicalizeUrl(penguPlayAddonUrl), ignoreCase = true)) {
                 preferences[penguPlayRemovedKey] = true
+            }
+            if (mobileTestFastAddonUrls.map(::canonicalizeUrl)
+                    .any { it.equals(normalizedUrl, ignoreCase = true) }
+            ) {
+                val removed = parseUrlList(preferences[mobileTestFastRemovedKey] ?: "[]")
+                    .map(::canonicalizeUrl)
+                    .toMutableList()
+                if (removed.none { it.equals(normalizedUrl, ignoreCase = true) }) {
+                    removed += normalizedUrl
+                }
+                preferences[mobileTestFastRemovedKey] = gson.toJson(removed)
             }
             changed = true
         }

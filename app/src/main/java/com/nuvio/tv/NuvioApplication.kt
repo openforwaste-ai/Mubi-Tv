@@ -226,6 +226,10 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             // One-time seeding of the PenguPlay addon.
             runCatching { addonPreferences.seedPenguPlayAddonIfNeeded() }
                 .onFailure { android.util.Log.w("NuvioApplication", "PenguPlay addon seed failed: ${it.message}") }
+            // One-time seeding of the fast torrent addons (test build
+            // only; the seed function itself no-ops in regular builds).
+            runCatching { addonPreferences.seedMobileTestFastAddonsIfNeeded() }
+                .onFailure { android.util.Log.w("NuvioApplication", "Mobiletest fast addon seed failed: ${it.message}") }
             // One-time sign-in to the personal default Jellyfin server.
             runCatching { seedDefaultServerIfNeeded() }
                 .onFailure { android.util.Log.w("NuvioApplication", "Default server seed failed: ${it.message}") }
