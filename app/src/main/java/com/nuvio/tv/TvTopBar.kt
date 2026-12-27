@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +32,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -109,22 +112,42 @@ internal fun TvTopNavBar(
         }
     }
     val pillShape = RoundedCornerShape(50)
+    // Tracked from item focus gains so the bar's own ends are hard dead
+    // ends: Left on the first tab / Right on the last tab is swallowed
+    // and focus stays in the bar. Up is swallowed too (nothing above the
+    // bar) — Down is the only way out of the bar into the content.
+    val focusedIndex = remember { mutableIntStateOf(-1) }
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val backwardKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+    val forwardKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
     Row(
         modifier = modifier
             .clip(pillShape)
             .background(Color(0xFF0D0F12).copy(alpha = 0.52f), pillShape)
             .border(1.dp, Color.White.copy(alpha = 0.14f), pillShape)
             .onPreviewKeyEvent { event ->
-                // Down from anywhere on the bar goes to the hero Play
-                // button (Home hero registers its requester while shown);
-                // everywhere else the key falls through to spatial focus.
-                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
+                if (event.type != KeyEventType.KeyDown) {
+                    false
+                } else if (event.key == Key.DirectionDown) {
+                    // Down from anywhere on the bar goes to the hero Play
+                    // button (Home hero registers its requester while
+                    // shown); everywhere else it falls through to the
+                    // content below — Down is the only exit from the bar.
                     val hero = TvNavFocusHub.heroRequester
                     if (hero != null && runCatching { hero.requestFocus() }.isSuccess) {
                         true
                     } else {
                         false
                     }
+                } else if (event.key == Key.DirectionUp) {
+                    // Nothing above the bar: stay put.
+                    true
+                } else if (event.key == backwardKey && focusedIndex.intValue == 0) {
+                    // Left edge dead end: focus stays on the first tab.
+                    true
+                } else if (event.key == forwardKey && focusedIndex.intValue == drawerItems.lastIndex) {
+                    // Right edge dead end: focus stays on the last tab.
+                    true
                 } else {
                     false
                 }
@@ -149,7 +172,10 @@ internal fun TvTopNavBar(
                 selected = selectedDrawerRoute == item.route,
                 iconOnly = iconOnly,
                 focusRequester = drawerItemFocusRequesters.getValue(item.route),
-                onFocused = { onItemFocused(index) },
+                onFocused = {
+                    focusedIndex.intValue = index
+                    onItemFocused(index)
+                },
                 onClick = { onItemClick(item) }
             )
         }
