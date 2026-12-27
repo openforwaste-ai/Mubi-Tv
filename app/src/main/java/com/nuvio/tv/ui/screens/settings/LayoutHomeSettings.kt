@@ -14,7 +14,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.semantics.ToggleableState
+import androidx.compose.ui.state.ToggleableState
 import com.nuvio.tv.ui.components.TvReorderList
 import com.nuvio.tv.ui.components.tvKeyClick
 import com.nuvio.tv.ui.theme.CinemaGlyphs

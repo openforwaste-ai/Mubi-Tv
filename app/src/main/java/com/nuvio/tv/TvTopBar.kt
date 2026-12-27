@@ -51,6 +51,9 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.ui.components.tvKeyClick
 import com.nuvio.tv.ui.navigation.Screen
 import kotlinx.coroutines.delay
+import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeEffect
 
 /**
  * Shared TV focus handoff points between the top navigation bar and the
@@ -71,7 +74,10 @@ internal object TvNavFocusHub {
  * The TV main navigation: a slim glass pill anchored to the top-right
  * (like the reference apps), working like the phone bottom bar. There is
  * no sidebar on TV in any layout — this bar is the only destination
- * switcher. Tabs follow the app's own order and the reorder/hide settings;
+ * switcher. With a haze state the pill blurs the content behind it, so
+ * the fog adapts to the backdrop (light over a bright hero, dark over
+ * poster rows); without one it falls back to a plain translucent fill.
+ * Tabs follow the app's own order and the reorder/hide settings;
  * the bar is end-anchored, so hiding tabs widens the left gap while the
  * right margin never moves. The selected (and focused) item becomes a
  * white pill with icon + label; idle destinations show just their label
@@ -86,7 +92,8 @@ internal fun TvTopNavBar(
     drawerItemFocusRequesters: Map<String, FocusRequester>,
     onItemClick: (DrawerItem) -> Unit,
     onItemFocused: (Int) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = null
 ) {
     val homeRequester = drawerItemFocusRequesters[Screen.Home.route]
     DisposableEffect(homeRequester) {
@@ -123,7 +130,24 @@ internal fun TvTopNavBar(
     Row(
         modifier = modifier
             .clip(pillShape)
-            .background(Color(0xFF0D0F12).copy(alpha = 0.52f), pillShape)
+            .then(
+                if (hazeState != null) {
+                    // Real backdrop blur: the fog takes on whatever is
+                    // behind the bar — bright hero artwork fogs light,
+                    // dark poster rows fog dark (ClipBox behaviour).
+                    Modifier.hazeEffect(state = hazeState) {
+                        blurRadius = 24.dp
+                        noiseFactor = 0.04f
+                        inputScale = HazeInputScale.Fixed(0.66f)
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .background(
+                Color(0xFF0D0F12).copy(alpha = if (hazeState != null) 0.38f else 0.52f),
+                pillShape
+            )
             .border(1.dp, Color.White.copy(alpha = 0.14f), pillShape)
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) {

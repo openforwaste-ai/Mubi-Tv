@@ -244,6 +244,7 @@ import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
+import com.nuvio.tv.ui.components.rememberButtonBackdrop
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1737,6 +1738,7 @@ private fun LegacySidebarScaffold(
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val showSidebar = currentRoute in rootRoutes
+    val topBarHazeState = rememberButtonBackdrop(enabled = com.nuvio.tv.ui.mobile.isTvFlavorBuild)
 
     LaunchedEffect(currentRoute) {
         longPressBackHeld.value = false
@@ -1985,6 +1987,9 @@ private fun LegacySidebarScaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
+                    if (topBarHazeState != null) Modifier.hazeSource(topBarHazeState) else Modifier
+                )
+                .then(
                     Modifier.tvLongLeftFocusToTopBar(
                         enabled = com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
                             showSidebar &&
@@ -2073,6 +2078,7 @@ private fun LegacySidebarScaffold(
                         )
                         pendingContentFocusTransfer = currentRoute == item.route
                     },
+                    hazeState = topBarHazeState,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(end = 20.dp, top = 14.dp)
@@ -2238,6 +2244,7 @@ private fun ModernSidebarScaffold(
     onExitApp: () -> Unit
 ) {
     val showSidebar = currentRoute in rootRoutes
+    val topBarHazeState = rememberButtonBackdrop(enabled = com.nuvio.tv.ui.mobile.isTvFlavorBuild)
     val sidebarTokens = NuvioComponents.tokens.sidebar
     val navWidthScale = sidebarWidthScale
     val collapsedSidebarWidth = if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.collapsedWidth * navWidthScale
@@ -2484,6 +2491,9 @@ private fun ModernSidebarScaffold(
                         shouldApplySidebarHaze -> Modifier.hazeSource(state = sidebarHazeState)
                         else -> Modifier
                     }
+                )
+                .then(
+                    if (topBarHazeState != null) Modifier.hazeSource(topBarHazeState) else Modifier
                 )
                 .onPreviewKeyEvent { keyEvent ->
                     // Long-press Back on a root route directly opens the sidebar,
@@ -2742,6 +2752,7 @@ private fun ModernSidebarScaffold(
                         pendingContentFocusTransfer = currentRoute == item.route
                     },
                     onItemFocused = { focusedDrawerIndex = it },
+                    hazeState = topBarHazeState,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(end = 20.dp, top = 14.dp)
