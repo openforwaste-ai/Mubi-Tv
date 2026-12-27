@@ -217,6 +217,17 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         // One-time install of the bundled default extension repository
         // (user-removable from the Plugins screen; never re-added after removal).
         appStartupScope.launch {
+            // One-time seeding of the fast torrent addons (test build
+            // only; the seed function itself no-ops in regular builds).
+            // Runs FIRST, before the plugin-repo seed below fetches
+            // over the network: on a fresh test-build install the
+            // first searches must already find the seeded addons, so
+            // tapping a poster and pressing Play works on the very
+            // first run with nothing to enable by hand. This is a
+            // fast local DataStore write, so nothing else waits on
+            // the network for it.
+            runCatching { addonPreferences.seedMobileTestFastAddonsIfNeeded() }
+                .onFailure { android.util.Log.w("NuvioApplication", "Mobiletest fast addon seed failed: ${it.message}") }
             runCatching { pluginManager.seedDefaultRepositoryIfNeeded() }
                 .onFailure { android.util.Log.w("NuvioApplication", "Default repo seed failed: ${it.message}") }
             // One-time removal of the custom MovieBox/NetMirror stream
@@ -226,10 +237,6 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             // One-time seeding of the PenguPlay addon.
             runCatching { addonPreferences.seedPenguPlayAddonIfNeeded() }
                 .onFailure { android.util.Log.w("NuvioApplication", "PenguPlay addon seed failed: ${it.message}") }
-            // One-time seeding of the fast torrent addons (test build
-            // only; the seed function itself no-ops in regular builds).
-            runCatching { addonPreferences.seedMobileTestFastAddonsIfNeeded() }
-                .onFailure { android.util.Log.w("NuvioApplication", "Mobiletest fast addon seed failed: ${it.message}") }
             // One-time sign-in to the personal default Jellyfin server.
             runCatching { seedDefaultServerIfNeeded() }
                 .onFailure { android.util.Log.w("NuvioApplication", "Default server seed failed: ${it.message}") }
