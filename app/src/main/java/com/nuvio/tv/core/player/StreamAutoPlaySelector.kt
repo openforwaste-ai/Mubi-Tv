@@ -508,6 +508,34 @@ object StreamAutoPlaySelector {
     }
 
     /**
+     * InstaPlay bar for the test build (ClipBox-style): the first
+     * *good direct* stream plays straight away instead of waiting
+     * out the grace window for a possibly better one. "Good" means
+     * a real HD direct stream -- not torrent-only (that still has to
+     * fetch torrent metadata before its first frame), not CAM --
+     * either at 1080p or above, or an HDRip-or-better labelled HD
+     * release. The caller probes the best stream of the partial
+     * pool, so quality is still ranked among everything that has
+     * already arrived; only slower sources are no longer waited on.
+     */
+    fun isInstantPlayStream(stream: Stream, maxQuality: String): Boolean {
+        if (stream.isTorrent()) return false
+        val candidate = stream.toBestMatchCandidate(0)
+        if (candidate.tier < 1) return false
+        if (candidate.effectiveResolution >= 1080) return true
+        val capResolution = when (maxQuality.trim().uppercase()) {
+            "", "ANY" -> Int.MAX_VALUE
+            "4K", "2160P" -> 2160
+            "1080P" -> 1080
+            "720P" -> 720
+            "480P" -> 480
+            else -> maxQuality.filter { it.isDigit() }.toIntOrNull() ?: Int.MAX_VALUE
+        }
+        return candidate.releaseRank >= 35 ||
+            candidate.effectiveResolution >= capResolution
+    }
+
+    /**
      * HLS delivery: an .m3u8 URL/filename, or an explicit HLS label.
      * Adaptive HLS plays lag-free and usually carries the best
      * bitrate ladder, so it ranks above progressive files at the

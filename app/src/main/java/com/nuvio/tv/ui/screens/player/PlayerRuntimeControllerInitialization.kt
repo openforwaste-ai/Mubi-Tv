@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncTaps
 import android.content.Context
 import android.content.res.Resources
@@ -2139,8 +2140,10 @@ internal suspend fun PlayerRuntimeController.resolveAutoInternalPlayerEngine(): 
 
         if (hasAnimeId) return InternalPlayerEngine.MVP_PLAYER
 
+        // The meta genres only steer the anime/MPV engine choice; in
+        // the test build never stall startup waiting for it.
         metaFetchJob?.let { job ->
-            withTimeoutOrNull(3000L) { job.join() }
+            withTimeoutOrNull(if (isMobileTestBuild) 300L else 3000L) { job.join() }
         }
 
         val hasAnimeGenre = metaGenres.any { it.equals("anime", ignoreCase = true) }

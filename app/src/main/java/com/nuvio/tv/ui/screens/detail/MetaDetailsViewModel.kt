@@ -48,9 +48,11 @@ import com.nuvio.tv.domain.model.isSeriesWithWatchableEpisodes
 import com.nuvio.tv.domain.model.isWatchedAsOneItem
 import com.nuvio.tv.domain.repository.LibraryRepository
 import com.nuvio.tv.domain.repository.MetaRepository
+import com.nuvio.tv.domain.repository.StreamRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import com.nuvio.tv.data.local.WatchedItemsPreferences
 import com.nuvio.tv.data.local.TrailerSettingsDataStore
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.data.trailer.TrailerService
 import com.nuvio.tv.core.util.withAppLocale
@@ -102,6 +104,7 @@ internal fun shouldContinueTrailerInBackgroundOnBack(
 class MetaDetailsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val metaRepository: MetaRepository,
+    private val streamRepository: StreamRepository,
     private val tmdbSettingsDataStore: TmdbSettingsDataStore,
     private val tmdbService: TmdbService,
     private val tmdbMetadataService: TmdbMetadataService,
@@ -159,6 +162,7 @@ class MetaDetailsViewModel @Inject constructor(
 
     private var idleTimerJob: Job? = null
     private var trailerFetchJob: Job? = null
+    private var streamPrefetchKey: String? = null
     private var moreLikeThisJob: Job? = null
     private var collectionJob: Job? = null
 
@@ -1122,6 +1126,41 @@ class MetaDetailsViewModel @Inject constructor(
 
         if (traktCommentsEnabled && traktAuthenticated && supportsComments(meta)) {
             loadComments(meta)
+        }
+
+        // Test build (ClipBox-style anticipatory FastLoad): start the
+        // stream search for the hero target while the user is still
+        // reading this page, so pressing Play reuses the warm search
+        // session instead of starting the search cold at tap time.
+        prefetchHeroStreams(meta)
+    }
+
+    private fun prefetchHeroStreams(meta: Meta) {
+        if (!isMobileTestBuild || isServerItem) return
+        val state = _uiState.value
+        val video = resolveHeroPlaybackVideo(
+            meta = meta,
+            nextToWatch = state.nextToWatch,
+            episodesForSeason = state.episodesForSeason
+        )
+        val videoId = video?.id ?: meta.id
+        val season = video?.season
+        val episode = video?.episode
+        val key = listOf(meta.apiType, videoId, season, episode).joinToString("|")
+        if (key == streamPrefetchKey) return
+        streamPrefetchKey = key
+        viewModelScope.launch {
+            runCatching {
+                streamRepository.getStreamsFromAllAddons(
+                    type = meta.apiType,
+                    videoId = videoId,
+                    season = season,
+                    episode = episode,
+                    forceRefresh = false,
+                    priorityBingeGroup = null,
+                    contentId = meta.id
+                ).collect { }
+            }
         }
     }
 

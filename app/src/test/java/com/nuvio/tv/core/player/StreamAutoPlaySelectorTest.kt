@@ -1420,6 +1420,67 @@ class StreamAutoPlaySelectorTest {
         )
     }
 
+    @Test
+    fun `instant play locks a direct 1080p stream without release prefix`() {
+        val direct = stream(
+            addonName = "Plugin",
+            url = "https://example.com/movie-1080p.m3u8",
+            name = "Movie 1080p"
+        )
+
+        assertTrue(
+            StreamAutoPlaySelector.isInstantPlayStream(direct, maxQuality = "ANY")
+        )
+    }
+
+    @Test
+    fun `instant play locks a labelled 720p HD stream but not an unlabelled one`() {
+        val labelled = stream(
+            addonName = "Plugin",
+            url = "https://example.com/movie-720p.m3u8",
+            name = "Movie 720p WEB-DL"
+        )
+        val unlabelled = stream(
+            addonName = "Plugin",
+            url = "https://example.com/movie-720p.m3u8",
+            name = "Movie 720p"
+        )
+
+        assertTrue(
+            StreamAutoPlaySelector.isInstantPlayStream(labelled, maxQuality = "ANY")
+        )
+        assertFalse(
+            StreamAutoPlaySelector.isInstantPlayStream(unlabelled, maxQuality = "ANY")
+        )
+        // At a 720p cap the unlabelled 720p is already the best it can be.
+        assertTrue(
+            StreamAutoPlaySelector.isInstantPlayStream(unlabelled, maxQuality = "720P")
+        )
+    }
+
+    @Test
+    fun `instant play never locks sub-HD, CAM or torrent-only streams`() {
+        val subHd = stream(
+            addonName = "Plugin",
+            url = "https://example.com/movie-480p.m3u8",
+            name = "Movie 480p WEB-DL"
+        )
+        val cam = stream(
+            addonName = "Plugin",
+            url = "https://example.com/movie-cam.m3u8",
+            name = "Movie 1080p CAM"
+        )
+        val torrent = stream(
+            addonName = "Torrentio",
+            name = "Movie 2160p BluRay 2.5GB",
+            infoHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
+
+        assertFalse(StreamAutoPlaySelector.isInstantPlayStream(subHd, maxQuality = "ANY"))
+        assertFalse(StreamAutoPlaySelector.isInstantPlayStream(cam, maxQuality = "ANY"))
+        assertFalse(StreamAutoPlaySelector.isInstantPlayStream(torrent, maxQuality = "ANY"))
+    }
+
     private fun stream(
         addonName: String,
         url: String? = null,

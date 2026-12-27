@@ -2,6 +2,7 @@ package com.nuvio.tv.data.repository
 
 import android.content.Context
 import android.util.Log
+import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.R
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.network.safeApiCall
@@ -48,6 +49,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.withContext
@@ -319,14 +321,31 @@ class StreamRepositoryImpl @Inject constructor(
                     }
                 }
 
-                // Launch addon jobs
-                streamAddons.forEach { addon ->
+                // Launch addon jobs. Test build (ClipBox FastLoad
+                // style): the quickest dependable addons are asked
+                // first and the rest stagger in behind them, so a
+                // burst of slow sources cannot contend with the fast
+                // ones. Results still emit as they arrive; regular
+                // builds launch everything at once as before.
+                val orderedStreamAddons = if (BuildConfig.IS_TEST_BUILD) {
+                    StreamSourceHealth.orderByHealth(streamAddons) { it.displayName }
+                } else {
+                    streamAddons
+                }
+                orderedStreamAddons.forEachIndexed { addonIndex, addon ->
                     launch {
+                        if (BuildConfig.IS_TEST_BUILD && addonIndex >= 4) {
+                            delay(((addonIndex - 3) * 250L).coerceAtMost(1_000L))
+                        }
+                        val healthStartedAtMs = android.os.SystemClock.elapsedRealtime()
+                        var healthSuccess = false
+                        var healthCancelled = false
                         try {
                             val streamsResult = getStreamsFromAddon(addon, type, videoId)
                             when (streamsResult) {
                                 is NetworkResult.Success -> {
                                     if (streamsResult.data.isNotEmpty()) {
+                                        healthSuccess = true
                                         val namedStreams = streamsResult.data.map {
                                             it.copy(addonName = addon.displayName, addonLogo = addon.logo)
                                         }
@@ -344,6 +363,7 @@ class StreamRepositoryImpl @Inject constructor(
                                             addon, type, videoId
                                         )
                                         if (inlineStreams.isNotEmpty()) {
+                                            healthSuccess = true
                                             resultChannel.send(
                                                 StreamSourceUpdate.Addon(AddonStreams(
                                                     addonName = addon.displayName,
@@ -362,7 +382,10 @@ class StreamRepositoryImpl @Inject constructor(
                                 NetworkResult.Loading -> Unit
                             }
                         } catch (e: Exception) {
-                            if (e is CancellationException) throw e
+                            if (e is CancellationException) {
+                                healthCancelled = true
+                                throw e
+                            }
                             Log.e(TAG, "Addon ${addon.name} failed: ${e.message}")
                             attemptedFailures += StreamAttemptFailure(
                                 addonName = addon.displayName,
@@ -370,6 +393,13 @@ class StreamRepositoryImpl @Inject constructor(
                                 detail = e.message ?: context.getString(com.nuvio.tv.R.string.stream_error_detail_addon_request_failed)
                             )
                         } finally {
+                            if (BuildConfig.IS_TEST_BUILD && !healthCancelled) {
+                                StreamSourceHealth.record(
+                                    addon.displayName,
+                                    android.os.SystemClock.elapsedRealtime() - healthStartedAtMs,
+                                    healthSuccess
+                                )
+                            }
                             if (completedJobs.incrementAndGet() >= totalJobs) {
                                 resultChannel.close()
                             }

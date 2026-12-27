@@ -88,8 +88,8 @@ private const val TAG = "StreamScreenViewModel"
 private const val DIRECT_AUTOPLAY_HARD_TIMEOUT_MS = 60_000L
 /** After the first regex match arrives, wait this long for a better one. */
 private const val BEST_MATCH_GRACE_MS = 7_000L
-/** Test-build grace: brief window for a better stream to arrive. */
-private const val MOBILE_TEST_BEST_MATCH_GRACE_MS = 2_000L
+/** Test-build grace: brief (ClipBox-like ~1s) window for a better stream. */
+private const val MOBILE_TEST_BEST_MATCH_GRACE_MS = 1_000L
 private const val STREAM_FILTER_PAGE_SIZE = 100
 
 @HiltViewModel
@@ -1107,6 +1107,12 @@ class StreamScreenViewModel @Inject constructor(
                         val deferTorrentProbe = isMobileTestBuild && probe.isTorrent()
                         if (!deferTorrentProbe && (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe) ||
                             (isMobileTestBuild && StreamAutoPlaySelector.isTopQualityForEarlyPlay(
+                                probe,
+                                playerSettings.streamAutoPlayMaxQuality
+                            )) ||
+                            // Test-build InstaPlay: the first good direct
+                            // stream in the partial pool locks at once.
+                            (isMobileTestBuild && StreamAutoPlaySelector.isInstantPlayStream(
                                 probe,
                                 playerSettings.streamAutoPlayMaxQuality
                             ))
