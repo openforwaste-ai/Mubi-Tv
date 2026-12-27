@@ -200,6 +200,7 @@ android {
         buildConfigField("boolean", "DOVI_EXTRACTOR_HOOK_READY", doviExtractorHookReady.toString())
         buildConfigField("boolean", "IS_TV_BUILD", "false")
         buildConfigField("boolean", "IS_PIP_BUILD", "false")
+        buildConfigField("boolean", "IS_TEST_BUILD", "false")
         if (enableDoviNative) {
             externalNativeBuild {
                 cmake {
@@ -266,15 +267,16 @@ android {
         // launcher name, Leanback required (src/tv manifest). Install the
         // arm64-v8a split APK (not the universal one) to roughly halve
         // the native-library footprint vs the universal build.
-        // Copy of the mobile (phone/tablet) app with picture-in-picture:
-        // own app id and launcher name, touchscreen required (src/mobilepip
-        // manifest). PiP code paths are gated on IS_PIP_BUILD so the other
-        // builds never show the PiP button or settings.
-        create("mobilepip") {
+        // Experimental copy of the mobile (phone/tablet) app: picture-in-
+        // picture plus work-in-progress experiments (src/mobiletest
+        // manifest). PiP paths are gated on IS_PIP_BUILD and experiments
+        // on IS_TEST_BUILD so the other builds never show them.
+        create("mobiletest") {
             dimension = "distribution"
-            applicationId = "com.mubi.tv.mobilepip"
+            applicationId = "com.mubi.tv.mobiletest"
             resValue("string", "app_name", "mubi tv")
             buildConfigField("boolean", "IS_PIP_BUILD", "true")
+            buildConfigField("boolean", "IS_TEST_BUILD", "true")
             buildConfigField("boolean", "FEATURE_PLUGINS_ENABLED", "true")
             buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")
             buildConfigField("boolean", "FEATURE_IN_APP_TRAILERS_ENABLED", "true")
@@ -461,7 +463,7 @@ android {
         // main references PluginManager & co. directly and KSP fails
         // without them. Only the java dir is shared; full's
         // AndroidManifest (updater components) stays full-only.
-        listOf("mobile", "mobilepip", "tv", "tv32").forEach { flavor ->
+        listOf("mobile", "mobiletest", "tv", "tv32").forEach { flavor ->
             getByName(flavor) {
                 java.srcDir("src/full/java")
             }
@@ -768,7 +770,7 @@ dependencies {
 
     // Mobile/TV/TV32 variants carry the same plugin stack as full (the
     // fullImplementation configurations above only apply to full).
-    listOf("mobile", "mobilepip", "tv", "tv32").forEach { flavor ->
+    listOf("mobile", "mobiletest", "tv", "tv32").forEach { flavor ->
         add("${flavor}Implementation", files("libs/lib-decoder-iamf-release.aar"))
         add("${flavor}Implementation", files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))
         add("${flavor}Implementation", libs.jsoup)

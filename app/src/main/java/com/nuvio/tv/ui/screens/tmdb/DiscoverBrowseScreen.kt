@@ -118,6 +118,7 @@ private enum class TmdbDropdownSheet { GENRE, COUNTRY, YEAR }
 fun DiscoverBrowseScreen(
     onNavigateToDetail: (String, String, String) -> Unit,
     onPlayLiveChannel: (LiveChannel) -> Unit,
+    onPlayDirectUrl: (String, String, String?) -> Unit = { _, _, _ -> },
     viewModel: TmdbFilterBrowseViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -230,7 +231,7 @@ fun DiscoverBrowseScreen(
                     },
                     modifier = Modifier.fillMaxSize()
                 )
-                liveTv -> LiveTvScreen(onPlay = onPlayLiveChannel)
+                liveTv -> LiveTvScreen(onPlay = onPlayLiveChannel, onPlayDirectUrl = onPlayDirectUrl)
                 state.error && state.items.isEmpty() -> {
                     Column(
                         modifier = Modifier

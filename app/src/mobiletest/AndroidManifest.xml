@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Mubi TV Mobile PiP (mobilepip flavor): touchscreen required,
+<!-- Mubi TV Mobile PiP (mobiletest flavor): touchscreen required,
      Leanback optional. The main manifest declares both features
      optional for the universal/TV builds; tools:replace flips
      them here, exactly like the mobile flavor. -->

@@ -138,7 +138,7 @@ object TouchUiBridge {
     val playerRoute = mutableStateOf(false)
     /** True while the activity is in system picture-in-picture. */
     val pipMode = mutableStateOf(false)
-    /** Master PiP switch mirrored from prefs (mobilepip flavor only). */
+    /** Master PiP switch mirrored from prefs (mobiletest flavor only). */
     val pipEnabled = mutableStateOf(true)
     /** Back-in-player-opens-PiP mirrored from prefs. */
     val pipOnBack = mutableStateOf(false)

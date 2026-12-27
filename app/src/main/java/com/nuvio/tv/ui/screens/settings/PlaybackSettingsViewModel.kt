@@ -61,7 +61,7 @@ class PlaybackSettingsViewModel @Inject constructor(
     val transparentLetterbox: Flow<Boolean> = deviceLocalPlayerPreferences.transparentLetterbox
     val zeroDoviLevel5: Flow<Boolean> = deviceLocalPlayerPreferences.zeroDoviLevel5
     val releaseDecoderOnBackground: Flow<Boolean> = deviceLocalPlayerPreferences.releaseDecoderOnBackground
-    // Picture-in-picture (mobilepip flavor only; honoured there only).
+    // Picture-in-picture (mobiletest flavor only; honoured there only).
     val pipEnabled: Flow<Boolean> = layoutPreferenceDataStore.pipEnabled
     val pipOnBack: Flow<Boolean> = layoutPreferenceDataStore.pipOnBack
     val pipOnHome: Flow<Boolean> = layoutPreferenceDataStore.pipOnHome

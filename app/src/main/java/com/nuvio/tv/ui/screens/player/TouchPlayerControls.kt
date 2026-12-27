@@ -660,7 +660,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         return
     }
     if (state.showLoadingOverlay || state.error != null) return
-    // In system PiP (mobilepip flavor only) only the video shows.
+    // In system PiP (mobiletest flavor only) only the video shows.
     if (isPipFlavorBuild && TouchUiBridge.pipMode.value) return
 
     // OEM PiP permission gate (e.g. MIUI/HyperOS): entry was refused
@@ -1386,7 +1386,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     // Fullscreen button (far right, like the reference):
                     // expands the windowed box to fill the whole screen.
                     if (!tvBuild) {
-                        // PiP button (mobilepip flavor, master switch on):
+                        // PiP button (mobiletest flavor, master switch on):
                         // floats the playing video in a resizable PiP window.
                         if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value) {
                             BarIcon(PipGlyph, "Picture-in-picture", tvBuild = tvBuild) {

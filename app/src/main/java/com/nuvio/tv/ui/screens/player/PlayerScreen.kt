@@ -584,7 +584,7 @@ fun PlayerScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
-                    // In picture-in-picture (mobilepip flavor only) the
+                    // In picture-in-picture (mobiletest flavor only) the
                     // activity pauses while the video keeps playing in
                     // the PiP window — don't pause there.
                     val hostActivity = context as? androidx.activity.ComponentActivity

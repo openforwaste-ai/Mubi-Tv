@@ -2699,6 +2699,14 @@
     <string name="live_tv_favorite_remove">Remove from favorites</string>
     <string name="live_tv_move_left">Move left</string>
     <string name="live_tv_move_right">Move right</string>
+    <string name="live_tv_search_hint">Search channels</string>
+    <string name="live_tv_refresh">Refresh</string>
+    <string name="live_tv_genre">Genre</string>
+    <string name="live_tv_country">Country</string>
+    <string name="live_tv_language">Language</string>
+    <string name="live_tv_no_match">No channels match these filters</string>
+    <string name="live_tv_channels_count">%1$d channels</string>
+    <string name="live_tv_cs_error">Could not open this channel</string>
     <string name="live_tv_move_first">Move to first</string>
     <string name="nav_calendar">Calendar</string>
     <string name="nav_addons">Addons</string>

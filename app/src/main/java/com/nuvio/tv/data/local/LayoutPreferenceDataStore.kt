@@ -320,7 +320,7 @@ class LayoutPreferenceDataStore @Inject constructor(
         (prefs[phoneFontScaleKey] ?: 1f).coerceIn(0.70f, 2.00f)
     }
 
-    /** Master PiP switch. Only honoured in the mobilepip flavor. */
+    /** Master PiP switch. Only honoured in the mobiletest flavor. */
     val pipEnabled: Flow<Boolean> = profileFlow { prefs ->
         prefs[pipEnabledKey] ?: true
     }

@@ -1527,7 +1527,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        // Home-button PiP (mobilepip flavor): pressing Home in the player
+        // Home-button PiP (mobiletest flavor): pressing Home in the player
         // floats the video instead of backgrounding the app.
         if (com.nuvio.tv.ui.mobile.isPipFlavorBuild &&
             com.nuvio.tv.ui.mobile.TouchUiBridge.pipEnabled.value &&

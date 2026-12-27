@@ -10,9 +10,17 @@ import com.nuvio.tv.BuildConfig
 val isTvFlavorBuild: Boolean = BuildConfig.IS_TV_BUILD
 
 /**
- * True only in the `mobilepip` flavor ("Mubi TV Mobile PiP"): the copy of
- * the mobile app that ships picture-in-picture. PiP settings, the player
- * PiP button and the Back/Home PiP triggers are gated on this flag, so
- * the regular mobile/full builds never show them.
+ * True only in the experimental `mobiletest` flavor ("Mubi TV Mobile
+ * Test"): the copy of the mobile app that ships picture-in-picture.
+ * PiP settings, the player PiP button and the Back/Home PiP triggers
+ * are gated on this flag, so the regular mobile/full builds never
+ * show them.
  */
 val isPipFlavorBuild: Boolean = BuildConfig.IS_PIP_BUILD
+
+/**
+ * True only in the experimental `mobiletest` flavor. Work-in-progress
+ * experiments (e.g. the redesigned Live TV screen) are gated on this
+ * flag so they never ship in the regular builds.
+ */
+val isMobileTestBuild: Boolean = BuildConfig.IS_TEST_BUILD

@@ -1493,6 +1493,18 @@ private fun PlaybackNavHost(
                             )
                         }
                     )
+                },
+                onPlayDirectUrl = { url, title, logo ->
+                    navController.navigate(
+                        Screen.Player.createRoute(
+                            streamUrl = url,
+                            title = title,
+                            logo = logo,
+                            poster = logo,
+                            contentType = "tv",
+                            contentName = title
+                        )
+                    )
                 }
             )
         }
@@ -1515,6 +1527,18 @@ private fun PlaybackNavHost(
                                 contentName = channel.name
                             )
                         }
+                    )
+                },
+                onPlayDirectUrl = { url, title, logo ->
+                    navController.navigate(
+                        Screen.Player.createRoute(
+                            streamUrl = url,
+                            title = title,
+                            logo = logo,
+                            poster = logo,
+                            contentType = "tv",
+                            contentName = title
+                        )
                     )
                 }
             )

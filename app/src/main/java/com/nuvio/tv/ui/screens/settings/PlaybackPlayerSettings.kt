@@ -60,7 +60,7 @@ internal fun PlaybackPlayerSection(
         )
     }
 
-    // Picture-in-picture (mobilepip flavor only). The master switch
+    // Picture-in-picture (mobiletest flavor only). The master switch
     // gates everything: off hides the player PiP button and stops the
     // Back/Home triggers.
     if (com.nuvio.tv.ui.mobile.isPipFlavorBuild) {
