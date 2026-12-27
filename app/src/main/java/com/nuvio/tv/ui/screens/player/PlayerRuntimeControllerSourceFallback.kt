@@ -7,11 +7,24 @@ import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
+import com.nuvio.tv.data.repository.StreamSourceHealth
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+// Test build: a torrent start first has to fetch torrent metadata
+// before any media flows, which legitimately takes longer than the
+// few seconds a direct link needs to show its first frame. Cutting
+// torrent starts at the direct-link budget (8s there) killed
+// healthy torrents mid-metadata and burned the whole fallback
+// ladder on them, while the same streams tapped manually start
+// fine given their ~10s. Torrent starts therefore get this longer
+// first-frame budget in the test build. Direct streams keep the
+// short budget, so dead links still hand over fast.
+private const val TORRENT_STARTUP_TIMEOUT_MS = 20_000L
 
 private const val SOURCE_FALLBACK_POLL_SAFETY_COUNT = 360
 private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
@@ -27,10 +40,33 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
     val url = currentStreamUrl
     sourceStartupTimeoutJob = scope.launch {
         val timeoutSeconds = streamAutoPlayFallbackStartupTimeoutSeconds
-        delay(timeoutSeconds * 1_000L)
-        if (hasRenderedFirstFrame || currentStreamUrl != url) return@launch
-        if (_uiState.value.error != null || isInBackground) return@launch
-        val message = context.getString(R.string.player_error_source_startup_timeout, timeoutSeconds)
+        val baseTimeoutMs = timeoutSeconds * 1_000L
+        val startedAtMs = android.os.SystemClock.elapsedRealtime()
+        // Poll instead of one fixed delay: whether this start is a
+        // torrent start (metadata fetch first) can become true just
+        // after scheduling, when the torrent engine kicks off.
+        var effectiveTimeoutMs = baseTimeoutMs
+        while (true) {
+            delay(SOURCE_FALLBACK_POLL_INTERVAL_MS)
+            if (hasRenderedFirstFrame || currentStreamUrl != url) return@launch
+            if (_uiState.value.error != null || isInBackground) return@launch
+            val isTorrentStart = _uiState.value.isTorrentStream || isTorrentStream
+            effectiveTimeoutMs = if (isMobileTestBuild && isTorrentStart) {
+                maxOf(baseTimeoutMs, TORRENT_STARTUP_TIMEOUT_MS)
+            } else {
+                baseTimeoutMs
+            }
+            if (android.os.SystemClock.elapsedRealtime() - startedAtMs >= effectiveTimeoutMs) break
+        }
+        if (isMobileTestBuild) {
+            StreamSourceHealth.record(
+                currentAddonName.orEmpty(),
+                android.os.SystemClock.elapsedRealtime() - startedAtMs,
+                false
+            )
+        }
+        val effectiveTimeoutSeconds = (effectiveTimeoutMs / 1_000L).toInt()
+        val message = context.getString(R.string.player_error_source_startup_timeout, effectiveTimeoutSeconds)
         // Every source that fails to start hands over to the next unique
         // best-matching source (forced, so pick-origin/setting gates never
         // turn a startup timeout straight into an error), up to the
@@ -48,7 +84,7 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
             return@launch
         }
         if (tryFallbackToNextSourceAfterError(message, force = true)) {
-            Log.w(PlayerRuntimeController.TAG, "Source showed no first frame in ${timeoutSeconds}s, falling back")
+            Log.w(PlayerRuntimeController.TAG, "Source showed no first frame in ${effectiveTimeoutSeconds}s, falling back")
         }
     }
 }
@@ -195,8 +231,16 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
             // switchToSourceStream prepares them, so a blank URL must not
             // discard them — doing so skipped every PenguPlay candidate
             // and landed on the error screen despite a loaded list.
+            // The same applies to torrent streams: a magnet/infoHash
+            // stream has no HTTP URL until the torrent engine serves
+            // one, and switchToSourceStream starts that engine. Without
+            // this, every torrent candidate was discarded as "no
+            // playable link" and the fallback ladder burned all its
+            // attempts without ever trying the torrent streams that
+            // play fine when tapped manually.
             val hasPlayableSource = playable != null &&
                 ((!url.isNullOrBlank() && url != failedUrl) ||
+                    playable.isTorrent() ||
                     playable.serverTarget != null || playable.isUsenet())
             if (!hasPlayableSource) {
                 Log.d(PlayerRuntimeController.TAG, "Fallback source from ${next.addonName} has no playable link, trying the next one")
