@@ -10,6 +10,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ScrubbingModeParameters
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.ui.screens.settings.MemoryBudget
 
@@ -61,6 +62,11 @@ object NuvioExoPlayerPerformanceHelper {
     // buffer that keeps a short seek back off the network.
     const val DEFAULT_NUVIO_BACK_BUFFER_MS = 15_000
     const val DEFAULT_NUVIO_INITIAL_BITRATE_ESTIMATE = 50_000_000L     // 50 Mbps
+    // Test build only: begin playback after this much media is
+    // buffered instead of the usual 2.5-3 s (ClipBox-fast first
+    // frame). The after-rebuffer threshold is unchanged, so a
+    // marginal link rebuffers with the usual cushion.
+    private const val TEST_BUILD_BUFFER_FOR_PLAYBACK_MS = 2_000
     // Parallel chunk fetching keeps more sockets alive than the old cap of 8, which was evicting
     // live chunk connections mid playback and forcing cold reopens.
     const val NUVIO_SHARED_POOL_MAX_IDLE = 32
@@ -293,13 +299,18 @@ object NuvioExoPlayerPerformanceHelper {
                 "ExoPerformance",
                 "buildLoadControl: targetBufferSizeMb=$targetBufferSizeMb, chunkOverheadMb=$chunkOverheadMb, effectiveTargetBufferMb=$effectiveTargetBufferMb, targetBytes=$targetBufferBytes, backBufferMs=$resolvedBackBufferMs"
             )
+            val effectiveBufferForPlaybackMs = if (BuildConfig.IS_TEST_BUILD) {
+                minOf(bufferForPlaybackMs, TEST_BUILD_BUFFER_FOR_PLAYBACK_MS)
+            } else {
+                bufferForPlaybackMs
+            }
             DefaultLoadControl.Builder()
                 .setAllocator(allocator)
                 .setTargetBufferBytes(targetBufferBytes)
                 .setBufferDurationsMs(
                     minBufferMs,
                     maxBufferMs,
-                    bufferForPlaybackMs,
+                    effectiveBufferForPlaybackMs,
                     bufferForPlaybackAfterRebufferMs
                 )
                 // The byte target has to gate everything the allocator holds, or the back buffer
@@ -313,7 +324,14 @@ object NuvioExoPlayerPerformanceHelper {
                 .setBufferDurationsMs(
                     DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
                     70_000,
-                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                    if (BuildConfig.IS_TEST_BUILD) {
+                        minOf(
+                            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                            TEST_BUILD_BUFFER_FOR_PLAYBACK_MS
+                        )
+                    } else {
+                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS
+                    },
                     5_000
                 )
                 .build()

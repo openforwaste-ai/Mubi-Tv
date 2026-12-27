@@ -287,6 +287,16 @@ internal fun PlayerRuntimeController.initializePlayer(
             if (effectiveInternalPlayerEngine == InternalPlayerEngine.AUTO) {
                 effectiveInternalPlayerEngine = resolveAutoInternalPlayerEngine()
             }
+            // Test build (ClipBox parity): ClipBox plays everything
+            // on Media3 ExoPlayer, which prepares faster than libmpv.
+            // Start every source on ExoPlayer; the existing startup
+            // engine failover still retries the same source on MPV
+            // when ExoPlayer cannot play it, and an explicit
+            // in-player engine switch (a non-null override) always
+            // wins over this default.
+            if (isMobileTestBuild && overrideInternalPlayerEngine == null) {
+                effectiveInternalPlayerEngine = InternalPlayerEngine.EXOPLAYER
+            }
             runtimeInternalPlayerEngineOverride = overrideInternalPlayerEngine
             if (overrideInternalPlayerEngine == null && playerSettings.internalPlayerEngine == InternalPlayerEngine.AUTO) {
                 resolvedAutoPlayerEngine = effectiveInternalPlayerEngine
