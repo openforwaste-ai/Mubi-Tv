@@ -127,6 +127,9 @@ class StreamScreenViewModel @Inject constructor(
     private var autoPlayHandledForSession = false
     private var directAutoPlayModeInitializedForSession = false
     private var directAutoPlayFlowEnabledForSession = false
+    // Test build: set when a background-only autoplay run ends on the
+    // error page, so Retry re-arms the background search (below).
+    private var backgroundAutoPlayFailedForSession = false
 
     /** The add-ons the auto source selection picked from, so its fallback picks by the same rules. */
     private var autoPlayInstalledAddonNames: Set<String> = emptySet()
@@ -409,7 +412,7 @@ class StreamScreenViewModel @Inject constructor(
                 }
                 loadStreams(forceRefresh = true)
             }
-            StreamScreenEvent.OnRetry -> loadStreams()
+            StreamScreenEvent.OnRetry -> loadStreams(forceRefresh = backgroundAutoPlayFailedForSession)
             StreamScreenEvent.OnBackPress -> { /* Handle in screen */ }
             StreamScreenEvent.OnResume -> {
                 hostInForeground.value = true
@@ -695,6 +698,16 @@ class StreamScreenViewModel @Inject constructor(
                 directAutoPlayModeInitializedForSession = true
                 directAutoPlayFlowEnabledForSession = false
                 autoPlayHandledForSession = true
+            } else if (isMobileTestBuild && backgroundAutoPlayFailedForSession) {
+                // Retry from the background-only error page: re-arm the
+                // direct flow so the search and selection repeat in the
+                // background instead of dropping to manual selection.
+                backgroundAutoPlayFailedForSession = false
+                autoPlayHandledForSession = false
+                directAutoPlayFlowEnabledForSession = shouldUseDirectAutoPlayFlow(
+                    playerPreference = playerSettings.playerPreference,
+                    streamAutoPlayMode = playerSettings.streamAutoPlayMode
+                )
             } else if (!directAutoPlayModeInitializedForSession) {
                 directAutoPlayFlowEnabledForSession = shouldUseDirectAutoPlayFlow(
                     playerPreference = playerSettings.playerPreference,
@@ -723,6 +736,12 @@ class StreamScreenViewModel @Inject constructor(
             }
 
             val directFlowActive = directAutoPlayFlowEnabledForSession
+            // Test build background-only playback (ClipBox-style): a
+            // direct autoplay run never falls back to the manual
+            // source picker. It keeps searching until the pool
+            // completes (or the hard timeout), plays the best source
+            // it can, and only then shows the error page.
+            val backgroundOnlyFlow = directFlowActive && isMobileTestBuild
             var resolvedAutoPlayTarget = false
 
             if (directFlowActive) {
@@ -1335,7 +1354,7 @@ class StreamScreenViewModel @Inject constructor(
                                 applySuccess(result.data, isAllLoaded = true)
                                 if (resolvedAutoPlayTarget) {
                                     autoSelectTriggered = true
-                                } else if (directAutoPlayFlowEnabledForSession && !isUnlimitedTimeout) {
+                                } else if (directAutoPlayFlowEnabledForSession && !isUnlimitedTimeout && !backgroundOnlyFlow) {
                                     // Bounded/instant timeout: no match found.
                                     // If there are still torrents with a pending
                                     // debrid cache check, wait for the next emission
@@ -1427,16 +1446,31 @@ class StreamScreenViewModel @Inject constructor(
                 markRemainingSourceChipsAsError()
                 if (directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget) {
                     directAutoPlayFlowEnabledForSession = false
-                    // All addons finished with no instant stream to auto-play: drop the loader and
-                    // reveal the manual picker now instead of holding until the hard timeout. Clear
-                    // isLoading too, so an empty result set doesn't leave the screen stuck loading.
-                    updateUiStateIfChanged {
-                        it.copy(
-                            isLoading = false,
-                            isDirectAutoPlayFlow = false,
-                            showDirectAutoPlayOverlay = false,
-                            directAutoPlayMessage = null
-                        )
+                    if (backgroundOnlyFlow) {
+                        // Pool completed and nothing playable fits the
+                        // rules: error page, never the manual picker.
+                        backgroundAutoPlayFailedForSession = true
+                        updateUiStateIfChanged {
+                            it.copy(
+                                isLoading = false,
+                                isDirectAutoPlayFlow = false,
+                                showDirectAutoPlayOverlay = false,
+                                directAutoPlayMessage = null,
+                                error = context.getString(R.string.stream_no_streams)
+                            )
+                        }
+                    } else {
+                        // All addons finished with no instant stream to auto-play: drop the loader and
+                        // reveal the manual picker now instead of holding until the hard timeout. Clear
+                        // isLoading too, so an empty result set doesn't leave the screen stuck loading.
+                        updateUiStateIfChanged {
+                            it.copy(
+                                isLoading = false,
+                                isDirectAutoPlayFlow = false,
+                                showDirectAutoPlayOverlay = false,
+                                directAutoPlayMessage = null
+                            )
+                        }
                     }
                     externalPlaybackTracker.releaseAutoNextOverlay(forceRelease = true)
                 }
@@ -1473,7 +1507,7 @@ class StreamScreenViewModel @Inject constructor(
             // For unlimited: keep the overlay — we continue checking as more
             // addons respond until the hard timeout below.
             if (directFlowActive && !resolvedAutoPlayTarget && lastSuccessData != null &&
-                !isUnlimitedTimeout && !isBestMatchGracePending()
+                !isUnlimitedTimeout && !isBestMatchGracePending() && !backgroundOnlyFlow
             ) {
                 // If torrents are still pending cache check, the next emission
                 // will carry the result — don't tear down yet.
@@ -1528,6 +1562,9 @@ class StreamScreenViewModel @Inject constructor(
                     }
                     if (!resolvedAutoPlayTarget || phantomStuck) {
                         directAutoPlayFlowEnabledForSession = false
+                        if (backgroundOnlyFlow) {
+                            backgroundAutoPlayFailedForSession = true
+                        }
                         updateUiStateIfChanged {
                             it.copy(
                                 isLoading = false,
@@ -1535,7 +1572,14 @@ class StreamScreenViewModel @Inject constructor(
                                 showDirectAutoPlayOverlay = false,
                                 externalPlayerOverlayVisible = false,
                                 autoPlayPlaybackInfo = null,
-                                directAutoPlayMessage = null
+                                directAutoPlayMessage = null,
+                                // Background-only runs end on the error
+                                // page, never the manual picker.
+                                error = if (backgroundOnlyFlow) {
+                                    context.getString(R.string.stream_no_streams)
+                                } else {
+                                    it.error
+                                }
                             )
                         }
                         externalPlaybackTracker.releaseAutoNextOverlay(forceRelease = true)
@@ -2121,7 +2165,13 @@ class StreamScreenViewModel @Inject constructor(
         }
         val run = resolveWithSourceFallback<StreamPlaybackInfo, DebridResolveFailure>(
             first = stream,
-            maxSources = settings.streamAutoPlayFallbackMaxSources,
+            // Test build: work through more candidate sources in the
+            // background before giving up (ClipBox-style failover).
+            maxSources = if (isMobileTestBuild) {
+                maxOf(settings.streamAutoPlayFallbackMaxSources, 10)
+            } else {
+                settings.streamAutoPlayFallbackMaxSources
+            },
             resolve = { candidate ->
                 var failure: DebridResolveFailure? = null
                 // A Usenet source goes through the Usenet fallback, which shows its own failure.
@@ -2386,14 +2436,22 @@ class StreamScreenViewModel @Inject constructor(
 
     private fun showDirectDebridPlaybackError(message: String, refreshStreams: Boolean) {
         abandonPendingUsenetPlayback()
+        val wasDirectAutoPlayFlow = directAutoPlayFlowEnabledForSession
         directAutoPlayFlowEnabledForSession = false
+        // Test-build background-only runs land on the error page
+        // (with Retry) instead of revealing the manual picker.
+        val showBackgroundError = isMobileTestBuild && wasDirectAutoPlayFlow
+        if (showBackgroundError) {
+            backgroundAutoPlayFailedForSession = true
+        }
         updateUiStateIfChanged {
             it.copy(
                 isDirectAutoPlayFlow = false,
                 showDirectAutoPlayOverlay = false,
                 directAutoPlayMessage = null,
                 autoPlayStream = null,
-                playbackErrorMessage = message
+                playbackErrorMessage = message,
+                error = if (showBackgroundError) message else it.error
             )
         }
         if (refreshStreams) {

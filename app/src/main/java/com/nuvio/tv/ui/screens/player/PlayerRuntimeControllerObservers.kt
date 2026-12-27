@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import android.util.Log
 import com.nuvio.tv.core.player.OpenSubtitlesHasher
 import androidx.media3.common.C
@@ -442,8 +443,20 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             currentInternalPlayerEngine = resolvedInternalPlayerEngine
             streamAutoPlayModeSetting = settings.streamAutoPlayMode
             streamAutoPlayFallbackActive = settings.streamAutoPlayFallbackActive
-            streamAutoPlayFallbackMaxSources = settings.streamAutoPlayFallbackMaxSources
-            streamAutoPlayFallbackStartupTimeoutSeconds = settings.streamAutoPlayFallbackStartupTimeoutSeconds
+            // Test build: try more sources before failing, and give
+            // each source less time to produce a first frame -- a dead
+            // source should hand over to the next one in seconds,
+            // not sit at the 20s default.
+            streamAutoPlayFallbackMaxSources = if (isMobileTestBuild) {
+                maxOf(settings.streamAutoPlayFallbackMaxSources, 10)
+            } else {
+                settings.streamAutoPlayFallbackMaxSources
+            }
+            streamAutoPlayFallbackStartupTimeoutSeconds = if (isMobileTestBuild) {
+                minOf(settings.streamAutoPlayFallbackStartupTimeoutSeconds, 8)
+            } else {
+                settings.streamAutoPlayFallbackStartupTimeoutSeconds
+            }
             streamAutoPlayNextEpisodeEnabledSetting = settings.streamAutoPlayNextEpisodeEnabled
             streamAutoPlayTimeoutSecondsSetting = settings.streamAutoPlayTimeoutSeconds
             preloadNextEpisodeSourcesSetting = settings.preloadNextEpisodeSources

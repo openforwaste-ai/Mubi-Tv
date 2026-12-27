@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.player
 
 import android.content.Intent
 import android.net.Uri
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
@@ -2977,7 +2978,11 @@ private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
     val installedAddonNames = streamAddonsFor(nextVideo.id).map { addon -> addon.displayName }.toSet()
     return resolveWithSourceFallback<Stream, Unit>(
         first = selected,
-        maxSources = settings.streamAutoPlayFallbackMaxSources,
+        maxSources = if (isMobileTestBuild) {
+            maxOf(settings.streamAutoPlayFallbackMaxSources, 10)
+        } else {
+            settings.streamAutoPlayFallbackMaxSources
+        },
         resolve = { candidate ->
             // A Usenet stream is opened by the engine when it is switched to, not resolved here.
             (if (candidate.isUsenet()) candidate
