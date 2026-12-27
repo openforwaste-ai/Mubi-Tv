@@ -176,13 +176,15 @@ class AddonPreferences @Inject constructor(
      * of ElfHosted's: ElfHosted's root manifest returns no streams
      * (its public instance also has P2P off), while Midnight's
      * root manifest serves P2P streams (Zilean/DMM) with no config.
-     * AIOStreams is not listed: its root manifest declares no
-     * resources until a personal config is generated for it.
+     * AIOStreams is seeded from a generated personal config on
+     * Viren070's public instance (its root manifest declares no
+     * resources; the generated direct manifest serves streams).
      */
     private val mobileTestFastAddonUrls = listOf(
         "https://torrentio.strem.fun",
         "https://comet.elfhosted.com",
-        "https://mediafusionfortheweebs.midnightignite.me"
+        "https://mediafusionfortheweebs.midnightignite.me",
+        "https://aiostreams.viren070.me/stremio/b57f236c-f3ac-4ecd-97f7-7f86b877d534/eyJpIjoiejY3c0ljbXl6dFUzWG1xOG4wWHpBUT09IiwiZSI6IlUzdWlMVWthNmliYzE0dHpkYkxvR1RYcTc3ZjAzbXNwd1NiUWthQ0MxN1E9IiwidCI6ImEifQ/manifest.json"
     )
 
     /**
