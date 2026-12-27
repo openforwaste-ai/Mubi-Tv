@@ -55,6 +55,14 @@ jobs:
           PROPS
           chmod +x gradlew
           ./gradlew ${{ matrix.task }} --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"; exit ${PIPESTATUS[0]}
+      - name: Verify PiP in merged manifest
+        if: matrix.title == 'Build APK Mobile PiP'
+        run: |
+          MANIFEST=$(find . -path '*merged*' -name 'AndroidManifest.xml' | grep -i mobilepip | head -n1)
+          echo "merged manifest: $MANIFEST"
+          test -n "$MANIFEST"
+          grep -o 'supportsPictureInPicture="[^"]*"' "$MANIFEST" || true
+          grep -q 'supportsPictureInPicture="true"' "$MANIFEST"
       - name: List the problems found
         if: always()
         run: |

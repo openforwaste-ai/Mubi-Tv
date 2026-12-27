@@ -92,6 +92,8 @@ import com.nuvio.tv.ui.mobile.isPipFlavorBuild
 import com.nuvio.tv.ui.mobile.TouchUiBridge
 import com.nuvio.tv.ui.mobile.PipGlyph
 import com.nuvio.tv.ui.mobile.enterPipMode
+import com.nuvio.tv.ui.mobile.PipEntryResult
+import com.nuvio.tv.ui.mobile.openPipPermissionSettings
 import android.widget.Toast
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.screens.detail.formatReleaseDate
@@ -516,6 +518,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val audio = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var visible by remember { mutableStateOf(false) }
+    var showPipBlockedDialog by remember { mutableStateOf(false) }
     // TV builds drive this touch chrome with D-pad/mouse instead of taps.
     val tvBuild = isTvFlavorBuild
     val rootFocusRequester = remember { FocusRequester() }
@@ -624,10 +627,16 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     androidx.activity.compose.BackHandler(enabled = !panelOpen) {
         // PiP flavor option: Back opens the PiP window instead of leaving
         // (falls through to the normal exit if PiP refuses to start).
-        val pipEntered = isPipFlavorBuild && TouchUiBridge.pipEnabled.value && TouchUiBridge.pipOnBack.value &&
-            (activity?.let { enterPipMode(it) } == true)
-        if (pipEntered) {
+        val pipResult = if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value && TouchUiBridge.pipOnBack.value) {
+            activity?.let { enterPipMode(it) }
+        } else {
+            null
+        }
+        if (pipResult == PipEntryResult.ENTERED) {
             // PiP window is up; stay in the player underneath.
+        } else if (pipResult == PipEntryResult.PERMISSION_DENIED) {
+            // OEM permission gate: guide the user instead of just exiting.
+            showPipBlockedDialog = true
         } else if (offlineStallVisible || !isFullscreen) {
             // With the no-connection popup up, back must leave the player, not just fullscreen.
             onExit()
@@ -643,6 +652,56 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     if (state.showLoadingOverlay || state.error != null) return
     // In system PiP (mobilepip flavor only) only the video shows.
     if (isPipFlavorBuild && TouchUiBridge.pipMode.value) return
+
+    // OEM PiP permission gate (e.g. MIUI/HyperOS): entry was refused
+    // because the system picture-in-picture permission is off for this
+    // app. Offer the settings screen that turns it on.
+    if (showPipBlockedDialog) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showPipBlockedDialog = false }) {
+            Column(
+                Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(NuvioTheme.colors.BackgroundElevated)
+                    .padding(20.dp)
+            ) {
+                Text(
+                    stringResource(R.string.pip_blocked_title),
+                    color = NuvioTheme.colors.TextPrimary,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.pip_blocked_text),
+                    color = NuvioTheme.colors.TextSecondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Text(
+                        stringResource(R.string.pip_not_now),
+                        color = NuvioTheme.colors.TextSecondary,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.clickable { showPipBlockedDialog = false }.padding(8.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        stringResource(R.string.pip_open_settings),
+                        color = NuvioTheme.colors.Primary,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable {
+                            showPipBlockedDialog = false
+                            activity?.let { openPipPermissionSettings(it) }
+                        }.padding(8.dp)
+                    )
+                }
+            }
+        }
+    }
 
     LaunchedEffect(visible, state.isPlaying, touches, drag != null, rootChildFocused) {
         if (visible && state.isPlaying && drag == null && !rootChildFocused) {
@@ -1293,9 +1352,13 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         // floats the playing video in a resizable PiP window.
                         if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value) {
                             BarIcon(PipGlyph, "Picture-in-picture", tvBuild = tvBuild) {
-                                val entered = activity?.let { enterPipMode(it) } == true
-                                if (!entered) {
-                                    Toast.makeText(context, R.string.pip_unavailable, Toast.LENGTH_SHORT).show()
+                                when (activity?.let { enterPipMode(it) }) {
+                                    PipEntryResult.ENTERED, null -> Unit
+                                    PipEntryResult.PERMISSION_DENIED -> showPipBlockedDialog = true
+                                    PipEntryResult.UNSUPPORTED ->
+                                        Toast.makeText(context, R.string.pip_unsupported, Toast.LENGTH_SHORT).show()
+                                    PipEntryResult.FAILED ->
+                                        Toast.makeText(context, R.string.pip_unavailable, Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }

@@ -2,8 +2,13 @@ package com.nuvio.tv.ui.mobile
 
 import android.content.pm.PackageManager
 import android.app.Activity
+import android.app.AppOpsManager
 import android.app.PictureInPictureParams
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.os.Process
+import android.provider.Settings
 import android.util.Rational
 import android.content.res.Configuration
 import androidx.compose.foundation.background
@@ -197,13 +202,68 @@ val PipGlyph: ImageVector by lazy {
     }.build()
 }
 
+/** Outcome of a PiP entry attempt, so callers can react precisely. */
+enum class PipEntryResult {
+    ENTERED,
+    /** The OEM picture-in-picture app-op is denied (e.g. MIUI/HyperOS,
+     *  ColorOS): entry is refused until the user allows it in settings. */
+    PERMISSION_DENIED,
+    /** The device has no PiP feature at all. */
+    UNSUPPORTED,
+    /** The system rejected the request for another reason. */
+    FAILED
+}
+
+/**
+ * True when the picture-in-picture app-op is explicitly ignored for this
+ * app. Many OEMs (MIUI/HyperOS, ColorOS...) default it to denied for
+ * sideloaded apps, which makes enterPictureInPictureMode return false.
+ * MODE_DEFAULT means "no explicit choice" and entry may still work, so
+ * only MODE_IGNORED counts as denied.
+ */
+fun isPipPermissionDenied(activity: Activity): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+    val ops = activity.getSystemService(AppOpsManager::class.java) ?: return false
+    val mode = runCatching {
+        ops.unsafeCheckOpNoThrow(
+            AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
+            Process.myUid(),
+            activity.packageName
+        )
+    }.getOrNull() ?: return false
+    return mode == AppOpsManager.MODE_IGNORED
+}
+
+/** Opens this app's PiP permission screen (best effort across OEMs). */
+fun openPipPermissionSettings(activity: Activity): Boolean {
+    val packageUri = Uri.parse("package:" + activity.packageName)
+    val candidates = listOf(
+        Intent("android.settings.MANAGE_APP_PICTURE_IN_PICTURE").setData(packageUri),
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(packageUri),
+        Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)
+    )
+    for (intent in candidates) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val resolves = runCatching {
+            activity.packageManager.resolveActivity(intent, 0) != null
+        }.getOrDefault(false)
+        if (resolves && runCatching { activity.startActivity(intent) }.isSuccess) return true
+    }
+    return false
+}
+
 /**
  * Enters system picture-in-picture for [activity] (16:9, seamlessly
- * resizable on Android 12+). Returns false when PiP is unavailable or
- * the system rejects the request; callers keep the current UI then.
+ * resizable on Android 12+). Distinguishes an OEM permission denial and
+ * missing PiP support from a generic rejection so the UI can guide the
+ * user instead of failing silently.
  */
-fun enterPipMode(activity: Activity): Boolean {
-    if (activity.isInPictureInPictureMode) return true
+fun enterPipMode(activity: Activity): PipEntryResult {
+    if (activity.isInPictureInPictureMode) return PipEntryResult.ENTERED
+    if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+        return PipEntryResult.UNSUPPORTED
+    }
+    if (isPipPermissionDenied(activity)) return PipEntryResult.PERMISSION_DENIED
     val params = PictureInPictureParams.Builder()
         .setAspectRatio(Rational(16, 9))
         .apply {
@@ -212,13 +272,19 @@ fun enterPipMode(activity: Activity): Boolean {
             }
         }
         .build()
-    if (runCatching { activity.enterPictureInPictureMode(params) }.getOrDefault(false)) return true
+    if (runCatching { activity.enterPictureInPictureMode(params) }.getOrDefault(false)) {
+        return PipEntryResult.ENTERED
+    }
     // Fallback: minimal params — some OEMs reject the seamless-resize
     // combination even though plain PiP entry works.
     val fallback = PictureInPictureParams.Builder()
         .setAspectRatio(Rational(16, 9))
         .build()
-    return runCatching { activity.enterPictureInPictureMode(fallback) }.getOrDefault(false)
+    return if (runCatching { activity.enterPictureInPictureMode(fallback) }.getOrDefault(false)) {
+        PipEntryResult.ENTERED
+    } else {
+        PipEntryResult.FAILED
+    }
 }
 
 /**

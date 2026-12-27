@@ -2724,6 +2724,11 @@
     <string name="layout_pip_home">Home button opens PiP</string>
     <string name="layout_pip_home_sub">Pressing the system Home button in the player opens the PiP window.</string>
     <string name="pip_unavailable">Picture-in-picture could not start on this device.</string>
+    <string name="pip_unsupported">Picture-in-picture is not supported on this device.</string>
+    <string name="pip_blocked_title">Picture-in-picture is blocked</string>
+    <string name="pip_blocked_text">This device needs permission before apps can open picture-in-picture. Allow it for this app in system settings, then try again.</string>
+    <string name="pip_open_settings">Open settings</string>
+    <string name="pip_not_now">Not now</string>
     <string name="nav_bar_toggle">Bottom bar / sidebar switch</string>
     <string name="layout_show_calendar">Show Calendar</string>
     <string name="layout_show_calendar_sub">Show Calendar in the sidebar and bottom bar. You can also reorder or hide it in Navigation tabs.</string>
