@@ -71,15 +71,6 @@ internal fun PlayerOverlayScaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (dismissOnBackgroundClick) {
-                        Modifier.pointerInput(Unit) {
-                            detectTapGestures(onTap = { onDismiss() })
-                        }
-                    } else {
-                        Modifier
-                    }
-                )
-                .then(
                     if (captureKeys) {
                         Modifier
                             .focusRequester(focusRequester)
@@ -114,6 +105,18 @@ internal fun PlayerOverlayScaffold(
                     }
                 )
         ) {
+            // Tap-to-dismiss lives on a sibling BEHIND the scrim/content:
+            // taps on actual panel controls are consumed by those controls
+            // and never reach it; only taps on empty space land here.
+            if (dismissOnBackgroundClick) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { onDismiss() })
+                        }
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()

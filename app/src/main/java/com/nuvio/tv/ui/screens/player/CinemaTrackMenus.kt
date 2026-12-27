@@ -203,7 +203,9 @@ internal fun CinemaSubtitleMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -
             } else {
                 item.addonSubtitle?.let { onEvent(PlayerEvent.OnSelectAddonSubtitle(it)) }
             }
-            dismiss()
+            // Stay in the menu after choosing (same as the non-cinema
+            // subtitle overlay): style/timing live here too. Tap-outside
+            // or Back closes the panel.
         }
 
         val syncOpen = uiState.subtitleSyncPanel != null
@@ -218,7 +220,6 @@ internal fun CinemaSubtitleMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -
                 }
                 rows += CinemaMenuRow.Choice("off", off, !isOn) {
                     onEvent(PlayerEvent.OnDisableSubtitles)
-                    dismiss()
                 }
                 rows += CinemaMenuRow.Divider("line")
                 val loading = uiState.isLoadingAddonSubtitles && languages.isEmpty()

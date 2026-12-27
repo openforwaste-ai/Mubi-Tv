@@ -1888,9 +1888,11 @@ fun PlayerRuntimeController.onEvent(
                 rememberAudioSelection(event.index)
                 selectAudioTrack(event.index)
             }
+            // Keep the audio panel open after a track change (same as
+            // subtitle selection): delay/boost/night-mode live in the same
+            // panel and must stay adjustable. Tap-outside/Back closes it.
             _uiState.update {
                 it.copy(
-                    showAudioOverlay = false,
                     showSubtitleDelayOverlay = false,
                     showSubtitleTimingDialog = false
                 )
