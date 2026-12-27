@@ -66,6 +66,12 @@ internal fun PlayerRuntimeController.startInitialPlaybackIfNeeded() {
     )
 
     if (infoHash != null && !initialStreamUrl.startsWith("http")) {
+        // Arm the startup watchdog before the metadata fetch begins:
+        // preparePlaybackBeforeStart (which normally schedules it)
+        // only runs after metadata arrives, so without this a stuck
+        // metadata fetch (few-seed torrents) hung forever with no
+        // fallback to the next source.
+        scheduleSourceStartupTimeout()
         torrentStreamJob = scope.launch {
             try {
                 Log.d("PlayerStartup", "Starting torrent stream for $infoHash")

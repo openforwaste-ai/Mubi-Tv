@@ -308,6 +308,7 @@ object StreamAutoPlaySelector {
         val visualRank: Int,
         val audioRank: Int,
         val sizeBytes: Long,
+        val seeds: Int = -1,
         val withinSizeLimit: Boolean = true,
         val isHls: Boolean = false,
         val languages: Set<String> = emptySet()
@@ -332,8 +333,10 @@ object StreamAutoPlaySelector {
      * 6. codec — only the defined preferred codec (AVC) ranks first,
      *    everything else the ranking does not define sits below it,
      *    never excluded;
-     * then HDR/DV labelling, larger file (bitrate proxy at equal
-     * quality), and finally the presented server order.
+     * then (test build only) advertised torrent seeders — more
+     * seeds fetch torrent metadata faster — then HDR/DV labelling,
+     * larger file (bitrate proxy at equal quality), and finally
+     * the presented server order.
      */
     private val bestMatchComparator: Comparator<BestMatchCandidate> =
         compareByDescending<BestMatchCandidate> { it.tier }
@@ -344,6 +347,7 @@ object StreamAutoPlaySelector {
             .thenByDescending { it.audioRank }
             .thenByDescending { it.codecRank }
             .thenByDescending { it.visualRank }
+            .thenByDescending { it.seeds }
             .thenByDescending { it.sizeBytes }
             .thenBy { it.originalIndex }
 
@@ -369,6 +373,7 @@ object StreamAutoPlaySelector {
                 .thenByDescending { it.audioRank }
                 .thenByDescending { it.codecRank }
                 .thenByDescending { it.visualRank }
+                .thenByDescending { it.seeds }
                 .thenByDescending { it.sizeBytes }
                 .thenBy { it.originalIndex }
         }
@@ -436,6 +441,7 @@ object StreamAutoPlaySelector {
             visualRank = visualRank,
             audioRank = audioRank,
             sizeBytes = sizeBytes,
+            seeds = if (BuildConfig.IS_TEST_BUILD) torrentSeedCountFromText(text) else -1,
             withinSizeLimit = maxSizeMb <= 0L || sizeBytes < 0L ||
                 sizeBytes <= maxSizeMb * 1024L * 1024L,
             isHls = isHlsStream(),
@@ -534,6 +540,28 @@ object StreamAutoPlaySelector {
         return candidate.releaseRank >= 35 ||
             candidate.effectiveResolution >= capResolution
     }
+
+    private val torrentSeedCountRegex =
+        Regex("(?:👤|👥|🌱|(?i:seeds?:|seeders?:))\\s*(\\d{1,6})")
+
+    /**
+     * Advertised torrent seeders parsed from the stream's labels
+     * (Torrentio and similar addons print them), or -1 when the
+     * source gives none. More seeds means metadata arrives from
+     * more peers at once and playback has more upload capacity.
+     */
+    fun torrentSeedCount(stream: Stream): Int =
+        torrentSeedCountFromText(
+            listOfNotNull(
+                stream.behaviorHints?.filename,
+                stream.name,
+                stream.title,
+                stream.description
+            ).joinToString(" ")
+        )
+
+    private fun torrentSeedCountFromText(text: String): Int =
+        torrentSeedCountRegex.find(text)?.groupValues?.get(1)?.toIntOrNull() ?: -1
 
     /**
      * Below the HD floor (sub-720p, or a CAM-class release) -- ClipBox

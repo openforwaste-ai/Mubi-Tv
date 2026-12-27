@@ -5,12 +5,14 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.core.player.StreamAutoPlayPolicy
+import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.poster.withCustomPosterUrls
 import com.nuvio.tv.core.tmdb.TmdbMetadataService
 import com.nuvio.tv.core.tmdb.TmdbMovieCollection
 import com.nuvio.tv.core.tmdb.TmdbService
+import com.nuvio.tv.core.torrent.TorrentService
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.MDBListSettingsDataStore
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
@@ -39,6 +41,7 @@ import com.nuvio.tv.domain.model.MDBListSettings
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.MetaTrailer
 import com.nuvio.tv.domain.model.NextToWatch
+import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.TmdbSettings
 import com.nuvio.tv.domain.model.TraktCommentReview
 import com.nuvio.tv.domain.model.Video
@@ -134,6 +137,7 @@ class MetaDetailsViewModel @Inject constructor(
     val posterOptions: com.nuvio.tv.ui.components.posteroptions.PosterOptionsController,
     private val simklSyncRepository: com.nuvio.tv.data.simkl.SimklSyncRepository,
     private val simklTrackingHistoryWriter: com.nuvio.tv.data.simkl.SimklTrackingHistoryWriter,
+    private val torrentService: TorrentService,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
     private val itemId: String = savedStateHandle["itemId"] ?: ""
@@ -1151,6 +1155,7 @@ class MetaDetailsViewModel @Inject constructor(
         streamPrefetchKey = key
         viewModelScope.launch {
             runCatching {
+                var prefetchedStreams: List<Stream> = emptyList()
                 streamRepository.getStreamsFromAllAddons(
                     type = meta.apiType,
                     videoId = videoId,
@@ -1159,7 +1164,28 @@ class MetaDetailsViewModel @Inject constructor(
                     forceRefresh = false,
                     priorityBingeGroup = null,
                     contentId = meta.id
-                ).collect { }
+                ).collect { result ->
+                    if (result is NetworkResult.Success) {
+                        prefetchedStreams = result.data.flatMap { it.streams }
+                    }
+                }
+                // Test build: if the likely pick is torrent-only,
+                // start fetching its metadata now -- while the user
+                // is still reading the detail page -- instead of
+                // after pressing Play. The most-seeded torrent is
+                // the one whose metadata arrives fastest, so warm
+                // that one; playback reuses the warmed torrent.
+                val torrentCandidate = prefetchedStreams
+                    .filter { it.isTorrent() && it.getEffectiveInfoHash() != null }
+                    .maxByOrNull { StreamAutoPlaySelector.torrentSeedCount(it) }
+                val infoHash = torrentCandidate?.getEffectiveInfoHash()
+                if (torrentCandidate != null && infoHash != null) {
+                    val trackers = torrentCandidate.sources
+                        ?.filter { it.startsWith("tracker:") }
+                        ?.map { it.removePrefix("tracker:") }
+                        ?: emptyList()
+                    torrentService.prefetchMetadata(infoHash, trackers)
+                }
             }
         }
     }

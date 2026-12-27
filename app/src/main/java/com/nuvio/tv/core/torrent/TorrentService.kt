@@ -92,6 +92,42 @@ class TorrentService @Inject constructor(
         startMutex.withLock { startStreamLocked(infoHash, fileIdx, filename, trackers) }
     }
 
+    /**
+     * Test-build metadata warm-up: adds the torrent to the engine
+     * without starting playback, so the engine begins fetching its
+     * metadata (the multi-second step before any media flows) while
+     * the user is still on the detail page. A later [startStream]
+     * for the same hash reuses the torrent and its already-fetched
+     * metadata. Best-effort: failures are swallowed and a later
+     * start fetches metadata as usual. No-op when P2P is disabled.
+     */
+    suspend fun prefetchMetadata(infoHash: String, trackers: List<String> = emptyList()) {
+        if (!torrentSettings.settings.first().p2pEnabled) return
+        withContext(Dispatchers.IO) {
+            startMutex.withLock {
+                runCatching {
+                    val canonicalHash = canonicalInfoHash(infoHash)
+                    if (canonicalHash in knownTorrentIds) return@runCatching
+                    val magnetUri = buildMagnetUri(
+                        canonicalHash,
+                        (DefaultTorrentTrackers + trackers).distinct()
+                    )
+                    val resolvedEngine = ensureEngine()
+                    knownTorrentIds += resolvedEngine.addMagnet(magnetUri)
+                    Log.d(
+                        TorrentDiagnosticTag,
+                        "prefetch metadata torrent=${diagnosticId(canonicalHash)}"
+                    )
+                }.onFailure { error ->
+                    Log.w(
+                        TorrentDiagnosticTag,
+                        "prefetch metadata failed: ${diagnosticMessage(error.message)}"
+                    )
+                }
+            }
+        }
+    }
+
     suspend fun clearCache(): TorrentCacheClearResult = withContext(Dispatchers.IO) {
         startMutex.withLock {
             check(_state.value !is TorrentState.Streaming && _state.value !is TorrentState.Connecting) {

@@ -1510,6 +1510,21 @@ class StreamAutoPlaySelectorTest {
         assertFalse(StreamAutoPlaySelector.isBelowHd(torrent))
     }
 
+    @Test
+    fun `torrent seed count parses Torrentio style labels`() {
+        val seeded = stream(
+            addonName = "Torrentio",
+            name = "Jaws 1975 1080p BluRay H264 AAC-RARBG \uD83D\uDC64 14 \uD83D\uDCBE 2.36 GB"
+        )
+        val unseeded = stream(
+            addonName = "Torrentio",
+            name = "Jaws 1975 1080p BluRay"
+        )
+
+        assertEquals(14, StreamAutoPlaySelector.torrentSeedCount(seeded))
+        assertEquals(-1, StreamAutoPlaySelector.torrentSeedCount(unseeded))
+    }
+
     private fun stream(
         addonName: String,
         url: String? = null,
