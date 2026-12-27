@@ -161,7 +161,6 @@ fun DiscoverBrowseScreen(
             // styled like the Discover page pickers (card surface, hairline
             // border, inverted + zoomed when focused so the remote shows).
             val typeLabel = when {
-                studioMode -> stringResource(R.string.discover_filter_studio)
                 liveTv -> stringResource(R.string.nav_live_tv)
                 state.tab == TmdbFilterTab.MOVIE -> stringResource(R.string.type_movie)
                 state.tab == TmdbFilterTab.ANIME -> stringResource(R.string.tmdb_filter_anime)
@@ -181,6 +180,11 @@ fun DiscoverBrowseScreen(
                     focusRequester = typePillFocusRequester,
                     onClick = { showTypeSheet = true }
                 )
+                DiscoverPill(
+                    label = stringResource(R.string.discover_filter_studio),
+                    selected = studioMode,
+                    enabled = !liveTv
+                ) { studioMode = !studioMode }
                 DiscoverPill(
                     label = state.selectedGenreName ?: stringResource(R.string.tmdb_filter_genre),
                     selected = state.genreId != null,
@@ -363,15 +367,8 @@ fun DiscoverBrowseScreen(
                     showTypeSheet = false
                 }
                 SheetOptionRow(
-                    label = stringResource(R.string.discover_filter_studio),
-                    selected = studioMode
-                ) {
-                    studioMode = true
-                    showTypeSheet = false
-                }
-                SheetOptionRow(
                     label = stringResource(R.string.nav_live_tv),
-                    selected = liveTv && !studioMode
+                    selected = liveTv
                 ) {
                     liveTv = true
                     studioMode = false

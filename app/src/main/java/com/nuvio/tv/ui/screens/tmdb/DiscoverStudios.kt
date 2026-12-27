@@ -2,11 +2,13 @@ package com.nuvio.tv.ui.screens.tmdb
 
 /**
  * Curated streaming platforms (TMDB networks) and studios (TMDB
- * production companies) shown by the Discover "Studio" type, mirroring
+ * production companies) shown by the Discover Studio pill, mirroring
  * the logo sections on the detail page. IDs and logo paths are TMDB's
- * own; tapping an entry opens Discover filtered by that network/company
- * (networks filter TV, companies filter movies first — the type pill
- * can switch between them afterwards).
+ * own (verified against TMDB); tapping an entry opens Discover
+ * filtered by that network/company (networks filter TV, companies
+ * filter movies first — the type pill can switch between them
+ * afterwards). Entries without a verified logo path fall back to a
+ * text card.
  */
 internal data class DiscoverStudioEntry(
     val name: String,
@@ -20,7 +22,7 @@ internal data class DiscoverStudioEntry(
 
 private fun tmdbLogo(path: String): String = "https://image.tmdb.org/t/p/w500$path"
 
-/** Streaming platforms (TMDB TV networks). */
+/** Streaming platforms and TV networks (TMDB TV networks). */
 internal val discoverStudioNetworks: List<DiscoverStudioEntry> = listOf(
     DiscoverStudioEntry(
         name = "Netflix",
@@ -41,9 +43,39 @@ internal val discoverStudioNetworks: List<DiscoverStudioEntry> = listOf(
         tab = TmdbFilterTab.TV
     ),
     DiscoverStudioEntry(
+        name = "Disney+ Hotstar",
+        logoUrl = tmdbLogo("/eBa3TplonEHlR6S2wjJ616KnwIh.png"),
+        networkId = 3919,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
+        name = "JioHotstar",
+        logoUrl = tmdbLogo("/f4UwAB8E6DEQfFhyKEH4NEvwYRt.png"),
+        networkId = 8036,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
+        name = "ZEE5",
+        logoUrl = tmdbLogo(""),
+        networkId = 9513,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
+        name = "SonyLIV",
+        logoUrl = tmdbLogo("/1PAnuglMmNBiUSFn6HWWtE7GOAJ.png"),
+        networkId = 2646,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
         name = "HBO",
         logoUrl = tmdbLogo("/tuomPhY2UtuPTqqFnKMVHvSb724.png"),
         networkId = 49,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
+        name = "HBO Max",
+        logoUrl = tmdbLogo("/gqWI9y0owo9sxgzZD7TXOeILYI9.png"),
+        networkId = 8304,
         tab = TmdbFilterTab.TV
     ),
     DiscoverStudioEntry(
@@ -62,6 +94,72 @@ internal val discoverStudioNetworks: List<DiscoverStudioEntry> = listOf(
         name = "Paramount+",
         logoUrl = tmdbLogo("/fi83B1oztoS47xxcemFdPMhIzK.png"),
         networkId = 4330,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
+        name = "ABC",
+        logoUrl = tmdbLogo("/ndAvF4JLsliGreX87jAc9GdjmJY.png"),
+        networkId = 2,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
+        name = "CBS",
+        logoUrl = tmdbLogo("/wju8KhOUsR5y4bH9p3Jc50hhaLO.png"),
+        networkId = 16,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
+        name = "FOX",
+        logoUrl = tmdbLogo("/1DSpHrWyOORkL9N2QHX7Adt31mQ.png"),
+        networkId = 19,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
+        name = "The CW",
+        logoUrl = tmdbLogo("/hEpcdJ4O6eitG9ADSnDXNUrlovS.png"),
+        networkId = 71,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
+        name = "AMC",
+        logoUrl = tmdbLogo("/pmvRmATOCaDykE6JrVoeYxlFHw3.png"),
+        networkId = 174,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
+        name = "Showtime",
+        logoUrl = tmdbLogo("/257LvQnSLHJAWf6rtJjJbxRkJhL.png"),
+        networkId = 67,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
+        name = "STARZ",
+        logoUrl = tmdbLogo("/qx3Y9LCaK4mq1ykFuDIfjshlo3U.png"),
+        networkId = 318,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
+        name = "Adult Swim",
+        logoUrl = tmdbLogo("/tHZPHOLc6iF27G34cAZGPsMtMSy.png"),
+        networkId = 80,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
+        name = "BBC Two",
+        logoUrl = tmdbLogo("/7HVPn1p2w1nC5oRKBehXVHpss7e.png"),
+        networkId = 332,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
+        name = "Disney Channel",
+        logoUrl = tmdbLogo("/9AxUB1RdRnm0r5ki8Thb69Jo9Ma.png"),
+        networkId = 54,
+        tab = TmdbFilterTab.TV
+    ),
+    DiscoverStudioEntry(
+        name = "Freeform",
+        logoUrl = tmdbLogo("/jk2Z7WH6JnHSZrxouYh4sireM3a.png"),
+        networkId = 1267,
         tab = TmdbFilterTab.TV
     )
 )
@@ -114,6 +212,18 @@ internal val discoverStudios: List<DiscoverStudioEntry> = listOf(
         name = "Columbia Pictures",
         logoUrl = tmdbLogo("/71BqEFAF4V3qjjMPCpLuyJFB9A.png"),
         companyId = 5,
+        tab = TmdbFilterTab.MOVIE
+    ),
+    DiscoverStudioEntry(
+        name = "Sony Pictures",
+        logoUrl = tmdbLogo("/xAb1o9HrSvKBo9mnXC8fJKDNu00.png"),
+        companyId = 34,
+        tab = TmdbFilterTab.MOVIE
+    ),
+    DiscoverStudioEntry(
+        name = "Lionsgate",
+        logoUrl = tmdbLogo("/cisLn1YAUuptXVBa0xjq7ST9cH0.png"),
+        companyId = 1632,
         tab = TmdbFilterTab.MOVIE
     ),
     DiscoverStudioEntry(
