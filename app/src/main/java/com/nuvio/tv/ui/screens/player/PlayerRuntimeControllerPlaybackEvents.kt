@@ -1934,6 +1934,13 @@ fun PlayerRuntimeController.onEvent(
                 )
             }
         }
+        is PlayerEvent.OnSelectDesiredAudioLanguage -> {
+            if (isMobileTestBuild) {
+                selectDesiredAudioLanguage(event.languageLabel)
+            } else {
+                _uiState.update { it.copy(showAudioOverlay = false) }
+            }
+        }
         is PlayerEvent.OnSetAudioDelayMs -> {
             applyAudioDelay(event.delayMs)
         }

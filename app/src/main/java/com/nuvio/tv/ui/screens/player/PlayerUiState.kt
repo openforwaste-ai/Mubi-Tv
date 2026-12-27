@@ -111,6 +111,9 @@ data class PlayerUiState(
     val playerStatsHudButtonAvailable: Boolean = false,
     val showPauseOverlay: Boolean = false,
     val audioTracks: List<TrackInfo> = emptyList(),
+    // Test-build desired-audio preference (mirror of the ranked
+    // autoplay audio languages setting) for the audio menu checkmark.
+    val desiredAudioLanguages: List<String> = emptyList(),
     val serverAudioTracks: List<TrackInfo> = emptyList(),
     val serverSubtitleTracks: List<TrackInfo> = emptyList(),
     val isServerStream: Boolean = false,
@@ -387,6 +390,8 @@ sealed class PlayerEvent {
     data object OnDismissChaptersPanel : PlayerEvent()
     data class OnSelectChapter(val index: Int) : PlayerEvent()
     data class OnSelectAudioTrack(val index: Int) : PlayerEvent()
+    /** Test build: desired audio language label (e.g. "Hindi"). */
+    data class OnSelectDesiredAudioLanguage(val languageLabel: String) : PlayerEvent()
     data class OnSetAudioDelayMs(val delayMs: Int) : PlayerEvent()
     data class OnSetAudioAmplificationDb(val db: Int) : PlayerEvent()
     data class OnSetPersistAudioAmplification(val enabled: Boolean) : PlayerEvent()

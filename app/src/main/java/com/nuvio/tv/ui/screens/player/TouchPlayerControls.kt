@@ -647,6 +647,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         } else if (pipResult == PipEntryResult.PERMISSION_DENIED) {
             // OEM permission gate: guide the user instead of just exiting.
             pipDialogResult = PipEntryResult.PERMISSION_DENIED
+        } else if (pipResult == PipEntryResult.FAILED) {
+            // PiP refused: show diagnostics and stay in the player
+            // instead of silently exiting it for a refused PiP.
+            pipDialogResult = PipEntryResult.FAILED
         } else if (offlineStallVisible || !isFullscreen) {
             // With the no-connection popup up, back must leave the player, not just fullscreen.
             onExit()

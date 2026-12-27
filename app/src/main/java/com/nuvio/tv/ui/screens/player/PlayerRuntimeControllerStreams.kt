@@ -7,7 +7,15 @@ import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.network.NetworkResult
+import android.widget.Toast
+import com.nuvio.tv.R
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_CODES
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_MULTI_LABEL
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
+import com.nuvio.tv.core.player.audioLanguageScore
+import com.nuvio.tv.core.player.autoPlaySearchableText
+import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
+import com.nuvio.tv.core.streams.StreamRankingFacts
 import com.nuvio.tv.core.player.matchesAutoPlayRegex
 import com.nuvio.tv.core.player.filterByStreamConstraints
 import com.nuvio.tv.core.player.matchesStreamConstraints
@@ -31,6 +39,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -941,6 +950,131 @@ private fun PlayerRuntimeController.openExternalStreamInBrowser(
     }
 
     return true
+}
+
+/**
+ * Test-build desired-audio selection (ClipBox-style): the audio menu
+ * offers languages to *get*, not just this file's tracks. Tapping a
+ * language (1) keeps it as the ranked autoplay preference, so future
+ * plays, next episodes and source fallbacks prefer that language or
+ * dual/multi audio, and player track preference follows the same
+ * ranked list; (2) plays it now -- selects the matching track if the
+ * current file has one, otherwise switches to the best matching
+ * stream from the loaded sources pool (loading the pool first if
+ * needed) and selects its matching track once tracks arrive.
+ * Position is preserved by the normal source-switch path.
+ */
+internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: String) {
+    desiredAudioLanguageJob?.cancel()
+    desiredAudioLanguageJob = scope.launch {
+        val isMulti = languageLabel.equals(AUTO_PLAY_AUDIO_MULTI_LABEL, ignoreCase = true)
+        val ranked = if (isMulti) {
+            listOf(AUTO_PLAY_AUDIO_MULTI_LABEL)
+        } else {
+            listOf(languageLabel, AUTO_PLAY_AUDIO_MULTI_LABEL)
+        }
+        playerSettingsDataStore.setStreamAutoPlayAudioLanguages(ranked)
+        _uiState.update {
+            it.copy(showAudioOverlay = false, desiredAudioLanguages = ranked)
+        }
+        val desiredCode = AUTO_PLAY_AUDIO_LANGUAGE_CODES[languageLabel]
+
+        fun TrackInfo.matchesDesiredAudio(): Boolean =
+            desiredCode != null &&
+                (normalizeOriginalAudioLanguageCode(language) == desiredCode ||
+                    name.contains(languageLabel, ignoreCase = true))
+
+        fun selectTrack(index: Int) {
+            if (_uiState.value.serverAudioTracks.isNotEmpty()) {
+                selectServerAudio(index)
+            } else {
+                rememberAudioSelection(index)
+                selectAudioTrack(index)
+            }
+        }
+
+        // Already in this file? Select its matching track and done.
+        val currentTracks = _uiState.value.serverAudioTracks.ifEmpty { _uiState.value.audioTracks }
+        if (desiredCode != null) {
+            val match = currentTracks.firstOrNull { it.matchesDesiredAudio() }
+            if (match != null) {
+                selectTrack(match.index)
+                return@launch
+            }
+        } else if (isMulti && currentTracks.size >= 2) {
+            return@launch
+        }
+
+        // Otherwise switch to the best matching stream in the pool,
+        // loading the pool first if the sources panel never opened it.
+        if (_uiState.value.sourceAllStreams.isEmpty()) {
+            loadSourceStreams(forceRefresh = false)
+            var waits = 0
+            while (_uiState.value.sourceAllStreams.isEmpty() && waits < 40) {
+                if (!isActive) return@launch
+                delay(250)
+                waits++
+            }
+        }
+        val pool = _uiState.value.sourceAllStreams
+        val stateNow = _uiState.value
+        fun Stream.isCurrentStream(): Boolean =
+            addonName == stateNow.currentStreamAddonName &&
+                (name ?: addonName) == stateNow.currentStreamName &&
+                getEffectiveInfoHash().equals(stateNow.currentStreamInfoHash, ignoreCase = true)
+        val candidates = pool.filterNot { it.isCurrentStream() }
+        val settings = playerSettingsDataStore.playerSettings.first()
+            .copy(streamAutoPlayRankedAudioLanguages = ranked)
+        val installedNames = currentSourceStreamsRequest()?.videoId
+            ?.let { streamAddonsFor(it) }
+            ?.map { it.displayName }
+            ?.toSet()
+            ?: emptySet()
+        val candidate = nextSourceFallbackCandidate(
+            streams = candidates,
+            settings = settings,
+            installedAddonNames = installedNames,
+            triedKeys = emptySet(),
+            failedAddonName = null,
+            failedInfoHash = null,
+            originalAudioLanguage = contentLanguage
+        )
+        val matchedCandidate = candidate?.takeIf {
+            audioLanguageScore(
+                languages = StreamRankingFacts.parse(it.autoPlaySearchableText()).languages,
+                rankedLabels = ranked,
+                originalLanguageCode = contentLanguage
+            ) > 0
+        }
+        if (matchedCandidate == null) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.audio_desired_no_match, languageLabel),
+                Toast.LENGTH_SHORT
+            ).show()
+            return@launch
+        }
+        beginStreamFallbackSession(matchedCandidate, pool)
+        switchToSourceStream(matchedCandidate)
+        // The new file may start on its default track: once its
+        // audio tracks arrive, select the desired one.
+        if (desiredCode != null) {
+            var trackWaits = 0
+            while (trackWaits < 40) {
+                if (!isActive) return@launch
+                val tracks = _uiState.value.serverAudioTracks.ifEmpty { _uiState.value.audioTracks }
+                val match = tracks.firstOrNull { it.matchesDesiredAudio() }
+                if (match != null) {
+                    val selected = _uiState.value.serverAudioTracks.firstOrNull { it.isSelected }?.index
+                        ?: _uiState.value.selectedAudioTrackIndex
+                    if (match.index != selected) selectTrack(match.index)
+                    return@launch
+                }
+                delay(250)
+                trackWaits++
+            }
+        }
+    }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)

@@ -98,6 +98,9 @@ internal fun AudioSelectionOverlay(
     onDismiss: () -> Unit,
     currentSpeed: Float = 1f,
     onSpeedClick: (() -> Unit)? = null,
+    desiredLanguages: List<String> = emptyList(),
+    selectedDesiredLanguage: String? = null,
+    onDesiredLanguageSelected: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val tracksFocusRequester = remember { FocusRequester() }
@@ -206,6 +209,36 @@ internal fun AudioSelectionOverlay(
                 modifier = Modifier.padding(bottom = NuvioTheme.spacing.sm)
             ) {
                 Column(modifier = Modifier.weight(1.55f)) {
+                    val desiredHandler = onDesiredLanguageSelected
+                    if (desiredLanguages.isNotEmpty() && desiredHandler != null) {
+                        Text(
+                            text = stringResource(R.string.audio_desired_header),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                        desiredLanguages.forEach { label ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { desiredHandler(label) }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = Color.White,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (label.equals(selectedDesiredLanguage, ignoreCase = true)) {
+                                    Icon(Icons.Filled.Check, contentDescription = null)
+                                }
+                            }
+                        }
+                    }
+                    // Desired-audio mode (test build): no per-file
+                    // track list, languages only -- like ClipBox.
+                    if (desiredLanguages.isEmpty() || desiredHandler == null) {
                     AudioTracksContent(
                         tracks = tracks,
                         selectedIndex = selectedIndex,
@@ -223,6 +256,7 @@ internal fun AudioSelectionOverlay(
                         onTrackFocused = { lastFocusedAudioIndex = it },
                         onTrackSelected = onTrackSelected
                     )
+                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     AudioControlsContent(

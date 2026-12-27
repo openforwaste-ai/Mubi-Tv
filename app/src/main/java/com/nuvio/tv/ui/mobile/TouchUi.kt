@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
+import android.util.Log
 import android.util.Rational
 import android.content.res.Configuration
 import androidx.compose.foundation.background
@@ -261,50 +262,80 @@ fun openPipPermissionSettings(activity: Activity): Boolean {
  * resizable on Android 12+). Distinguishes an OEM permission denial and
  * missing PiP support from a generic rejection so the UI can guide the
  * user instead of failing silently.
+ *
+ * Direct entry only. This must never move the task to the background
+ * hoping the system converts it to PiP afterwards: when the system
+ * declines that conversion the user lands on the launcher (the app
+ * "closes") and the player's stop lifecycle then pauses/releases
+ * playback. Auto-enter remains available for genuine user-leave
+ * transitions (Home button, see [publishAutoEnterPipParams]) where
+ * the user is leaving anyway and a refusal costs nothing.
  */
 fun enterPipMode(activity: Activity): PipEntryResult {
     if (activity.isInPictureInPictureMode) return PipEntryResult.ENTERED
+    if (activity.isFinishing || activity.isDestroyed) return PipEntryResult.FAILED
     if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
         return PipEntryResult.UNSUPPORTED
     }
     if (isPipPermissionDenied(activity)) return PipEntryResult.PERMISSION_DENIED
-    val params = PictureInPictureParams.Builder()
-        .setAspectRatio(Rational(16, 9))
-        .apply {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                setSeamlessResizeEnabled(true)
-            }
-        }
-        .build()
-    if (runCatching { activity.enterPictureInPictureMode(params) }.getOrDefault(false)) {
-        return PipEntryResult.ENTERED
-    }
-    // Fallback: minimal params — some OEMs reject the seamless-resize
-    // combination even though plain PiP entry works.
-    val fallback = PictureInPictureParams.Builder()
-        .setAspectRatio(Rational(16, 9))
-        .build()
-    if (runCatching { activity.enterPictureInPictureMode(fallback) }.getOrDefault(false)) {
-        return PipEntryResult.ENTERED
-    }
-    // Last resort (Android 12+): seamless auto-enter. Some OEM builds
-    // (notably Lenovo ZUI tablets) refuse direct entry but accept the
-    // auto-enter path: publish auto-enter params, then move the task
-    // back and the system enters PiP as the activity leaves foreground.
-    // Params are reset when PiP exits (MainActivity) so Home behaviour
-    // stays governed by the PiP settings afterwards.
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val autoParams = PictureInPictureParams.Builder()
+
+    val attempts = listOf(
+        PictureInPictureParams.Builder()
             .setAspectRatio(Rational(16, 9))
-            .setSeamlessResizeEnabled(true)
-            .setAutoEnterEnabled(true)
-            .build()
-        runCatching { activity.setPictureInPictureParams(autoParams) }
-        if (runCatching { activity.moveTaskToBack(true) }.getOrDefault(false)) {
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setSeamlessResizeEnabled(true)
+                    setExpandedAspectRatio(Rational(16, 9))
+                    setAutoEnterEnabled(false)
+                }
+            }
+            .build(),
+        PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+            .build(),
+        // Last direct attempt: no explicit aspect ratio, for OEM
+        // builds that reject the ratio in fullscreen immersive.
+        PictureInPictureParams.Builder().build()
+    )
+    for (params in attempts) {
+        if (runCatching { activity.enterPictureInPictureMode(params) }.getOrDefault(false)) {
             return PipEntryResult.ENTERED
         }
     }
+    Log.w("TouchUi", "enterPipMode: direct PiP entry refused by system")
     return PipEntryResult.FAILED
+}
+
+/**
+ * Publishes seamless auto-enter PiP params (Android 12+) so the
+ * *current* user-leave transition (Home / Recents, from
+ * MainActivity.onUserLeaveHint) can convert straight into PiP.
+ * Only call while the user is already leaving; never pair this
+ * with moveTaskToBack to manufacture a transition. Cleared when
+ * the activity next resumes or exits PiP (see MainActivity).
+ */
+fun publishAutoEnterPipParams(activity: Activity): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+    val params = PictureInPictureParams.Builder()
+        .setAspectRatio(Rational(16, 9))
+        .setSeamlessResizeEnabled(true)
+        .setExpandedAspectRatio(Rational(16, 9))
+        .setAutoEnterEnabled(true)
+        .build()
+    return runCatching { activity.setPictureInPictureParams(params) }.isSuccess
+}
+
+/** Clears any auto-enter params published for a user-leave PiP attempt. */
+fun clearAutoEnterPipParams(activity: Activity) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    runCatching {
+        activity.setPictureInPictureParams(
+            PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .setAutoEnterEnabled(false)
+                .build()
+        )
+    }
 }
 
 /** One-line-per-fact device state for the PiP failure dialog. */

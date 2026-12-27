@@ -178,7 +178,9 @@ import com.nuvio.tv.core.network.observeNetworkOnline
 import com.nuvio.tv.ui.screens.party.ConfirmDialog
 import com.nuvio.tv.ui.screens.party.PartyPanel
 import com.nuvio.tv.ui.screens.party.PartyStatusPill
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_LABELS
 import com.nuvio.tv.core.player.PlayerWindowBackdrop
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.util.keepLtr
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import com.nuvio.tv.data.local.InternalPlayerEngine
@@ -597,8 +599,14 @@ fun PlayerScreen(
                     // exited, where the normal release has to run; only act when the app itself
                     // left the foreground.
                     val hostActivity = context as? androidx.activity.ComponentActivity
+                    // Never release the player for a background stop
+                    // while actually in PiP: some OEMs deliver stop
+                    // inside the PiP window, and releasing there
+                    // kills the floating video.
+                    val inPip = com.nuvio.tv.ui.mobile.isPipFlavorBuild &&
+                        hostActivity?.isInPictureInPictureMode == true
                     if (
-                        hostActivity != null &&
+                        hostActivity != null && !inPip &&
                         isAppBackgroundStop(
                             isFinishing = hostActivity.isFinishing,
                             isChangingConfigurations = hostActivity.isChangingConfigurations,
@@ -2509,6 +2517,9 @@ fun PlayerScreen(
                 nightMode = uiState.nightMode,
                 isNightModeAvailable = uiState.isNightModeAvailable,
                 onTrackSelected = { viewModel.onEvent(PlayerEvent.OnSelectAudioTrack(it)) },
+                desiredLanguages = if (isMobileTestBuild) AUTO_PLAY_AUDIO_LANGUAGE_LABELS else emptyList(),
+                selectedDesiredLanguage = uiState.desiredAudioLanguages.firstOrNull(),
+                onDesiredLanguageSelected = { viewModel.onEvent(PlayerEvent.OnSelectDesiredAudioLanguage(it)) },
                 onAudioDelayChange = { viewModel.onEvent(PlayerEvent.OnSetAudioDelayMs(it)) },
                 onAmplificationChange = { viewModel.onEvent(PlayerEvent.OnSetAudioAmplificationDb(it)) },
                 onPersistAmplificationChange = {

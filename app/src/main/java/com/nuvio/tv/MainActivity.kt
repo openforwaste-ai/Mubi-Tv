@@ -1534,31 +1534,41 @@ open class MainActivity : ComponentActivity() {
             com.nuvio.tv.ui.mobile.TouchUiBridge.pipOnHome.value &&
             com.nuvio.tv.ui.mobile.TouchUiBridge.playerRoute.value
         ) {
-            com.nuvio.tv.ui.mobile.enterPipMode(this)
+            // Direct entry first (the classic path); if the system
+            // refuses it, publish auto-enter params so this very Home
+            // transition can still convert to PiP. The user is leaving
+            // anyway, so a refusal here costs nothing -- unlike
+            // moveTaskToBack, which must never be used to force PiP.
+            if (com.nuvio.tv.ui.mobile.enterPipMode(this) !=
+                com.nuvio.tv.ui.mobile.PipEntryResult.ENTERED
+            ) {
+                com.nuvio.tv.ui.mobile.publishAutoEnterPipParams(this)
+            }
         }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
         if (com.nuvio.tv.ui.mobile.isPipFlavorBuild) {
+            val wasInPip = com.nuvio.tv.ui.mobile.TouchUiBridge.pipMode.value
             com.nuvio.tv.ui.mobile.TouchUiBridge.pipMode.value = isInPictureInPictureMode
-            // Clear any auto-enter params published by a PiP button tap so
-            // later Home presses follow the PiP settings again.
-            if (!isInPictureInPictureMode && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                runCatching {
-                    setPictureInPictureParams(
-                        android.app.PictureInPictureParams.Builder()
-                            .setAspectRatio(android.util.Rational(16, 9))
-                            .setAutoEnterEnabled(false)
-                            .build()
-                    )
-                }
+            // Clear auto-enter params published for a Home-press PiP
+            // attempt -- but only when actually exiting PiP. Clearing
+            // on every false event can race a pending auto-enter
+            // transition and cancel the PiP entry it was meant for.
+            if (wasInPip && !isInPictureInPictureMode) {
+                com.nuvio.tv.ui.mobile.clearAutoEnterPipParams(this)
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        // Drop any stale auto-enter PiP params from a previous
+        // user-leave attempt so ordinary navigation stays ordinary.
+        if (com.nuvio.tv.ui.mobile.isPipFlavorBuild && !isInPictureInPictureMode) {
+            com.nuvio.tv.ui.mobile.clearAutoEnterPipParams(this)
+        }
         // Re-evaluate after attachment and on foreground returns, including HDMI mode changes.
         // The player owns the display while video frame-rate matching is active.
         window.decorView.post { com.nuvio.tv.core.player.FrameRateUtils.applyUiRefreshRate(this) }
