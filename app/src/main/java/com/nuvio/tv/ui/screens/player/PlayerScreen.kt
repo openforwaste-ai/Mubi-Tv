@@ -2236,6 +2236,9 @@ fun PlayerScreen(
             Box(
                 modifier = panelOverlayBox
                     .background(Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { viewModel.onEvent(PlayerEvent.OnDismissChaptersPanel) })
+                    }
             )
         }
         AnimatedVisibility(
@@ -2281,6 +2284,9 @@ fun PlayerScreen(
             Box(
                 modifier = windowedBottomOverlayBox
                     .background(Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { viewModel.onEvent(PlayerEvent.OnDismissEpisodesPanel) })
+                    }
             )
         }
 
@@ -2326,6 +2332,9 @@ fun PlayerScreen(
     Box(
         modifier = windowedBottomOverlayBox
                     .background(Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { viewModel.onEvent(PlayerEvent.OnDismissSourcesPanel) })
+                    }
             )
         }
 
@@ -2369,6 +2378,9 @@ fun PlayerScreen(
             Box(
                 modifier = panelOverlayBox
                     .background(Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { viewModel.onEvent(PlayerEvent.OnDismissPartyPanel) })
+                    }
             )
         }
 
@@ -2432,6 +2444,9 @@ fun PlayerScreen(
             Box(
                 modifier = panelOverlayBox
                     .background(Color.Black.copy(alpha = 0.35f))
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { viewModel.onEvent(PlayerEvent.OnDismissSubtitleStylePanel) })
+                    }
             )
         }
 
@@ -2553,6 +2568,17 @@ fun PlayerScreen(
         ) {
             val subtitleSyncTimeline by viewModel.playbackTimeline.collectAsState()
             Box(modifier = panelOverlayBox) {
+                // Tap empty space to close just this panel, back to the
+                // subtitle overlay (same as its close button).
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = {
+                                viewModel.onEvent(PlayerEvent.OnDismissSubtitleSyncPanel)
+                            })
+                        }
+                )
                 lastSubtitleSyncPanel?.let { panel ->
                     SubtitleSyncSidePanel(
                         panel = panel,
@@ -2587,6 +2613,7 @@ fun PlayerScreen(
                 .zIndex(2.35f)
                 .then(playerControlsDim),
             captureKeys = false,
+            dismissOnBackgroundClick = true,
             contentPadding = PaddingValues(top = 44.dp)
         ) {
             SubtitleTimingDialogHost(

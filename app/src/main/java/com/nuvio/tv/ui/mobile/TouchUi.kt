@@ -330,11 +330,13 @@ fun pipDiagnostics(activity: Activity): String {
         null -> "n/a"
         else -> "mode $opMode"
     }
-    val resumed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        runCatching { activity.isResumed }.getOrDefault(false).toString()
-    } else {
-        "n/a"
-    }
+    val resumed = runCatching {
+        (activity as? androidx.lifecycle.LifecycleOwner)
+            ?.lifecycle?.currentState
+            ?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            ?.toString()
+            ?: "n/a"
+    }.getOrDefault("n/a")
     val focused = runCatching { activity.hasWindowFocus() }.getOrDefault(false)
     return listOf(
         "PiP feature: $feature",

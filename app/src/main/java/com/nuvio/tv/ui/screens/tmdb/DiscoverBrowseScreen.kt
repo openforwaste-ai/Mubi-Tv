@@ -213,6 +213,13 @@ fun DiscoverBrowseScreen(
                         studioMode = false
                         viewModel.applyDiscoverPreset(
                             tab = entry.tab,
+                            genreId = null,
+                            countryCode = null,
+                            year = null,
+                            sort = TmdbFilterSort.HOTTEST,
+                            ratingMin = 0f,
+                            ratingMax = 10f,
+                            language = null,
                             companyId = entry.companyId,
                             networkId = entry.networkId
                         )
