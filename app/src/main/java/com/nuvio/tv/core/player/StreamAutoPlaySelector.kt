@@ -473,6 +473,32 @@ object StreamAutoPlaySelector {
     }
 
     /**
+     * Fast-path bar for the test build: locks a stream in on arrival
+     * when nothing better can arrive under the user's quality cap —
+     * Blu-ray/Remux at HD (any cap), a 1080p+ HDRip-or-better, or a
+     * WEB-DL-or-better stream already at the cap resolution. Below
+     * this bar the caller waits out the (short) grace window and
+     * takes the best that arrived, so quality is still preferred
+     * over the first arrival.
+     */
+    fun isTopQualityForEarlyPlay(stream: Stream, maxQuality: String): Boolean {
+        val candidate = stream.toBestMatchCandidate(0)
+        if (candidate.tier < 1) return false
+        if (candidate.releaseRank >= 60) return true
+        if (candidate.effectiveResolution >= 1080 && candidate.releaseRank >= 35) return true
+        if (candidate.releaseRank < 50) return false
+        val capResolution = when (maxQuality.trim().uppercase()) {
+            "", "ANY" -> Int.MAX_VALUE
+            "4K", "2160P" -> 2160
+            "1080P" -> 1080
+            "720P" -> 720
+            "480P" -> 480
+            else -> maxQuality.filter { it.isDigit() }.toIntOrNull() ?: Int.MAX_VALUE
+        }
+        return candidate.effectiveResolution >= capResolution
+    }
+
+    /**
      * HLS delivery: an .m3u8 URL/filename, or an explicit HLS label.
      * Adaptive HLS plays lag-free and usually carries the best
      * bitrate ladder, so it ranks above progressive files at the

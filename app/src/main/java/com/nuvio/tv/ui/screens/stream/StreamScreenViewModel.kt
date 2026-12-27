@@ -51,6 +51,7 @@ import com.nuvio.tv.domain.repository.StreamRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import com.nuvio.tv.ui.components.SourceChipItem
 import com.nuvio.tv.ui.components.SourceChipStatus
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.screens.player.AutoPlayResolveAttempt
 import com.nuvio.tv.ui.screens.player.SourceFallbackHandoff
 import com.nuvio.tv.ui.screens.player.sourceFallbackKey
@@ -87,6 +88,8 @@ private const val TAG = "StreamScreenViewModel"
 private const val DIRECT_AUTOPLAY_HARD_TIMEOUT_MS = 60_000L
 /** After the first regex match arrives, wait this long for a better one. */
 private const val BEST_MATCH_GRACE_MS = 7_000L
+/** Test-build grace: brief window for a better stream to arrive. */
+private const val MOBILE_TEST_BEST_MATCH_GRACE_MS = 2_000L
 private const val STREAM_FILTER_PAGE_SIZE = 100
 
 @HiltViewModel
@@ -916,12 +919,20 @@ class StreamScreenViewModel @Inject constructor(
             // Exception: a "good enough" match (HD + Remux/Blu-ray/WEB-DL,
             // see StreamAutoPlaySelector.isGoodEnoughForEarlyPlay) locks
             // in immediately, skipping the grace wait entirely.
+            // Test build fast path: a 2s grace so playback starts in
+            // ~1-3s while slower addons still get a brief chance to
+            // deliver a better stream. Regular builds keep 7s.
+            val bestMatchGraceMs = if (isMobileTestBuild) {
+                MOBILE_TEST_BEST_MATCH_GRACE_MS
+            } else {
+                BEST_MATCH_GRACE_MS
+            }
             var firstRegexMatchAtMs: Long? = null
             var goodEnoughEarlyPlayStream: Stream? = null
             fun isBestMatchGracePending(): Boolean {
                 if (playerSettings.streamAutoPlayMode != StreamAutoPlayMode.REGEX_MATCH) return false
                 val first = firstRegexMatchAtMs ?: return false
-                return android.os.SystemClock.elapsedRealtime() < first + BEST_MATCH_GRACE_MS
+                return android.os.SystemClock.elapsedRealtime() < first + bestMatchGraceMs
             }
 
             fun applySuccess(addonStreamGroups: List<AddonStreams>, isAllLoaded: Boolean) {
@@ -1052,7 +1063,10 @@ class StreamScreenViewModel @Inject constructor(
                 // good-enough match (HD + top prefix) is locked in
                 // immediately as an early play, skipping grace. Probing
                 // continues while grace is pending so a later-arriving
-                // good-enough stream still triggers early play.
+                // good-enough stream still triggers early play. The
+                // test build additionally locks a top-quality-under-cap
+                // match (see StreamAutoPlaySelector.isTopQualityForEarlyPlay)
+                // at once, so best-quality playback starts on first arrival.
                 if (!isAllLoaded && directFlowActive &&
                     (firstRegexMatchAtMs == null || isBestMatchGracePending()) &&
                     earlyBingeGroupMatch == null &&
@@ -1083,7 +1097,12 @@ class StreamScreenViewModel @Inject constructor(
                             playerSettings.streamAutoPlayMaxSizeMb
                         )
                     ) {
-                        if (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe)) {
+                        if (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe) ||
+                            (isMobileTestBuild && StreamAutoPlaySelector.isTopQualityForEarlyPlay(
+                                probe,
+                                playerSettings.streamAutoPlayMaxQuality
+                            ))
+                        ) {
                             goodEnoughEarlyPlayStream = probe
                         } else if (firstRegexMatchAtMs == null) {
                             firstRegexMatchAtMs = android.os.SystemClock.elapsedRealtime()
@@ -1279,7 +1298,7 @@ class StreamScreenViewModel @Inject constructor(
                             if (directFlowActive && firstRegexMatchAtMs != null && !bestMatchGraceLaunched) {
                                 bestMatchGraceLaunched = true
                                 newScope.launch {
-                                    delay(BEST_MATCH_GRACE_MS)
+                                    delay(bestMatchGraceMs)
                                     if (!autoSelectTriggered && !resolvedAutoPlayTarget && !autoPlayHandledForSession) {
                                         lastSuccessData?.let { data ->
                                             applySuccess(data, isAllLoaded = true)
