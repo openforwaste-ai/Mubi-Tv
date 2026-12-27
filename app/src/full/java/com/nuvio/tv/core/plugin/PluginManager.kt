@@ -2,6 +2,7 @@ package com.nuvio.tv.core.plugin
 
 import android.util.Log
 import com.nuvio.tv.BuildConfig
+import com.nuvio.tv.data.repository.StreamSourceHealth
 import com.nuvio.tv.core.plugin.cloudstream.toNuvioType
 import com.nuvio.tv.core.plugin.cloudstream.tvTypeFromString
 import com.nuvio.tv.core.plugin.cloudstream.ExternalExtensionLoader
@@ -949,7 +950,14 @@ class PluginManager @Inject constructor(
             Log.d(TAG, "Streaming execution of ${plan.others.size} scrapers for $mediaType:$tmdbId")
         }
 
-        preloadDexExtractors(plan.others)
+        // Test build: warm extractors in the background instead of
+        // gating every scraper on the load -- the runner ensures its
+        // own extractor per scraper when it executes.
+        if (BuildConfig.IS_TEST_BUILD) {
+            syncScope.launch { runCatching { preloadDexExtractors(plan.others) } }
+        } else {
+            preloadDexExtractors(plan.others)
+        }
         launchPluginScrapers(
             scrapers = plan.others,
             tmdbId = tmdbId,
@@ -980,18 +988,43 @@ class PluginManager @Inject constructor(
         episode: Int?,
         onResult: suspend (ScraperInfo, List<LocalScraperResult>) -> Unit
     ) {
-        scrapers.forEachIndexed { index, scraper ->
+        // Test build: quickest dependable scrapers first (the
+        // semaphore then admits them first), later ones staggered
+        // in behind. Health is the shared in-memory source memory.
+        val orderedScrapers = if (BuildConfig.IS_TEST_BUILD) {
+            StreamSourceHealth.orderByHealth(scrapers) { it.name }
+        } else {
+            scrapers
+        }
+        orderedScrapers.forEachIndexed { index, scraper ->
             launch(scraperOrchestrationDispatcher) {
-                if (index > 0) {
+                if (BuildConfig.IS_TEST_BUILD && index >= 6) {
+                    kotlinx.coroutines.delay(minOf((index - 5) * 150L, 1_000L))
+                } else if (index > 0) {
                     kotlinx.coroutines.delay(index * 60L)
                 }
+                val healthStartedAtMs = android.os.SystemClock.elapsedRealtime()
+                var healthSuccess = false
+                var healthCancelled = false
                 try {
                     val results = executeScraperWithSingleFlight(scraper, tmdbId, mediaType, season, episode)
-                    if (results.isNotEmpty()) onResult(scraper, results)
+                    if (results.isNotEmpty()) {
+                        healthSuccess = true
+                        onResult(scraper, results)
+                    }
                 } catch (e: CancellationException) {
+                    healthCancelled = true
                     throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Scraper ${scraper.name} failed in streaming: ${e.message}")
+                } finally {
+                    if (BuildConfig.IS_TEST_BUILD && !healthCancelled) {
+                        StreamSourceHealth.record(
+                            scraper.name,
+                            android.os.SystemClock.elapsedRealtime() - healthStartedAtMs,
+                            healthSuccess
+                        )
+                    }
                 }
             }
         }
