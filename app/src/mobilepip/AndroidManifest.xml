@@ -14,4 +14,13 @@
         android:name="android.software.leanback"
         android:required="false"
         tools:replace="android:required" />
+
+    <!-- PiP is supported only in this flavor; the shared manifest
+         declares nothing so every other app variant is unchanged. -->
+    <application>
+        <activity
+            android:name=".MainActivity"
+            android:supportsPictureInPicture="true"
+            tools:replace="supportsPictureInPicture" />
+    </application>
 </manifest>

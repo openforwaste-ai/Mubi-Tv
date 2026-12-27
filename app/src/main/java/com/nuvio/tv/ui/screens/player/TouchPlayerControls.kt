@@ -630,8 +630,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         return
     }
     if (state.showLoadingOverlay || state.error != null) return
-    // In system PiP only the video shows; all chrome stays hidden.
-    if (TouchUiBridge.pipMode.value) return
+    // In system PiP (mobilepip flavor only) only the video shows.
+    if (isPipFlavorBuild && TouchUiBridge.pipMode.value) return
 
     LaunchedEffect(visible, state.isPlaying, touches, drag != null, rootChildFocused) {
         if (visible && state.isPlaying && drag == null && !rootChildFocused) {
