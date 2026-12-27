@@ -16,7 +16,7 @@ class StreamSourceHealthTest {
         StreamSourceHealth.record("Slow", latencyMs = 4_000L, success = true)
         StreamSourceHealth.record("Fast", latencyMs = 300L, success = true)
 
-        val ordered = StreamSourceHealth.orderByHealth(listOf("Slow", "Fast")) { it }
+        val ordered = StreamSourceHealth.orderByHealth(listOf("Slow", "Fast"), { it })
 
         assertEquals(listOf("Fast", "Slow"), ordered)
     }
@@ -28,7 +28,7 @@ class StreamSourceHealthTest {
         }
         StreamSourceHealth.record("Known", latencyMs = 2_000L, success = true)
 
-        val ordered = StreamSourceHealth.orderByHealth(listOf("Empty", "Unknown", "Known")) { it }
+        val ordered = StreamSourceHealth.orderByHealth(listOf("Empty", "Unknown", "Known"), { it })
 
         assertEquals(listOf("Unknown", "Known", "Empty"), ordered)
     }
@@ -41,7 +41,7 @@ class StreamSourceHealthTest {
         StreamSourceHealth.record("Flaky", latencyMs = 100L, success = true)
 
         assertEquals(0, StreamSourceHealth.consecutiveFailures("Flaky"))
-        val ordered = StreamSourceHealth.orderByHealth(listOf("Other", "Flaky")) { it }
+        val ordered = StreamSourceHealth.orderByHealth(listOf("Other", "Flaky"), { it })
         assertEquals(listOf("Flaky", "Other"), ordered)
     }
 
@@ -55,13 +55,13 @@ class StreamSourceHealthTest {
         StreamSourceHealth.record("Known", latencyMs = 2_000L, success = true)
 
         assertEquals(3, StreamSourceHealth.consecutiveFailures("Empty"))
-        val deprioritised = StreamSourceHealth.orderByHealth(listOf("Empty", "Unknown", "Known")) { it }
+        val deprioritised = StreamSourceHealth.orderByHealth(listOf("Empty", "Unknown", "Known"), { it })
         assertEquals(listOf("Unknown", "Known", "Empty"), deprioritised)
 
         fakeNow += 6 * 60 * 60 * 1_000L + 1L
 
         assertEquals(0, StreamSourceHealth.consecutiveFailures("Empty"))
-        val restored = StreamSourceHealth.orderByHealth(listOf("Empty", "Unknown", "Known")) { it }
+        val restored = StreamSourceHealth.orderByHealth(listOf("Empty", "Unknown", "Known"), { it })
         assertEquals(listOf("Empty", "Unknown", "Known"), restored)
     }
 
@@ -80,7 +80,7 @@ class StreamSourceHealthTest {
 
     @Test
     fun `unknown sources keep their original order`() {
-        val ordered = StreamSourceHealth.orderByHealth(listOf("A", "B", "C")) { it }
+        val ordered = StreamSourceHealth.orderByHealth(listOf("A", "B", "C"), { it })
 
         assertEquals(listOf("A", "B", "C"), ordered)
     }
