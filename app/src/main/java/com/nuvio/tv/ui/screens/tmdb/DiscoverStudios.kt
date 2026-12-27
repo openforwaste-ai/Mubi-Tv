@@ -4,11 +4,11 @@ package com.nuvio.tv.ui.screens.tmdb
  * Curated streaming platforms (TMDB networks) and studios (TMDB
  * production companies) shown by the Discover Studio pill, mirroring
  * the logo sections on the detail page. IDs and logo paths are TMDB's
- * own (verified against TMDB); tapping an entry opens Discover
- * filtered by that network/company (networks filter TV, companies
- * filter movies first — the type pill can switch between them
- * afterwards). Entries without a verified logo path fall back to a
- * text card.
+ * own (verified against TMDB); tapping an entry applies it as one
+ * more Discover filter on top of the current Type/Genre/Country/
+ * Year/sort/rating/language selections (networks apply to Series/
+ * Anime, companies to every type). Entries without a verified logo
+ * path fall back to a text card.
  */
 internal data class DiscoverStudioEntry(
     val name: String,

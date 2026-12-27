@@ -54,6 +54,7 @@ data class TmdbFilterBrowseUiState(
     val language: String? = null,
     val companyId: Int? = null,
     val networkId: Int? = null,
+    val studioName: String? = null,
     val sort: TmdbFilterSort = TmdbFilterSort.HOTTEST,
     val movieGenres: Map<Int, String> = emptyMap(),
     val tvGenres: Map<Int, String> = emptyMap()
@@ -63,6 +64,21 @@ data class TmdbFilterBrowseUiState(
 
     val selectedGenreName: String?
         get() = genreId?.let { genres[it] }
+
+    /** True while a network/company filter from the Studio pill is active. */
+    val hasStudioFilter: Boolean
+        get() = companyId != null || networkId != null
+
+    /** The curated Studio picker entry matching the active ids, if any. */
+    val selectedStudioEntry: DiscoverStudioEntry?
+        get() = (discoverStudioNetworks + discoverStudios).firstOrNull { entry ->
+            (companyId != null && entry.companyId == companyId) ||
+                (networkId != null && entry.networkId == networkId)
+        }
+
+    /** Active studio/platform name for the Studio pill label. */
+    val selectedStudioName: String?
+        get() = studioName?.takeIf { it.isNotBlank() } ?: selectedStudioEntry?.name
 }
 
 data class TmdbCountryOption(val code: String, val name: String)
@@ -190,7 +206,8 @@ class TmdbFilterBrowseViewModel @Inject constructor(
         ratingMax: Float,
         language: String?,
         companyId: Int?,
-        networkId: Int?
+        networkId: Int?,
+        studioName: String? = null
     ) {
         _uiState.update {
             it.copy(
@@ -203,8 +220,47 @@ class TmdbFilterBrowseViewModel @Inject constructor(
                 ratingMax = ratingMax,
                 language = language?.takeIf { lang -> !(tab == TmdbFilterTab.ANIME && lang == "ja") },
                 companyId = companyId,
-                networkId = networkId
+                networkId = networkId,
+                studioName = studioName?.takeIf { it.isNotBlank() }
             )
+        }
+        load(reset = true)
+    }
+
+    /**
+     * Applies a Studio picker entry as one more filter dimension alongside
+     * Type / Genre / Country / Year / sort / rating / language instead of
+     * resetting them. The current Type is kept (so a company can filter
+     * movies, series or anime); the only exception is a TV network picked
+     * while Movie is selected, which switches to Series because TMDB
+     * networks only exist on the TV endpoint (the genre is cleared then,
+     * as genre ids differ between the movie and TV lists).
+     */
+    fun onStudioSelected(entry: DiscoverStudioEntry) {
+        val current = _uiState.value
+        val nextTab = if (entry.networkId != null && current.tab == TmdbFilterTab.MOVIE) {
+            TmdbFilterTab.TV
+        } else {
+            current.tab
+        }
+        _uiState.update { state ->
+            state.copy(
+                tab = nextTab,
+                genreId = if (nextTab == state.tab) state.genreId else null,
+                companyId = entry.companyId,
+                networkId = entry.networkId,
+                studioName = entry.name
+            )
+        }
+        load(reset = true)
+    }
+
+    /** Removes only the Studio filter; every other filter stays as-is. */
+    fun onStudioCleared() {
+        val current = _uiState.value
+        if (!current.hasStudioFilter && current.studioName == null) return
+        _uiState.update {
+            it.copy(companyId = null, networkId = null, studioName = null)
         }
         load(reset = true)
     }
@@ -281,6 +337,13 @@ class TmdbFilterBrowseViewModel @Inject constructor(
             state.tab == TmdbFilterTab.ANIME -> state.language ?: "ja"
             else -> state.language
         }
+        // TMDB networks only exist on the TV discover endpoint, so a
+        // network filter combined with the Movie tab matches nothing.
+        // Return an empty page instead of silently dropping the network
+        // filter and showing unrelated movies.
+        if (isMovie && state.networkId != null) {
+            return emptyList<TmdbFilterItem>() to false
+        }
         val ratingGte = state.ratingMin.takeIf { it > 0f }?.toDouble()
         val ratingLte = state.ratingMax.takeIf { it < 10f }?.toDouble()
         val voteCountGte = if (state.sort == TmdbFilterSort.TOP_RATED) 300 else null
@@ -306,7 +369,7 @@ class TmdbFilterBrowseViewModel @Inject constructor(
                 page = page,
                 sortBy = sortBy,
                 withCompanies = state.companyId?.toString(),
-                withNetworks = if (state.tab == TmdbFilterTab.MOVIE) null else state.networkId?.toString(),
+                withNetworks = state.networkId?.toString(),
                 voteCountGte = voteCountGte,
                 withGenres = genreIds,
                 voteAverageGte = ratingGte,

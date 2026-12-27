@@ -2658,6 +2658,7 @@
     <string name="discover_loading">Loading...</string>
     <string name="discover_filter_type">Type</string>
     <string name="discover_filter_studio">Studio</string>
+    <string name="discover_filter_all_studios">All studios</string>
     <string name="discover_studio_networks_title">Streaming platforms</string>
     <string name="discover_studio_companies_title">Studios</string>
     <string name="discover_filter_catalog">Catalog</string>
