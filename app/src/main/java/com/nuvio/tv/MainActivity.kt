@@ -1542,6 +1542,18 @@ open class MainActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
         if (com.nuvio.tv.ui.mobile.isPipFlavorBuild) {
             com.nuvio.tv.ui.mobile.TouchUiBridge.pipMode.value = isInPictureInPictureMode
+            // Clear any auto-enter params published by a PiP button tap so
+            // later Home presses follow the PiP settings again.
+            if (!isInPictureInPictureMode && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                runCatching {
+                    setPictureInPictureParams(
+                        android.app.PictureInPictureParams.Builder()
+                            .setAspectRatio(android.util.Rational(16, 9))
+                            .setAutoEnterEnabled(false)
+                            .build()
+                    )
+                }
+            }
         }
     }
 

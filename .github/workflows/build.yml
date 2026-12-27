@@ -63,6 +63,8 @@ jobs:
           test -n "$MANIFEST"
           grep -o 'supportsPictureInPicture="[^"]*"' "$MANIFEST" || true
           grep -q 'supportsPictureInPicture="true"' "$MANIFEST"
+          grep -o 'resizeableActivity="[^"]*"' "$MANIFEST" || true
+          grep -q 'resizeableActivity="true"' "$MANIFEST"
       - name: List the problems found
         if: always()
         run: |

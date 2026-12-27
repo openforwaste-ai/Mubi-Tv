@@ -71,7 +71,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -123,12 +125,14 @@ fun DiscoverBrowseScreen(
     var showMoreFilters by remember { mutableStateOf(false) }
     var showTypeSheet by remember { mutableStateOf(false) }
     var liveTv by remember { mutableStateOf(false) }
+    var studioMode by remember { mutableStateOf(false) }
     val typePillFocusRequester = remember { FocusRequester() }
 
     // See All presets (handed over by NavHost) + initial TV focus on the Type pill.
     LaunchedEffect(Unit) {
         DiscoverPresets.consume()?.let { preset ->
             liveTv = false
+            studioMode = false
             viewModel.applyDiscoverPreset(
                 tab = preset.tab,
                 genreId = preset.genreId,
@@ -157,6 +161,7 @@ fun DiscoverBrowseScreen(
             // styled like the Discover page pickers (card surface, hairline
             // border, inverted + zoomed when focused so the remote shows).
             val typeLabel = when {
+                studioMode -> stringResource(R.string.discover_filter_studio)
                 liveTv -> stringResource(R.string.nav_live_tv)
                 state.tab == TmdbFilterTab.MOVIE -> stringResource(R.string.type_movie)
                 state.tab == TmdbFilterTab.ANIME -> stringResource(R.string.tmdb_filter_anime)
@@ -179,32 +184,42 @@ fun DiscoverBrowseScreen(
                 DiscoverPill(
                     label = state.selectedGenreName ?: stringResource(R.string.tmdb_filter_genre),
                     selected = state.genreId != null,
-                    enabled = !liveTv
+                    enabled = !liveTv && !studioMode
                 ) { dropdownSheet = TmdbDropdownSheet.GENRE }
                 DiscoverPill(
                     label = state.countryCode?.let { code ->
                         tmdbFilterCountryOptions.firstOrNull { it.code == code }?.name ?: code
                     } ?: stringResource(R.string.tmdb_filter_country),
                     selected = state.countryCode != null,
-                    enabled = !liveTv
+                    enabled = !liveTv && !studioMode
                 ) { dropdownSheet = TmdbDropdownSheet.COUNTRY }
                 DiscoverPill(
                     label = state.year?.toString() ?: stringResource(R.string.tmdb_filter_year),
                     selected = state.year != null,
-                    enabled = !liveTv
+                    enabled = !liveTv && !studioMode
                 ) { dropdownSheet = TmdbDropdownSheet.YEAR }
                 DiscoverIconPill(
                     imageVector = Icons.Filled.FilterList,
                     contentDescription = stringResource(R.string.tmdb_filter_more_filters),
-                    enabled = !liveTv
+                    enabled = !liveTv && !studioMode
                 ) { showMoreFilters = true }
             }
 
-            // Live TV type swaps the TMDB grid for the channel browser.
-            if (liveTv) {
-                LiveTvScreen(onPlay = onPlayLiveChannel)
-            } else when {
-                // Results grid / states
+            // Studio type swaps the TMDB grid for the studio logo picker;
+            // Live TV type swaps it for the channel browser.
+            when {
+                studioMode -> DiscoverStudioGrid(
+                    onEntryClick = { entry ->
+                        studioMode = false
+                        viewModel.applyDiscoverPreset(
+                            tab = entry.tab,
+                            companyId = entry.companyId,
+                            networkId = entry.networkId
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+                liveTv -> LiveTvScreen(onPlay = onPlayLiveChannel)
                 state.error && state.items.isEmpty() -> {
                     Column(
                         modifier = Modifier
@@ -315,33 +330,44 @@ fun DiscoverBrowseScreen(
             ) {
                 SheetOptionRow(
                     label = stringResource(R.string.type_movie),
-                    selected = !liveTv && state.tab == TmdbFilterTab.MOVIE
+                    selected = !liveTv && !studioMode && state.tab == TmdbFilterTab.MOVIE
                 ) {
                     viewModel.onTabSelected(TmdbFilterTab.MOVIE)
                     liveTv = false
+                    studioMode = false
                     showTypeSheet = false
                 }
                 SheetOptionRow(
                     label = stringResource(R.string.type_series),
-                    selected = !liveTv && state.tab == TmdbFilterTab.TV
+                    selected = !liveTv && !studioMode && state.tab == TmdbFilterTab.TV
                 ) {
                     viewModel.onTabSelected(TmdbFilterTab.TV)
                     liveTv = false
+                    studioMode = false
                     showTypeSheet = false
                 }
                 SheetOptionRow(
                     label = stringResource(R.string.tmdb_filter_anime),
-                    selected = !liveTv && state.tab == TmdbFilterTab.ANIME
+                    selected = !liveTv && !studioMode && state.tab == TmdbFilterTab.ANIME
                 ) {
                     viewModel.onTabSelected(TmdbFilterTab.ANIME)
                     liveTv = false
+                    studioMode = false
+                    showTypeSheet = false
+                }
+                SheetOptionRow(
+                    label = stringResource(R.string.discover_filter_studio),
+                    selected = studioMode
+                ) {
+                    studioMode = true
                     showTypeSheet = false
                 }
                 SheetOptionRow(
                     label = stringResource(R.string.nav_live_tv),
-                    selected = liveTv
+                    selected = liveTv && !studioMode
                 ) {
                     liveTv = true
+                    studioMode = false
                     showTypeSheet = false
                 }
             }
@@ -967,5 +993,124 @@ internal object DiscoverPresets {
         val result = pending
         pending = null
         return result
+    }
+}
+
+/** Studio picker shown when the Discover type is Studio: logo cards for
+ *  streaming platforms and film studios, styled like the detail page's
+ *  Networks / Production sections. Tapping an entry opens Discover
+ *  filtered by that network/company. */
+@Composable
+private fun DiscoverStudioGrid(
+    onEntryClick: (DiscoverStudioEntry) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 150.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text(
+                text = stringResource(R.string.discover_studio_networks_title),
+                color = NuvioTheme.colors.TextPrimary,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+        }
+        items(discoverStudioNetworks) { entry ->
+            DiscoverStudioCard(
+                entry = entry,
+                focusRequester = if (entry == discoverStudioNetworks.first()) focusRequester else null,
+                onEntryClick = onEntryClick
+            )
+        }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text(
+                text = stringResource(R.string.discover_studio_companies_title),
+                color = NuvioTheme.colors.TextPrimary,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+            )
+        }
+        items(discoverStudios) { entry ->
+            DiscoverStudioCard(
+                entry = entry,
+                focusRequester = null,
+                onEntryClick = onEntryClick
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiscoverStudioCard(
+    entry: DiscoverStudioEntry,
+    focusRequester: FocusRequester?,
+    onEntryClick: (DiscoverStudioEntry) -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused && isTvFlavorBuild) 1.06f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
+        label = "discoverStudioCardScale"
+    )
+    var logoFailed by remember(entry.name) { mutableStateOf(false) }
+    val focusModifier = if (focusRequester != null) {
+        Modifier.focusRequester(focusRequester)
+    } else {
+        Modifier
+    }
+    Box(
+        modifier = focusModifier
+            .graphicsLayer {
+                val s = scale
+                scaleX = s
+                scaleY = s
+            }
+            .height(72.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFFF2F2F2))
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = if (focused) Color(0xFFFFC94D) else Color(0x14000000),
+                shape = RoundedCornerShape(12.dp)
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { onEntryClick(entry) }
+            .tvKeyClick { onEntryClick(entry) },
+        contentAlignment = Alignment.Center
+    ) {
+        if (!logoFailed) {
+            AsyncImage(
+                model = entry.logoUrl,
+                contentDescription = entry.name,
+                contentScale = ContentScale.Fit,
+                onError = { logoFailed = true },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            )
+        }
+        if (logoFailed) {
+            Text(
+                text = entry.name,
+                color = Color(0xFF1A1A1A),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+        }
     }
 }

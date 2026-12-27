@@ -30,7 +30,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -280,11 +284,66 @@ fun enterPipMode(activity: Activity): PipEntryResult {
     val fallback = PictureInPictureParams.Builder()
         .setAspectRatio(Rational(16, 9))
         .build()
-    return if (runCatching { activity.enterPictureInPictureMode(fallback) }.getOrDefault(false)) {
-        PipEntryResult.ENTERED
-    } else {
-        PipEntryResult.FAILED
+    if (runCatching { activity.enterPictureInPictureMode(fallback) }.getOrDefault(false)) {
+        return PipEntryResult.ENTERED
     }
+    // Last resort (Android 12+): seamless auto-enter. Some OEM builds
+    // (notably Lenovo ZUI tablets) refuse direct entry but accept the
+    // auto-enter path: publish auto-enter params, then move the task
+    // back and the system enters PiP as the activity leaves foreground.
+    // Params are reset when PiP exits (MainActivity) so Home behaviour
+    // stays governed by the PiP settings afterwards.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val autoParams = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+            .setSeamlessResizeEnabled(true)
+            .setAutoEnterEnabled(true)
+            .build()
+        runCatching { activity.setPictureInPictureParams(autoParams) }
+        if (runCatching { activity.moveTaskToBack(true) }.getOrDefault(false)) {
+            return PipEntryResult.ENTERED
+        }
+    }
+    return PipEntryResult.FAILED
+}
+
+/** One-line-per-fact device state for the PiP failure dialog. */
+fun pipDiagnostics(activity: Activity): String {
+    val feature = activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    val opMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val ops = activity.getSystemService(AppOpsManager::class.java)
+        runCatching {
+            ops?.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
+                Process.myUid(),
+                activity.packageName
+            )
+        }.getOrNull()
+    } else {
+        null
+    }
+    val opLabel = when (opMode) {
+        AppOpsManager.MODE_ALLOWED -> "allowed"
+        AppOpsManager.MODE_IGNORED -> "ignored"
+        AppOpsManager.MODE_ERRORED -> "errored"
+        AppOpsManager.MODE_DEFAULT -> "default"
+        null -> "n/a"
+        else -> "mode $opMode"
+    }
+    val resumed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        runCatching { activity.isResumed }.getOrDefault(false).toString()
+    } else {
+        "n/a"
+    }
+    val focused = runCatching { activity.hasWindowFocus() }.getOrDefault(false)
+    return listOf(
+        "PiP feature: $feature",
+        "PiP permission op: $opLabel",
+        "In multi-window: ${activity.isInMultiWindowMode}",
+        "Activity resumed: $resumed",
+        "Window focused: $focused",
+        "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
+    ).joinToString("\n")
 }
 
 /**
@@ -334,11 +393,28 @@ fun IconPillNav(
     // Height growth is damped (and the pill wraps its items, so hiding
     // nav symbols already shrinks it) so the bar never gets too tall.
     val effH = (1f + (hScale - 1f) * 0.55f) * uiScale
+    // Stable navigation-bar inset: the live inset can transiently read
+    // zero during page transitions or after the player's immersive
+    // show/hide cycle, which used to drop the pill onto the system
+    // 3-button bar after navigating. Remember the largest inset seen
+    // for this orientation and never go below it.
+    val density = LocalDensity.current
+    val orientation = LocalConfiguration.current.orientation
+    val navBottomPx = WindowInsets.navigationBars.getBottom(density)
+    var stableBottomPx by remember(orientation) { mutableIntStateOf(navBottomPx) }
+    SideEffect {
+        if (navBottomPx > stableBottomPx) stableBottomPx = navBottomPx
+    }
+    val bottomInset = with(density) { maxOf(navBottomPx, stableBottomPx).toDp() }
     Row(
-        // Always respect the system navigation bar inset (3-button or
-        // gesture) so the pill can never clash with the system buttons,
-        // regardless of detection heuristics or page history.
-        modifier.navigationBarsPadding().padding(12.dp * uiScale).clip(RoundedCornerShape(50)).background(Color(0xF01E1E20))
+        modifier
+            .padding(
+                start = 12.dp * uiScale,
+                top = 12.dp * uiScale,
+                end = 12.dp * uiScale,
+                bottom = bottomInset + 12.dp * uiScale
+            )
+            .clip(RoundedCornerShape(50)).background(Color(0xF01E1E20))
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 6.dp * effW, vertical = 6.dp * effH),
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),

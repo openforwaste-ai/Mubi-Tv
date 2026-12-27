@@ -94,6 +94,7 @@ import com.nuvio.tv.ui.mobile.PipGlyph
 import com.nuvio.tv.ui.mobile.enterPipMode
 import com.nuvio.tv.ui.mobile.PipEntryResult
 import com.nuvio.tv.ui.mobile.openPipPermissionSettings
+import com.nuvio.tv.ui.mobile.pipDiagnostics
 import android.widget.Toast
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.screens.detail.formatReleaseDate
@@ -520,7 +521,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val audio = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var visible by remember { mutableStateOf(false) }
-    var showPipBlockedDialog by remember { mutableStateOf(false) }
+    var pipDialogResult by remember { mutableStateOf<PipEntryResult?>(null) }
     // TV builds drive this touch chrome with D-pad/mouse instead of taps.
     val tvBuild = isTvFlavorBuild
     val rootFocusRequester = remember { FocusRequester() }
@@ -588,10 +589,17 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             controller?.show(WindowInsetsCompat.Type.systemBars())
             if (window != null) {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-                WindowCompat.setDecorFitsSystemWindows(window, true)
+                // Restore the app-wide edge-to-edge default from
+                // MainActivity (decorFits=false). Restoring TRUE here left
+                // Compose with a zero navigation-bar inset after leaving
+                // the player, so the bottom pill ended up under the system
+                // 3-button bar. Re-apply insets so the pill re-measures.
+                WindowCompat.setDecorFitsSystemWindows(window, false)
                 savedStatusBarColor?.let { window.statusBarColor = it }
                 savedNavigationBarColor?.let { window.navigationBarColor = it }
+                window.decorView.requestApplyInsets()
             }
+            view.requestApplyInsets()
             if (window != null && savedBrightness != null) {
                 val lp = window.attributes
                 lp.screenBrightness = savedBrightness
@@ -638,7 +646,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             // PiP window is up; stay in the player underneath.
         } else if (pipResult == PipEntryResult.PERMISSION_DENIED) {
             // OEM permission gate: guide the user instead of just exiting.
-            showPipBlockedDialog = true
+            pipDialogResult = PipEntryResult.PERMISSION_DENIED
         } else if (offlineStallVisible || !isFullscreen) {
             // With the no-connection popup up, back must leave the player, not just fullscreen.
             onExit()
@@ -658,8 +666,16 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // OEM PiP permission gate (e.g. MIUI/HyperOS): entry was refused
     // because the system picture-in-picture permission is off for this
     // app. Offer the settings screen that turns it on.
-    if (showPipBlockedDialog) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showPipBlockedDialog = false }) {
+    val pipDiag = remember(pipDialogResult, activity) {
+        if (pipDialogResult == PipEntryResult.FAILED) {
+            activity?.let { pipDiagnostics(it) } ?: ""
+        } else {
+            ""
+        }
+    }
+    val pipResultForDialog = pipDialogResult
+    if (pipResultForDialog != null) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { pipDialogResult = null }) {
             Column(
                 Modifier
                     .clip(RoundedCornerShape(16.dp))
@@ -667,17 +683,37 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     .padding(20.dp)
             ) {
                 Text(
-                    stringResource(R.string.pip_blocked_title),
+                    stringResource(
+                        if (pipResultForDialog == PipEntryResult.PERMISSION_DENIED) {
+                            R.string.pip_blocked_title
+                        } else {
+                            R.string.pip_failed_title
+                        }
+                    ),
                     color = NuvioTheme.colors.TextPrimary,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    stringResource(R.string.pip_blocked_text),
+                    stringResource(
+                        if (pipResultForDialog == PipEntryResult.PERMISSION_DENIED) {
+                            R.string.pip_blocked_text
+                        } else {
+                            R.string.pip_failed_text
+                        }
+                    ),
                     color = NuvioTheme.colors.TextSecondary,
                     style = MaterialTheme.typography.bodyMedium
                 )
+                if (pipDiag.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        pipDiag,
+                        color = NuvioTheme.colors.TextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 Spacer(Modifier.height(16.dp))
                 Row(
                     Modifier.fillMaxWidth(),
@@ -687,7 +723,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         stringResource(R.string.pip_not_now),
                         color = NuvioTheme.colors.TextSecondary,
                         style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.clickable { showPipBlockedDialog = false }.padding(8.dp)
+                        modifier = Modifier.clickable { pipDialogResult = null }.padding(8.dp)
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
@@ -696,7 +732,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable {
-                            showPipBlockedDialog = false
+                            pipDialogResult = null
                             activity?.let { openPipPermissionSettings(it) }
                         }.padding(8.dp)
                     )
@@ -1356,11 +1392,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             BarIcon(PipGlyph, "Picture-in-picture", tvBuild = tvBuild) {
                                 when (activity?.let { enterPipMode(it) }) {
                                     PipEntryResult.ENTERED, null -> Unit
-                                    PipEntryResult.PERMISSION_DENIED -> showPipBlockedDialog = true
+                                    PipEntryResult.PERMISSION_DENIED -> pipDialogResult = PipEntryResult.PERMISSION_DENIED
                                     PipEntryResult.UNSUPPORTED ->
                                         Toast.makeText(context, R.string.pip_unsupported, Toast.LENGTH_SHORT).show()
-                                    PipEntryResult.FAILED ->
-                                        Toast.makeText(context, R.string.pip_unavailable, Toast.LENGTH_SHORT).show()
+                                    PipEntryResult.FAILED -> pipDialogResult = PipEntryResult.FAILED
                                 }
                             }
                         }

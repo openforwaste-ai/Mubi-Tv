@@ -2657,6 +2657,9 @@
     <string name="discover_load_more">Load more</string>
     <string name="discover_loading">Loading...</string>
     <string name="discover_filter_type">Type</string>
+    <string name="discover_filter_studio">Studio</string>
+    <string name="discover_studio_networks_title">Streaming platforms</string>
+    <string name="discover_studio_companies_title">Studios</string>
     <string name="discover_filter_catalog">Catalog</string>
     <string name="discover_filter_genre">Genre</string>
     <string name="discover_select_catalog">Select</string>
@@ -2729,6 +2732,8 @@
     <string name="pip_blocked_text">This device needs permission before apps can open picture-in-picture. Allow it for this app in system settings, then try again.</string>
     <string name="pip_open_settings">Open settings</string>
     <string name="pip_not_now">Not now</string>
+    <string name="pip_failed_title">Picture-in-picture could not start</string>
+    <string name="pip_failed_text">The system refused to open the PiP window. Device details:</string>
     <string name="nav_bar_toggle">Bottom bar / sidebar switch</string>
     <string name="layout_show_calendar">Show Calendar</string>
     <string name="layout_show_calendar_sub">Show Calendar in the sidebar and bottom bar. You can also reorder or hide it in Navigation tabs.</string>
