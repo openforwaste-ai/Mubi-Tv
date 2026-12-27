@@ -87,24 +87,25 @@ class TorrentService @Inject constructor(
     private var engineConfigurationKey: EngineConfigurationKey? = null
     private val knownTorrentIds = mutableSetOf<String>()
 
-    // Bounded warm-metadata index for test-build prefetch. Storing
-    // the metadata itself as JSON would not shrink it -- binary
-    // resume data already is the compact form (piece hashes at 20
-    // bytes each; a 2.4 GB file with 4 MB pieces is ~12 KB of
-    // hashes), and JSON/base64 would only inflate it. What stays
-    // tiny and bounded here is this JSON index of warmed hashes
-    // (about 60 bytes per entry, capped at MAX_WARMED_TORRENTS):
-    // oldest entries are pruned, and their resume files deleted
-    // best-effort, so total storage stays flat however many titles
-    // get warmed. Payload pieces are a separate, already-capped
-    // cache (the torrent cache-size setting); prefetch never
-    // prepares a stream.
+    // Bounded warm-metadata ledger for test-build prefetch. The
+    // metadata itself stays in the engine's binary resume files --
+    // already the compact form (piece hashes at 20 bytes each; a
+    // 2.4 GB file with 4 MB pieces is ~12 KB of hashes), and JSON
+    // would only inflate it. This JSON index (about 60 bytes per
+    // entry, capped at MAX_WARMED_TORRENTS) exists only because the
+    // engine exposes no list of warmed torrents: it records warmth
+    // order so the oldest entries can be pruned through the
+    // engine's own removeTorrent -- which drops the torrent and
+    // its resume data -- keeping total storage flat however many
+    // titles get warmed. Payload pieces are a separate,
+    // already-capped cache (the torrent cache-size setting);
+    // prefetch never prepares a stream.
     private val warmIndexLock = Any()
     private val warmIndex = LinkedHashMap<String, Long>()
     private var warmIndexLoaded = false
     private val warmIndexEntryRegex = Regex("\"h\":\"([0-9a-f]{40,64})\",\"t\":(\\d+)")
 
-    private fun recordWarmedTorrent(canonicalHash: String) {
+    private suspend fun recordWarmedTorrent(canonicalHash: String) {
         val pruned = mutableListOf<String>()
         synchronized(warmIndexLock) {
             val preferences = context.getSharedPreferences(WARM_INDEX_PREFS, Context.MODE_PRIVATE)
@@ -127,6 +128,23 @@ class TorrentService @Inject constructor(
         }
         if (pruned.isNotEmpty()) {
             deleteWarmResumeFiles(pruned)
+            // Prune through the engine itself: removeTorrent drops
+            // the torrent from the session together with its resume
+            // data. The file sweep above is only a belt-and-braces
+            // pass for anything the engine leaves behind. Never
+            // prune the torrent that is currently streaming.
+            val activeEngine = engine
+            for (hash in pruned) {
+                knownTorrentIds.remove(hash)
+                if (activeEngine == null || hash == currentTorrentId) continue
+                runCatching { activeEngine.removeTorrent(hash) }
+                    .onFailure { error ->
+                        Log.w(
+                            TorrentDiagnosticTag,
+                            "prune warmed torrent failed: ${diagnosticMessage(error.message)}"
+                        )
+                    }
+            }
         }
     }
 
