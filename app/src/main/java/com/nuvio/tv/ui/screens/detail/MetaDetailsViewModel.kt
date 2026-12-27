@@ -1155,7 +1155,23 @@ class MetaDetailsViewModel @Inject constructor(
         streamPrefetchKey = key
         viewModelScope.launch {
             runCatching {
-                var prefetchedStreams: List<Stream> = emptyList()
+                // Test build: warm torrent metadata progressively --
+                // on every partial result, not only once the whole
+                // search completes. Users typically press Play a few
+                // seconds after the page opens, so waiting for the
+                // slowest addon would waste most of that time; the
+                // first answers already contain warmable torrents,
+                // and metadata fetching then overlaps the rest of
+                // the search, the remaining page dwell, and player
+                // startup. Partial progress is kept by the engine,
+                // so even a head start of a few seconds counts.
+                // Up to five distinct HD candidates (most-seeded
+                // first) are warmed per title: whichever ends up
+                // picked -- first choice or a fallback -- its
+                // metadata is already fetched. The engine also
+                // keeps resume data on disk, so warmed torrents
+                // stay warm across app restarts.
+                val warmedHashes = mutableSetOf<String>()
                 streamRepository.getStreamsFromAllAddons(
                     type = meta.apiType,
                     videoId = videoId,
@@ -1165,38 +1181,26 @@ class MetaDetailsViewModel @Inject constructor(
                     priorityBingeGroup = null,
                     contentId = meta.id
                 ).collect { result ->
-                    if (result is NetworkResult.Success) {
-                        prefetchedStreams = result.data.flatMap { it.streams }
+                    if (result !is NetworkResult.Success) return@collect
+                    val arrivedStreams = result.data.flatMap { it.streams }
+                    val torrentCandidates = arrivedStreams
+                        .filter { it.isTorrent() && it.getEffectiveInfoHash() != null }
+                    val warmCandidates = torrentCandidates
+                        .filter { !StreamAutoPlaySelector.isBelowHd(it) }
+                        .ifEmpty { torrentCandidates }
+                        .distinctBy { it.getEffectiveInfoHash()?.lowercase() }
+                        .filter { it.getEffectiveInfoHash()?.lowercase() !in warmedHashes }
+                        .sortedByDescending { StreamAutoPlaySelector.torrentSeedCount(it) }
+                        .take(5 - warmedHashes.size)
+                    for (candidate in warmCandidates) {
+                        val infoHash = candidate.getEffectiveInfoHash() ?: continue
+                        warmedHashes += infoHash.lowercase()
+                        val trackers = candidate.sources
+                            ?.filter { it.startsWith("tracker:") }
+                            ?.map { it.removePrefix("tracker:") }
+                            ?: emptyList()
+                        torrentService.prefetchMetadata(infoHash, trackers)
                     }
-                }
-                // Test build: if the likely pick is torrent-only,
-                // start fetching its metadata now -- while the user
-                // is still reading the detail page -- instead of
-                // after pressing Play. The most-seeded torrent is
-                // the one whose metadata arrives fastest, so warm
-                // that one; playback reuses the warmed torrent.
-                // Warm several of the likeliest torrent candidates,
-                // not just the single best: whichever of them ends
-                // up picked -- first choice or a fallback after a
-                // failed start -- its metadata is already fetched,
-                // so switching costs no metadata wait at all. The
-                // engine also keeps resume data on disk, so warmed
-                // torrents stay warm across app restarts.
-                val torrentCandidates = prefetchedStreams
-                    .filter { it.isTorrent() && it.getEffectiveInfoHash() != null }
-                val warmCandidates = torrentCandidates
-                    .filter { !StreamAutoPlaySelector.isBelowHd(it) }
-                    .ifEmpty { torrentCandidates }
-                    .distinctBy { it.getEffectiveInfoHash()?.lowercase() }
-                    .sortedByDescending { StreamAutoPlaySelector.torrentSeedCount(it) }
-                    .take(5)
-                for (candidate in warmCandidates) {
-                    val infoHash = candidate.getEffectiveInfoHash() ?: continue
-                    val trackers = candidate.sources
-                        ?.filter { it.startsWith("tracker:") }
-                        ?.map { it.removePrefix("tracker:") }
-                        ?: emptyList()
-                    torrentService.prefetchMetadata(infoHash, trackers)
                 }
             }
         }
