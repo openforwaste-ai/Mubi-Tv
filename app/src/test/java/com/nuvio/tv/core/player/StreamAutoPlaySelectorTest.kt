@@ -1265,6 +1265,161 @@ class StreamAutoPlaySelectorTest {
         assertNull(selected)
     }
 
+    @Test
+    fun `direct stream beats higher ranked torrent when direct streams are preferred`() {
+        val torrent = stream(
+            addonName = "Torrentio",
+            name = "Movie 2160p BluRay 2.5GB",
+            infoHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
+        val direct = stream(
+            addonName = "Plugin",
+            url = "https://example.com/movie-1080p.m3u8",
+            name = "Movie 1080p WEB-DL 1.5GB"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(torrent, direct),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "Movie",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("Torrentio", "Plugin"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            preferDirectOverTorrentOnly = true
+        )
+
+        assertEquals(direct, selected)
+    }
+
+    @Test
+    fun `torrent keeps quality ranking when direct preference is off`() {
+        val torrent = stream(
+            addonName = "Torrentio",
+            name = "Movie 2160p BluRay 2.5GB",
+            infoHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
+        val direct = stream(
+            addonName = "Plugin",
+            url = "https://example.com/movie-1080p.m3u8",
+            name = "Movie 1080p WEB-DL 1.5GB"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(torrent, direct),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "Movie",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("Torrentio", "Plugin"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            preferDirectOverTorrentOnly = false
+        )
+
+        assertEquals(torrent, selected)
+    }
+
+    @Test
+    fun `torrent is still picked as last resort when no direct stream exists`() {
+        val torrent720 = stream(
+            addonName = "Torrentio",
+            name = "Movie 720p WEB-DL 900MB",
+            infoHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        )
+        val torrent2160 = stream(
+            addonName = "Torrentio",
+            name = "Movie 2160p BluRay 2.5GB",
+            infoHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(torrent720, torrent2160),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "Movie",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("Torrentio"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            preferDirectOverTorrentOnly = true
+        )
+
+        assertEquals(torrent2160, selected)
+    }
+
+    @Test
+    fun `first stream mode also prefers a later direct stream over an earlier torrent`() {
+        val torrent = stream(
+            addonName = "Torrentio",
+            name = "Movie 2160p BluRay 2.5GB",
+            infoHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
+        val direct = stream(
+            addonName = "Plugin",
+            url = "https://example.com/movie-1080p.m3u8",
+            name = "Movie 1080p WEB-DL 1.5GB"
+        )
+
+        val preferred = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(torrent, direct),
+            mode = StreamAutoPlayMode.FIRST_STREAM,
+            regexPattern = "",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("Torrentio", "Plugin"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            preferDirectOverTorrentOnly = true
+        )
+        val unpreferred = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(torrent, direct),
+            mode = StreamAutoPlayMode.FIRST_STREAM,
+            regexPattern = "",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("Torrentio", "Plugin"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            preferDirectOverTorrentOnly = false
+        )
+
+        assertEquals(direct, preferred)
+        assertEquals(torrent, unpreferred)
+    }
+
+    @Test
+    fun `top quality early play never locks a torrent when direct streams are preferred`() {
+        val torrent = stream(
+            addonName = "Torrentio",
+            name = "Movie 2160p BluRay 2.5GB",
+            infoHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
+        val direct = stream(
+            addonName = "Plugin",
+            url = "https://example.com/movie-1080p.m3u8",
+            name = "Movie 1080p BluRay 1.5GB"
+        )
+
+        assertFalse(
+            StreamAutoPlaySelector.isTopQualityForEarlyPlay(
+                torrent,
+                maxQuality = "ANY",
+                preferDirectOverTorrentOnly = true
+            )
+        )
+        assertTrue(
+            StreamAutoPlaySelector.isTopQualityForEarlyPlay(
+                torrent,
+                maxQuality = "ANY",
+                preferDirectOverTorrentOnly = false
+            )
+        )
+        assertTrue(
+            StreamAutoPlaySelector.isTopQualityForEarlyPlay(
+                direct,
+                maxQuality = "ANY",
+                preferDirectOverTorrentOnly = true
+            )
+        )
+    }
+
     private fun stream(
         addonName: String,
         url: String? = null,

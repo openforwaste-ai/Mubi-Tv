@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.first
 import com.nuvio.tv.data.local.SettingsBackupCodec
 import com.nuvio.tv.data.local.applyImportedSettings
 
+import com.nuvio.tv.BuildConfig
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -70,12 +71,18 @@ class TorrentSettings @Inject constructor(
     }
     val settings: Flow<TorrentSettingsData> = context.torrentDataStore.data.map { prefs ->
         TorrentSettingsData(
-            p2pEnabled = prefs[Keys.P2P_ENABLED] ?: false,
+            // Test build only: P2P defaults on there so torrent
+            // playback never stalls on the consent prompt (seeded test
+            // addons are torrent sources); regular builds keep the
+            // explicit opt-in. Turning it off in Settings still wins.
+            p2pEnabled = prefs[Keys.P2P_ENABLED] ?: BuildConfig.IS_TEST_BUILD,
             enableUpload = prefs[Keys.ENABLE_UPLOAD] ?: true,
             hideTorrentStats = prefs[Keys.HIDE_TORRENT_STATS] ?: true,
+            // Test build starts on the Fast profile so torrent
+            // metadata/peers connect as quickly as possible.
             torrentProfile = prefs[Keys.TORRENT_PROFILE]
                 ?.let { stored -> TorrentProfile.entries.firstOrNull { it.name == stored } }
-                ?: TorrentProfile.BALANCED,
+                ?: if (BuildConfig.IS_TEST_BUILD) TorrentProfile.FAST else TorrentProfile.BALANCED,
             cacheSize = prefs[Keys.CACHE_SIZE]
                 ?.let { stored -> TorrentCacheSize.entries.firstOrNull { it.name == stored } }
                 ?: TorrentCacheSize.GB_2

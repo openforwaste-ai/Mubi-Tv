@@ -1,5 +1,6 @@
 package com.nuvio.tv.core.player
 
+import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.streams.StreamRankingFacts
 import com.nuvio.tv.core.streams.StreamReleaseQuality
@@ -481,7 +482,15 @@ object StreamAutoPlaySelector {
      * takes the best that arrived, so quality is still preferred
      * over the first arrival.
      */
-    fun isTopQualityForEarlyPlay(stream: Stream, maxQuality: String): Boolean {
+    fun isTopQualityForEarlyPlay(
+        stream: Stream,
+        maxQuality: String,
+        preferDirectOverTorrentOnly: Boolean = BuildConfig.IS_TEST_BUILD
+    ): Boolean {
+        // A torrent-only stream still has to fetch torrent metadata
+        // before its first frame, so it is never an instant-play lock
+        // when direct streams are preferred over it.
+        if (preferDirectOverTorrentOnly && stream.isTorrent()) return false
         val candidate = stream.toBestMatchCandidate(0)
         if (candidate.tier < 1) return false
         if (candidate.releaseRank >= 60) return true
@@ -691,7 +700,14 @@ object StreamAutoPlaySelector {
         maxQuality: String = "ANY",
         maxSizeMb: Long = 0L,
         audioLanguages: List<String> = emptyList(),
-        originalAudioLanguage: String? = null
+        originalAudioLanguage: String? = null,
+        // Test build (default there): torrent-only P2P streams rank
+        // behind every direct stream at the same regex level and are
+        // picked only when no direct stream fits -- a torrent pick has
+        // to fetch torrent metadata before it can play, which dwarfs
+        // any quality-ranking advantage. Regular builds keep the
+        // quality-first ranking for torrents.
+        preferDirectOverTorrentOnly: Boolean = BuildConfig.IS_TEST_BUILD
     ): Stream? {
         if (streams.isEmpty()) return null
 
@@ -754,7 +770,14 @@ object StreamAutoPlaySelector {
 
         return when (mode) {
             StreamAutoPlayMode.MANUAL -> null
-            StreamAutoPlayMode.FIRST_STREAM -> selectionPool.firstOrNull { isPlayable(it) }
+            StreamAutoPlayMode.FIRST_STREAM -> {
+                if (preferDirectOverTorrentOnly) {
+                    selectionPool.firstOrNull { isPlayable(it) && !it.isTorrent() }
+                        ?: selectionPool.firstOrNull { isPlayable(it) }
+                } else {
+                    selectionPool.firstOrNull { isPlayable(it) }
+                }
+            }
             StreamAutoPlayMode.REGEX_MATCH -> {
                 // Regex compilation, lookahead-exclusion extraction and the
                 // searchable text (including filenames, so server streams
@@ -780,10 +803,20 @@ object StreamAutoPlaySelector {
                 val pairRanking = Comparator<Pair<BestMatchCandidate, Boolean>> { left, right ->
                     ranking.compare(left.first, right.first)
                 }
-                (rankedMatches.filter { it.second }
-                    .minWithOrNull(pairRanking)
-                    ?: rankedMatches.minWithOrNull(pairRanking)
-                )?.first?.stream
+                // Direct-first (test build): within the regex-matching
+                // group -- and within the overall pool when nothing
+                // matches -- the best direct stream beats every
+                // torrent-only stream; torrents are the last resort.
+                fun pickBest(candidates: List<Pair<BestMatchCandidate, Boolean>>): Stream? {
+                    val pool = if (preferDirectOverTorrentOnly) {
+                        candidates.filter { !it.first.stream.isTorrent() }.ifEmpty { candidates }
+                    } else {
+                        candidates
+                    }
+                    return pool.minWithOrNull(pairRanking)?.first?.stream
+                }
+                pickBest(rankedMatches.filter { it.second })
+                    ?: pickBest(rankedMatches)
             }
 
         }

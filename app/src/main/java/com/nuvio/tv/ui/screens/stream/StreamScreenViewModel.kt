@@ -1097,14 +1097,22 @@ class StreamScreenViewModel @Inject constructor(
                             playerSettings.streamAutoPlayMaxSizeMb
                         )
                     ) {
-                        if (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe) ||
+                        // Test build: a torrent-only probe must neither lock
+                        // in early nor start the grace window -- playing it
+                        // first has to fetch torrent metadata, which is
+                        // slower than waiting for a direct stream from a
+                        // slower source to arrive. If none does, pool
+                        // completion (or the autoplay timeout) still falls
+                        // back to the torrent.
+                        val deferTorrentProbe = isMobileTestBuild && probe.isTorrent()
+                        if (!deferTorrentProbe && (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe) ||
                             (isMobileTestBuild && StreamAutoPlaySelector.isTopQualityForEarlyPlay(
                                 probe,
                                 playerSettings.streamAutoPlayMaxQuality
                             ))
-                        ) {
+                        )) {
                             goodEnoughEarlyPlayStream = probe
-                        } else if (firstRegexMatchAtMs == null) {
+                        } else if (!deferTorrentProbe && firstRegexMatchAtMs == null) {
                             firstRegexMatchAtMs = android.os.SystemClock.elapsedRealtime()
                         }
                     }
