@@ -407,7 +407,7 @@ data class PlayerSettings(
     // fail to open on device) are skipped. "ANY"/0 disables a cap.
     // The default regex additionally excludes 4K/2160p/1440p labels.
     val streamAutoPlayMaxQuality: String = "1080p",
-    val streamAutoPlayMaxSizeMb: Long = 8192L,
+    val streamAutoPlayMaxSizeMb: Long = 2560L,
     val postPlayRecommendationsEnabled: Boolean = true,
     val postPlayMovieThresholdPercent: Int = DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT,
     val streamAutoPlayNextEpisodeEnabled: Boolean = false,

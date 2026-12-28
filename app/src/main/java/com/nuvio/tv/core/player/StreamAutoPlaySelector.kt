@@ -53,7 +53,7 @@ private val StreamConstraintSizeRegex = Regex("(?i)(\\d+(?:[.,]\\d+)?)\\s?(GB|Gi
 // Beyond it a release is a giant remux whose sustained bitrate and
 // data cost dwarf any start-time saving -- autoplay must never pick
 // a 16 GB file over a normal stream just because it was warmed.
-internal const val WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB = 6_144L
+internal const val WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB = 2_560L
 
 /** Declared/parsed file size in bytes, or null when the stream carries none. */
 internal fun Stream.streamSizeBytesOrNull(): Long? {
@@ -83,15 +83,11 @@ internal fun Stream.matchesStreamConstraints(maxQuality: String, maxSizeMb: Long
     if (quality != null && quality > capQuality) return false
     if (maxSizeMb > 0) {
         val size = streamSizeBytesOrNull()
-        // Quality first: the size cap is a soft preference (ranking
-        // still prefers within-cap files at the same resolution), so
-        // it must never hard-exclude a whole resolution tier -- real
-        // 1080p releases are routinely 3-6 GB, and a hard 2560 MB cap
-        // silently forced 720p/566p/360p picks while better servers
-        // sat filtered out. Floor the hard limit at the warmed
-        // exemption ceiling.
-        val effectiveCapMb = maxOf(maxSizeMb, WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB)
-        if (size != null && size > effectiveCapMb * 1024L * 1024L) return false
+        // Hard cap by design: on the target device files over
+        // ~2500 MB almost never reach playback, so oversized
+        // releases are excluded before ranking (ranking still picks
+        // the best resolution among within-cap streams).
+        if (size != null && size > maxSizeMb * 1024L * 1024L) return false
     }
     return true
 }
