@@ -6,7 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.nuvio.tv.core.profile.ProfileManager
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
+import com.nuvio.tv.BuildConfig
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -168,8 +168,11 @@ class AddonPreferences @Inject constructor(
     }
 
     /**
-     * Fast torrent-source addons seeded only in the experimental test
-     * build (mobiletest flavour; see seedMobileTestFastAddonsIfNeeded).
+     * Fast torrent-source addons seeded in every variant except
+     * Play Store (see seedMobileTestFastAddonsIfNeeded). They were
+     * originally mobiletest-only; since the fast-streaming stack was
+     * restored to the other variants they seed there too (the
+     * Play Store flavor ships with plugins disabled).
      * Torrentio, the ElfHosted Comet and the Midnight MediaFusion all serve streams from their
      * root manifest without any per-user configuration. For
      * MediaFusion the Midnight public instance is seeded instead
@@ -188,14 +191,15 @@ class AddonPreferences @Inject constructor(
     )
 
     /**
-     * One-time seeding of the fast torrent addons in the test build
-     * only. Runs once per profile store; an explicit in-app removal
+     * One-time seeding of the fast torrent addons (all variants
+     * except Play Store). Runs once per profile store; an explicit
+     * in-app removal
      * is respected forever (see [removeAddon]). Seeded addons go to
      * the front of the list so the fastest sources are
      * queried/presented first.
      */
     suspend fun seedMobileTestFastAddonsIfNeeded() {
-        if (!isMobileTestBuild) return
+        if (BuildConfig.FLAVOR == "playstore") return
         val ds = store()
         val snapshot = ds.data.first()
         val removedUrls = parseUrlList(snapshot[mobileTestFastRemovedKey] ?: "[]")
