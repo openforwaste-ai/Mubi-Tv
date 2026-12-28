@@ -946,8 +946,29 @@ object StreamAutoPlaySelector {
                     }
                     return pool.minWithOrNull(pairRanking)?.first?.stream
                 }
-                pickBest(rankedMatches.filter { it.second })
-                    ?: pickBest(rankedMatches)
+                // Test build: a warmed torrent competes in the regex
+                // group even when its sparse labels miss the pattern.
+                // Torrentio streams often carry little more than a
+                // quality tag -- no audio-language data, sometimes no
+                // release prefix a stricter pattern expects -- so the
+                // pattern alone used to bury them behind regex-matching
+                // direct streams that then took a minute to fail,
+                // while the same torrent tapped manually started in
+                // seconds. ClipBox has no filename-pattern gate on its
+                // fast path (it ranks by quality/speed and falls back
+                // on stall); the test build mirrors that for warmed
+                // torrents, whose metadata wait is already paid. Cold
+                // torrents stay behind the regex group as before, and
+                // regular builds keep the pattern grouping.
+                val regexMatches = rankedMatches.filter { it.second }
+                val regexGroup = if (preferDirectOverTorrentOnly && regexMatches.isNotEmpty()) {
+                    rankedMatches.filter {
+                        it.second || it.first.stream.isWarmedTorrent(warmedInfoHashes)
+                    }
+                } else {
+                    regexMatches
+                }
+                pickBest(regexGroup) ?: pickBest(rankedMatches)
             }
 
         }

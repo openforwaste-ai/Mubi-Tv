@@ -1417,6 +1417,51 @@ class StreamAutoPlaySelectorTest {
     }
 
     @Test
+    fun `warmed torrent competes in regex group even when its labels miss the pattern`() {
+        // Torrentio streams carry sparse labels (often little more
+        // than a quality tag -- no audio languages, sometimes no
+        // release prefix the pattern expects), so a pattern the
+        // direct streams match can leave the warmed torrent in the
+        // fallback group and autoplay plays a slow direct instead,
+        // while the same torrent tapped manually starts in seconds.
+        // ClipBox has no filename-pattern gate on its fast path: it
+        // ranks by quality/speed and falls back on stall. The test
+        // build mirrors that for warmed torrents only.
+        val torrent = stream(
+            addonName = "Torrentio",
+            name = "Movie 1080p BluRay 1.5GB",
+            infoHash = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        )
+        val direct = stream(
+            addonName = "Plugin",
+            url = "https://example.com/movie-1080p.m3u8",
+            name = "Movie 1080p WEB-DL 1.5GB"
+        )
+        val warmed = setOf("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")
+
+        fun selectWith(warmedHashes: Set<String>, preferDirect: Boolean) =
+            StreamAutoPlaySelector.selectAutoPlayStream(
+                streams = listOf(direct, torrent),
+                mode = StreamAutoPlayMode.REGEX_MATCH,
+                regexPattern = "WEB-DL",
+                source = StreamAutoPlaySource.ALL_SOURCES,
+                installedAddonNames = setOf("Torrentio", "Plugin"),
+                selectedAddons = emptySet(),
+                selectedPlugins = emptySet(),
+                preferDirectOverTorrentOnly = preferDirect,
+                warmedInfoHashes = warmedHashes
+            )
+
+        // Only the direct matches "WEB-DL"; the warmed torrent still
+        // wins in the test build (same tier/resolution, warmed step).
+        assertEquals(torrent, selectWith(warmed, true))
+        // Cold torrent: regex group + direct-first still exclude it.
+        assertEquals(direct, selectWith(emptySet(), true))
+        // Regular-build semantics unchanged: the regex group decides.
+        assertEquals(direct, selectWith(warmed, false))
+    }
+
+    @Test
     fun `torrent keeps quality ranking when direct preference is off`() {
         val torrent = stream(
             addonName = "Torrentio",
