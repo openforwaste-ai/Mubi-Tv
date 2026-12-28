@@ -39,6 +39,7 @@ import com.nuvio.tv.core.network.IPv4FirstDns
 import com.nuvio.tv.core.network.NoDelaySocketFactory
 import com.nuvio.tv.core.network.imageConnectivityChecker
 import com.nuvio.tv.data.local.AddonPreferences
+import com.nuvio.tv.data.repository.CatalogCrawlerJobService
 import com.nuvio.tv.data.repository.CatalogHealthCrawler
 import com.nuvio.tv.data.repository.ServerHealthStore
 import com.nuvio.tv.data.local.ImagePerformancePreferences

@@ -70,7 +70,7 @@ class CatalogCrawlerJobService : JobService() {
                 ComponentName(context, CatalogCrawlerJobService::class.java)
             )
                 .setPeriodic(INTERVAL_MS)
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_CONNECTED)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setRequiresBatteryNotLow(true)
                 .setPersisted(true)
                 .build()
