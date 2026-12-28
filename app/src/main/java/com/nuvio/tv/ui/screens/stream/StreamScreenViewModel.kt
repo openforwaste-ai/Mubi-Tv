@@ -709,6 +709,19 @@ class StreamScreenViewModel @Inject constructor(
             val playerSettings = playerSettingsDataStore.playerSettings.first()
             streamMaxQuality = playerSettings.streamAutoPlayMaxQuality
             streamMaxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
+            if (SessionRecorder.isEnabled()) {
+                SessionRecorder.log(
+                    "search",
+                    "settings mode=${playerSettings.streamAutoPlayMode} " +
+                        "maxQ=${playerSettings.streamAutoPlayMaxQuality} " +
+                        "maxSizeMb=${playerSettings.streamAutoPlayMaxSizeMb} " +
+                        "regexLen=${playerSettings.streamAutoPlayRegex.length} " +
+                        "regexHash=${playerSettings.streamAutoPlayRegex.hashCode()} " +
+                        "fbMax=${playerSettings.streamAutoPlayFallbackMaxSources} " +
+                        "fbTimeoutS=${playerSettings.streamAutoPlayFallbackStartupTimeoutSeconds} " +
+                        "preloadNext=${playerSettings.preloadNextEpisodeSources}"
+                )
+            }
             if (manualSelection) {
                 directAutoPlayModeInitializedForSession = true
                 directAutoPlayFlowEnabledForSession = false
@@ -1541,6 +1554,11 @@ class StreamScreenViewModel @Inject constructor(
                             }
                         }
                         is NetworkResult.Error -> {
+                            SessionRecorder.log(
+                                "search",
+                                "error after_ms=${android.os.SystemClock.elapsedRealtime() - searchStartedAtMs} " +
+                                    "msg=${result.message.toString().take(160)}"
+                            )
                             if (directAutoPlayFlowEnabledForSession) {
                                 directAutoPlayFlowEnabledForSession = false
                             }
@@ -2840,6 +2858,7 @@ class StreamScreenViewModel @Inject constructor(
             val preloadCompleted = kotlinx.coroutines.CompletableDeferred<Unit>()
             val statsJob = viewModelScope.launch {
                 var lastTorrentStateLabel = ""
+                var lastTorrentStatsLogMs = 0L""
                 torrentService.state.collectLatest { torrentState ->
                     val stateLabel = torrentState.javaClass.simpleName
                     if (stateLabel != lastTorrentStateLabel) {
@@ -2857,6 +2876,18 @@ class StreamScreenViewModel @Inject constructor(
                             }
                         }
                         is TorrentState.Streaming -> {
+                            val nowStatsMs = android.os.SystemClock.elapsedRealtime()
+                            if (nowStatsMs - lastTorrentStatsLogMs >= 5_000L) {
+                                lastTorrentStatsLogMs = nowStatsMs
+                                SessionRecorder.log(
+                                    "torrent_screen",
+                                    "streaming speedKBs=${torrentState.downloadSpeed / 1024} " +
+                                        "seeds=${torrentState.seeds} peers=${torrentState.peers} " +
+                                        "loadedMB=${torrentState.loadedBytes / (1024 * 1024)} " +
+                                        "buffer%=${(torrentState.bufferProgress * 100).toInt()} " +
+                                        "total%=${(torrentState.totalProgress * 100).toInt()}"
+                                )
+                            }
                             val message = if (statsHidden) {
                                 null
                             } else {

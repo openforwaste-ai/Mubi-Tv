@@ -593,6 +593,7 @@ fun PlayerScreen(
                     val hostActivity = context as? androidx.activity.ComponentActivity
                     if (!com.nuvio.tv.ui.mobile.isPipFlavorBuild || hostActivity?.isInPictureInPictureMode != true) {
                         viewModel.pauseForLifecycle()
+                        SessionRecorder.log("player", "lifecycle pause_for_playback")
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
@@ -615,12 +616,14 @@ fun PlayerScreen(
                         )
                     ) {
                         viewModel.releaseForBackground()
+                        SessionRecorder.log("player", "lifecycle release_for_background")
                     }
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     // Re-create the MediaSession so media controls work in foreground.
                     // Don't auto-resume playback — let the user press play.
                     viewModel.resumeForLifecycle()
+                    SessionRecorder.log("player", "lifecycle resume_foreground")
                 }
                 else -> {}
             }

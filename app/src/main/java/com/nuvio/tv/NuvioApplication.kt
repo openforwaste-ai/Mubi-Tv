@@ -195,6 +195,14 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (SessionRecorder.isEnabled()) {
+            SessionRecorder.log("app", "onTrimMemory level=$level")
+            SessionRecorder.flushNow()
+        }
+    }
+
     override fun onCreate() {
         // Before super.onCreate(): Hilt creates injected services there, and the budget is read once.
         MemoryBudget.init(this)

@@ -637,6 +637,7 @@ class TorrentService @Inject constructor(
                 "Could not create the Nuvio Engine cache directory"
             }
             migrateNestedPayloadDirectory(cacheDirectory)
+            val engineCreateStartedAtMs = android.os.SystemClock.elapsedRealtime()
             NuvioEngine.create(
                 buildTorrentEngineConfig(
                     stateDirectory = stateDirectory,
@@ -651,7 +652,11 @@ class TorrentService @Inject constructor(
                 engineConfigurationKey = configurationKey
                 observeEngineEvents(created)
                 Log.i(TAG, "Using Nuvio Engine ${NuvioEngine.version} (${NuvioEngine.protocolBackendVersion})")
-                SessionRecorder.log("engine", "created version=${NuvioEngine.version}")
+                SessionRecorder.log(
+                    "engine",
+                    "created version=${NuvioEngine.version} " +
+                        "create_ms=${android.os.SystemClock.elapsedRealtime() - engineCreateStartedAtMs}"
+                )
             }
         }
     }

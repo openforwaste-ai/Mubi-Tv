@@ -1197,6 +1197,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                 applyStartupSubtitlePreparation(startupSubtitlePreparation)
                 val startupSubtitleConfigurations = buildStartupSubtitleConfigurations(startupSubtitlePreparation)
                 val initialResumePosition = resolvePendingInitialResumePosition()
+                SessionRecorder.log("player", "resume_position_ms=$initialResumePosition")
                 playbackAnalyticsDiagnostics.setStartupStartPosition(initialResumePosition)
                 playbackAnalyticsDiagnostics.recordRawEventLine(
                     "PLAYER_INIT: engine=EXOPLAYER host=${url.safeHost()} " +

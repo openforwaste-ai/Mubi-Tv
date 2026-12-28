@@ -1341,10 +1341,17 @@ class MetaDetailsViewModel @Inject constructor(
                     ?.filter { it.startsWith("tracker:") }
                     ?.map { it.removePrefix("tracker:") }
                     ?: emptyList()
+                val warmStartedAtMs = android.os.SystemClock.elapsedRealtime()
                 val warmed = torrentService.prefetchMetadata(
                     infoHash,
                     trackers,
                     titleKeys = listOf(contentId, videoId)
+                )
+                SessionRecorder.log(
+                    "warm",
+                    "hash=${hash.take(8)} result=$warmed " +
+                        "ms=${android.os.SystemClock.elapsedRealtime() - warmStartedAtMs} " +
+                        "addon=${candidate.addonName}"
                 )
                 when (warmed) {
                     TorrentPrefetchResult.WARMED -> warmedTorrentHashes += hash

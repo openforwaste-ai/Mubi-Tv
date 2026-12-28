@@ -45,6 +45,14 @@ object SessionRecorder {
     @Volatile
     private var lastDetailOpenElapsedMs = 0L
 
+    private val flushLock = Any()
+
+    @Volatile
+    private var lastFlushElapsedMs = 0L
+
+    @Volatile
+    private var lastNetworkSummary = ""
+
     private var startElapsedMs = 0L
     private var startWallMs = 0L
     private var reportFile: File? = null
@@ -90,6 +98,31 @@ object SessionRecorder {
                     "sdk=${Build.VERSION.SDK_INT} device=${Build.MANUFACTURER}/${Build.MODEL} " +
                     "testBuild=${BuildConfig.IS_TEST_BUILD}"
             )
+            try {
+                val manager =
+                    context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                manager?.registerDefaultNetworkCallback(
+                    object : android.net.ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: android.net.Network) {
+                            logNetworkState(context)
+                        }
+
+                        override fun onLost(network: android.net.Network) {
+                            logNetworkState(context)
+                        }
+
+                        override fun onCapabilitiesChanged(
+                            network: android.net.Network,
+                            networkCapabilities: android.net.NetworkCapabilities
+                        ) {
+                            logNetworkState(context)
+                        }
+                    }
+                )
+                logNetworkState(context)
+            } catch (_: Throwable) {
+                // Network watching is best-effort only.
+            }
         } catch (_: Throwable) {
             // Recording must never break app startup.
         }
@@ -110,8 +143,50 @@ object SessionRecorder {
                 events.addLast(line)
                 while (events.size > MAX_EVENTS) events.removeFirst()
             }
+            // Periodically persist a snapshot so the trace survives
+            // a process kill / native crash, not only Java crashes.
+            if (nowElapsed - lastFlushElapsedMs > 20_000L) {
+                lastFlushElapsedMs = nowElapsed
+                Thread { flushToReportFile() }.start()
+            }
         } catch (_: Throwable) {
             // Swallow: diagnostics must never crash the app.
+        }
+    }
+
+    fun isEnabled(): Boolean = enabled
+
+    /** Persist the current trace to the report file immediately. */
+    fun flushNow() {
+        try {
+            if (enabled) flushToReportFile()
+        } catch (_: Throwable) {
+            // Swallow: diagnostics must never crash the app.
+        }
+    }
+
+    private fun logNetworkState(context: Context) {
+        try {
+            val manager =
+                context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            val capabilities = manager?.getNetworkCapabilities(manager.activeNetwork)
+            val summary = buildString {
+                append("network=")
+                when {
+                    capabilities == null -> append("none")
+                    capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> append("wifi")
+                    capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> append("cellular")
+                    capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> append("ethernet")
+                    else -> append("other")
+                }
+                append(" validated=${capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true}")
+            }
+            if (summary != lastNetworkSummary) {
+                lastNetworkSummary = summary
+                log("network", summary)
+            }
+        } catch (_: Throwable) {
+            // Swallow: diagnostics must never break connectivity handling.
         }
     }
 
@@ -177,7 +252,9 @@ object SessionRecorder {
 
     private fun flushToReportFile() {
         val file = reportFile ?: return
-        file.writeText(exportText())
+        synchronized(flushLock) {
+            file.writeText(exportText())
+        }
     }
 
     /** Latest crash-flushed report from a previous session, if any. */
