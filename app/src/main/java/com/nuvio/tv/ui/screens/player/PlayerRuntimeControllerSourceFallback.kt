@@ -4,14 +4,11 @@ import android.util.Log
 import com.nuvio.tv.R
 import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
-import com.nuvio.tv.core.player.WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB
-import com.nuvio.tv.core.player.streamSizeBytesOrNull
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
-import com.nuvio.tv.core.streams.StreamRankingFacts
+import com.nuvio.tv.data.repository.StreamSourceHealth
 import com.nuvio.tv.domain.model.Stream
-import com.nuvio.tv.core.diagnostics.SessionRecorder
 import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -28,6 +25,18 @@ import kotlinx.coroutines.launch
 // first-frame budget in the test build. Direct streams keep the
 // short budget, so dead links still hand over fast.
 private const val TORRENT_STARTUP_TIMEOUT_MS = 20_000L
+
+// Test-build direct-link first-frame budgets. Healthy direct streams
+// show a first frame within a few seconds on the test device, so the
+// configured 20s budget only ever burns on dead/slow links -- times
+// several fallback sources that is the minute-long start (the
+// Ramayana case: direct after direct timing out while the warmed
+// Torrentio that starts in seconds was never reached). The primary
+// attempt keeps a little more room; retries fail over fast, and the
+// ladder's first retry is the warmed torrent, not another slow
+// direct (see the jump in nextSourceFallbackCandidate).
+private const val DIRECT_STARTUP_TIMEOUT_FIRST_MS = 12_000L
+private const val DIRECT_STARTUP_TIMEOUT_RETRY_MS = 8_000L
 
 private const val SOURCE_FALLBACK_POLL_SAFETY_COUNT = 360
 private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
@@ -54,26 +63,28 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
             if (hasRenderedFirstFrame || currentStreamUrl != url) return@launch
             if (_uiState.value.error != null || isInBackground) return@launch
             val isTorrentStart = _uiState.value.isTorrentStream || isTorrentStream
-            // NOTE: no shortened direct budget in the test build.
-            // Cutting directs at 12s/8s backfired on device: good
-            // direct streams legitimately need up to ~19s to first
-            // frame on the test network, so the cut threw away
-            // working streams and cycled fallbacks (18-60s starts).
-            // The Ramayana failure mode is handled by fallback
-            // ORDER (warmed torrent first), not by impatient cuts.
-            effectiveTimeoutMs = if (isMobileTestBuild && isTorrentStart) {
-                maxOf(baseTimeoutMs, TORRENT_STARTUP_TIMEOUT_MS)
-            } else {
-                baseTimeoutMs
+            effectiveTimeoutMs = when {
+                isMobileTestBuild && isTorrentStart ->
+                    maxOf(baseTimeoutMs, TORRENT_STARTUP_TIMEOUT_MS)
+                // Test-build direct links: fail over fast (see the
+                // DIRECT_STARTUP_TIMEOUT_* constants) instead of
+                // burning the full configured budget per source.
+                isMobileTestBuild -> minOf(
+                    baseTimeoutMs,
+                    if (sourceFallbackAttempts == 0) DIRECT_STARTUP_TIMEOUT_FIRST_MS
+                    else DIRECT_STARTUP_TIMEOUT_RETRY_MS
+                )
+                else -> baseTimeoutMs
             }
             if (android.os.SystemClock.elapsedRealtime() - startedAtMs >= effectiveTimeoutMs) break
         }
-        SessionRecorder.log(
-            "play",
-            "startup_timeout after=${effectiveTimeoutMs}ms " +
-                "torrent=${_uiState.value.isTorrentStream || isTorrentStream} " +
-                "addon=${currentAddonName.orEmpty()}"
-        )
+        if (isMobileTestBuild) {
+            StreamSourceHealth.record(
+                currentAddonName.orEmpty(),
+                android.os.SystemClock.elapsedRealtime() - startedAtMs,
+                false
+            )
+        }
         val effectiveTimeoutSeconds = (effectiveTimeoutMs / 1_000L).toInt()
         val message = context.getString(R.string.player_error_source_startup_timeout, effectiveTimeoutSeconds)
         // Every source that fails to start hands over to the next unique
@@ -116,7 +127,6 @@ internal fun PlayerRuntimeController.restartSourceFallback(
     // not consume the budget.
     sourceFallbackAttempts = 0
     sourceFallbackTriedKeys.clear()
-    sourceFallbackFailedFingerprints.clear()
     autoSelection?.let { tried -> sourceFallbackTriedKeys += tried.keys }
 }
 
@@ -162,20 +172,6 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
     force: Boolean = false,
     onExhausted: (() -> Unit)? = null
 ): Boolean {
-    // Desired-audio rollback: a language switch that died before
-    // its first frame returns to the stream that was playing (same
-    // position, via the normal switch path) instead of chaining
-    // into the fallback pool.
-    val rollbackStream = desiredRollbackStream
-    if (rollbackStream != null && !hasRenderedFirstFrame) {
-        clearDesiredAudioRollback()
-        SessionRecorder.log(
-            "audio",
-            "desired_rollback to=${SessionRecorder.describe(rollbackStream)}"
-        )
-        switchToSourceStream(rollbackStream)
-        return true
-    }
     if (sourceFallbackJob?.isActive == true) return true
     if (!force && (!streamAutoPlayFallbackActive || autoSwitchInternalPlayerOnErrorEnabled)) return false
     if (!force && hasRenderedFirstFrame && !tunneledFirstFrameAssumed) return false
@@ -193,34 +189,8 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
     val failedAddonName = currentAddonName
     val failedStreamName = state.currentStreamName
     val failedInfoHash = state.currentStreamInfoHash ?: navigationArgs.infoHash
-    // Fingerprint the failed release (prefer the pool copy, whose text
-    // carries the full release name) so fallback moves to a different
-    // release instead of the same one mirrored via another add-on.
-    val failedPoolStream = state.sourceAllStreams.firstOrNull { stream ->
-        stream.addonName == failedAddonName &&
-            (stream.name ?: stream.addonName) == failedStreamName
-    }
-    val failedFingerprint = failedPoolStream?.releaseFingerprint()
-        ?: failedStreamName?.let(::releaseFingerprintForText)
-    if (failedFingerprint != null) {
-        sourceFallbackFailedFingerprints += "fp:$failedFingerprint"
-    }
-    if (failedInfoHash == null && !failedUrl.startsWith("torrent://") && !failedAddonName.isNullOrBlank()) {
-        // A dead direct link condemns its add-on's other directs for
-        // this title: they share the same hosting path.
-        sourceFallbackFailedFingerprints += "addon:$failedAddonName"
-    }
     sourceFallbackTriedKeys += "url:$failedUrl"
     sourceFallbackTriedKeys += sessionExcludedKeysForCurrentVideo()
-    // Record the failed torrent by hash too: the engine's local
-    // URL key above never matches a pool stream, so a stall ->
-    // timeout chain could re-pick the stalling torrent (seen in
-    // a session report). Hash-level exclusion covers every addon
-    // carrying the same torrent.
-    failedInfoHash?.let { hash ->
-        sourceFallbackTriedKeys +=
-            "torrent:$failedAddonName:${hash.lowercase()}:${currentFileIdx ?: -1}"
-    }
     val season = currentSeason
     val episode = currentEpisode
 
@@ -257,7 +227,6 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
                 failedInfoHash = failedInfoHash,
                 failedHashes = failedHashes,
                 failedStreamName = failedStreamName,
-                failedFingerprints = sourceFallbackFailedFingerprints,
                 warmedInfoHashes = torrentService.warmedInfoHashesSnapshot()
             )
             if (next == null) {
@@ -274,10 +243,6 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
                 continue
             }
             sourceFallbackTriedKeys += next.sourceFallbackKey()
-            sourceFallbackFailedFingerprints += "fp:${next.releaseFingerprint()}"
-            if (!next.isTorrent() && next.getEffectiveInfoHash() == null) {
-                sourceFallbackFailedFingerprints += "addon:${next.addonName}"
-            }
             sourceFallbackAttempts++
 
             val playable = (directDebridResolver.resolveToPlayableStream(next, season, episode)
@@ -305,11 +270,6 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
             Log.i(
                 PlayerRuntimeController.TAG,
                 "Source failed to start, falling back to ${playable.name ?: playable.addonName} from ${playable.addonName}"
-            )
-            SessionRecorder.log(
-                "play",
-                "fallback_switch attempt=$sourceFallbackAttempts " +
-                    "to=${SessionRecorder.describe(playable)}"
             )
             switchToSourceStream(playable, keepSourcesPanel = true)
             autoSelectedSourceUrl = currentStreamUrl
@@ -349,21 +309,10 @@ internal fun nextSourceFallbackCandidate(
     failedHashes: Set<String> = emptySet(),
     failedStreamName: String? = null,
     originalAudioLanguage: String? = null,
-    warmedInfoHashes: Set<String> = emptySet(),
-    failedFingerprints: Set<String> = emptySet()
+    warmedInfoHashes: Set<String> = emptySet()
 ): Stream? {
     val untried = streams.filterNot { stream ->
         stream.sourceFallbackKey() in triedKeys ||
-            // Same release already failed (through any add-on), or a
-            // direct from an add-on whose direct just failed.
-            failedFingerprints.any { marker ->
-                if (marker.startsWith("fp:")) {
-                    releaseFingerprintMatches(stream.releaseFingerprint(), marker.removePrefix("fp:"))
-                } else {
-                    marker == "addon:${stream.addonName}" &&
-                        !stream.isTorrent() && stream.getEffectiveInfoHash() == null
-                }
-            } ||
             (failedInfoHash != null && stream.addonName == failedAddonName &&
                 stream.getEffectiveInfoHash().equals(failedInfoHash, ignoreCase = true)) ||
             stream.getEffectiveInfoHash()?.lowercase() in failedHashes ||
@@ -411,10 +360,7 @@ internal fun nextSourceFallbackCandidate(
         if (!warmedAlreadyTried) {
             val warmedPool = untried.filter { stream ->
                 stream.isTorrent() &&
-                    stream.getEffectiveInfoHash()?.lowercase() in warmedLower &&
-                    (stream.streamSizeBytesOrNull()?.let { size ->
-                        size <= WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB * 1024L * 1024L
-                    } ?: true)
+                    stream.getEffectiveInfoHash()?.lowercase() in warmedLower
             }
             if (warmedPool.isNotEmpty()) {
                 select(
@@ -425,14 +371,9 @@ internal fun nextSourceFallbackCandidate(
                     settings.streamAutoPlaySource,
                     pool = warmedPool
                 )?.let { return it }
-                // Still within the user's quality cap: the jump
-                // must never play a 2160p stream the user capped
-                // out at 1080p (it also tends to be undecodable
-                // HEVC10 on tablet hardware). The size cap alone
-                // is relaxed, ceilinged above.
                 select(
-                    settings.streamAutoPlayMaxQuality, 0L, settings.streamAutoPlayRegex,
-                    settings.streamAutoPlayMode, settings.streamAutoPlaySource,
+                    "ANY", 0L, settings.streamAutoPlayRegex,
+                    StreamAutoPlayMode.REGEX_MATCH, StreamAutoPlaySource.ALL_SOURCES,
                     pool = warmedPool
                 )?.let { return it }
             }
@@ -461,51 +402,6 @@ internal fun nextSourceFallbackCandidate(
         "ANY", 0L, "",
         StreamAutoPlayMode.REGEX_MATCH, StreamAutoPlaySource.ALL_SOURCES
     )
-}
-
-/** Words that say how a release is packaged, not which release it is. */
-private val RELEASE_FINGERPRINT_STOPWORDS = setOf(
-    "480p", "576p", "720p", "1080p", "1440p", "2160p", "4k", "uhd", "fhd", "hd", "sd",
-    "web", "webdl", "webrip", "webhd", "dl", "bluray", "blu", "ray", "remux", "hdrip",
-    "hdtv", "dvdrip", "bdrip", "brrip", "hdcam", "cam",
-    "x264", "x265", "h264", "h265", "hevc", "avc", "xvid", "divx",
-    "aac", "ddp", "dd", "dts", "dtshd", "truehd", "atmos", "ac3", "eac3", "pcm",
-    "hdr", "hdr10", "hdr10plus", "dv", "dovi", "hlg", "sdr", "10bit", "8bit",
-    "esub", "subbed", "dubbed", "dual", "multi", "proper", "repack", "internal",
-    "limited", "retail", "extended", "uncut"
-)
-
-/**
- * Identity of the underlying release behind a stream's labels:
- * resolution, the title words that remain once packaging words are
- * stripped, and its audio languages. Two add-ons mirroring one
- * release (the tokens differ by at most a server/brand word) share a
- * fingerprint.
- */
-internal fun releaseFingerprintForText(text: String): String {
-    val facts = StreamRankingFacts.parse(text)
-    val tokens = text.lowercase().split(Regex("[^a-z0-9]+"))
-        .filter { it.isNotEmpty() && it !in RELEASE_FINGERPRINT_STOPWORDS }
-        .toSet().sorted().joinToString(" ")
-    val langs = facts.languages.sorted().joinToString(",")
-    return "${facts.resolution}|$tokens|$langs"
-}
-
-internal fun Stream.releaseFingerprint(): String = releaseFingerprintForText(
-    listOfNotNull(behaviorHints?.filename, clientResolve?.filename, name, title).joinToString(" ")
-)
-
-private fun releaseFingerprintMatches(candidate: String, failed: String): Boolean {
-    if (candidate == failed) return true
-    val c = candidate.split("|")
-    val f = failed.split("|")
-    if (c.size != 3 || f.size != 3) return false
-    if (c[0] != f[0] || c[2] != f[2]) return false
-    val ct = c[1].split(" ").filter { it.isNotEmpty() }.toSet()
-    val ft = f[1].split(" ").filter { it.isNotEmpty() }.toSet()
-    if (ct.isEmpty() || ft.isEmpty()) return false
-    val symDiff = (ct - ft).size + (ft - ct).size
-    return symDiff <= 1 && (ct.containsAll(ft) || ft.containsAll(ct))
 }
 
 /** Identifies a source across fresh, prepared and resolved copies of the same stream. */

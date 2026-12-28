@@ -453,13 +453,11 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             } else {
                 settings.streamAutoPlayFallbackMaxSources
             }
-            // No shortened direct budget: cutting directs at 8s
-            // threw away streams that render at 9-19s on the test
-            // network (seen in session reports), so the configured
-            // timeout applies as-is; torrents keep their floor in
-            // the startup watchdog.
-            streamAutoPlayFallbackStartupTimeoutSeconds =
+            streamAutoPlayFallbackStartupTimeoutSeconds = if (isMobileTestBuild) {
+                minOf(settings.streamAutoPlayFallbackStartupTimeoutSeconds, 8)
+            } else {
                 settings.streamAutoPlayFallbackStartupTimeoutSeconds
+            }
             streamAutoPlayNextEpisodeEnabledSetting = settings.streamAutoPlayNextEpisodeEnabled
             streamAutoPlayTimeoutSecondsSetting = settings.streamAutoPlayTimeoutSeconds
             preloadNextEpisodeSourcesSetting = settings.preloadNextEpisodeSources

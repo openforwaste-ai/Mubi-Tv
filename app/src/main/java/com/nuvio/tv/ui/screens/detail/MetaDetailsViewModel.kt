@@ -6,8 +6,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.core.player.StreamAutoPlayPolicy
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
-import com.nuvio.tv.core.player.Hevc10BitGate
-import com.nuvio.tv.core.player.isTrailerOrSampleLike
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.poster.withCustomPosterUrls
@@ -15,8 +13,6 @@ import com.nuvio.tv.core.tmdb.TmdbMetadataService
 import com.nuvio.tv.core.tmdb.TmdbMovieCollection
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.core.torrent.TorrentService
-import com.nuvio.tv.core.diagnostics.SessionRecorder
-import com.nuvio.tv.core.torrent.TorrentPrefetchResult
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.MDBListSettingsDataStore
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
@@ -228,7 +224,6 @@ class MetaDetailsViewModel @Inject constructor(
     private val _optimisticUnmarks = mutableSetOf<Pair<Int, Int>>()
 
     init {
-        SessionRecorder.log("detail", "open id=$itemId type=$itemType")
         applyTrailerHandoff()
         posterOptions.bind(viewModelScope)
         observeMetaViewSettings()
@@ -1303,14 +1298,6 @@ class MetaDetailsViewModel @Inject constructor(
             warmedTorrentHashes.clear()
             failedWarmTorrentHashes.clear()
         }
-        if (isMobileTestBuild) {
-            // Open the engine now, overlapped with addon answers, so
-            // neither warming nor the first torrent Play (any torrent
-            // addon -- Torrentio, MediaFusion, Comet) pays the slow
-            // native creation later. Serialized inside
-            // TorrentService; never blocks this collector.
-            viewModelScope.launch { torrentService.warmUpEngine() }
-        }
         streamRepository.getStreamsFromAllAddons(
             type = type,
             videoId = videoId,
@@ -1325,26 +1312,15 @@ class MetaDetailsViewModel @Inject constructor(
             val arrivedStreams = result.data.flatMap { it.streams }
             val torrentCandidates = arrivedStreams
                 .filter { it.isTorrent() && it.getEffectiveInfoHash() != null }
-            // Warm the stream autoplay would most likely pick FIRST
-            // (its metadata wait is the one the user will actually
-            // feel), then fill remaining slots by seeds.
-            val likelyPickHash = StreamAutoPlaySelector.selectBestMatch(torrentCandidates)
-                ?.getEffectiveInfoHash()?.lowercase()
             val warmCandidates = torrentCandidates
                 .filter { !StreamAutoPlaySelector.isBelowHd(it) }
                 .ifEmpty { torrentCandidates }
                 .distinctBy { it.getEffectiveInfoHash()?.lowercase() }
                 .filter {
                     val hash = it.getEffectiveInfoHash()?.lowercase()
-                    hash != null && hash !in warmedTorrentHashes && hash !in failedWarmTorrentHashes &&
-                        (!it.isTrailerOrSampleLike() &&
-                            (!isMobileTestBuild || !Hevc10BitGate.isBlockedStream(it)))
+                    hash != null && hash !in warmedTorrentHashes && hash !in failedWarmTorrentHashes
                 }
-                .sortedWith(
-                    compareByDescending<Stream> {
-                        if (it.getEffectiveInfoHash()?.lowercase() == likelyPickHash) 1 else 0
-                    }.thenByDescending { StreamAutoPlaySelector.torrentSeedCount(it) }
-                )
+                .sortedByDescending { StreamAutoPlaySelector.torrentSeedCount(it) }
                 .take((MAX_WARMED_TORRENTS_PER_TITLE - warmedTorrentHashes.size).coerceAtLeast(0))
             for (candidate in warmCandidates) {
                 currentCoroutineContext().ensureActive()
@@ -1354,27 +1330,15 @@ class MetaDetailsViewModel @Inject constructor(
                     ?.filter { it.startsWith("tracker:") }
                     ?.map { it.removePrefix("tracker:") }
                     ?: emptyList()
-                val warmStartedAtMs = android.os.SystemClock.elapsedRealtime()
                 val warmed = torrentService.prefetchMetadata(
                     infoHash,
                     trackers,
                     titleKeys = listOf(contentId, videoId)
                 )
-                SessionRecorder.log(
-                    "warm",
-                    "hash=${hash.take(8)} result=$warmed " +
-                        "ms=${android.os.SystemClock.elapsedRealtime() - warmStartedAtMs} " +
-                        "addon=${candidate.addonName}"
-                )
-                when (warmed) {
-                    TorrentPrefetchResult.WARMED -> warmedTorrentHashes += hash
-                    TorrentPrefetchResult.FAILED -> failedWarmTorrentHashes += hash
-                    // Engine/playback lock was busy (or creation was
-                    // still running): retry on the next emission
-                    // instead of blacklisting this torrent -- slow
-                    // addons (MediaFusion-class) answer after the
-                    // first lock window and must still get warmed.
-                    TorrentPrefetchResult.DEFERRED -> Unit
+                if (warmed) {
+                    warmedTorrentHashes += hash
+                } else {
+                    failedWarmTorrentHashes += hash
                 }
             }
         }
@@ -3826,11 +3790,6 @@ class MetaDetailsViewModel @Inject constructor(
             val url = source?.videoUrl
             val audioUrl = source?.audioUrl
 
-            // Stale-write guard: this fetch was superseded by a newer
-            // title load while it ran — never apply the old title's
-            // trailer (or arm its autoplay timer) on the new page.
-            if (_uiState.value.meta?.id != meta.id) return@launch
-
             _uiState.update { state ->
                 if (state.trailerUrl == url &&
                     state.trailerAudioUrl == audioUrl &&
@@ -3862,15 +3821,9 @@ class MetaDetailsViewModel @Inject constructor(
         if (trailerHasPlayed) return
         if (!isPlayButtonFocused) return
 
-        val forMetaId = state.meta?.id
-        val forTrailerUrl = state.trailerUrl
         idleTimerJob = viewModelScope.launch {
             val behind = trailerPlayInBackground || cardTrailer
             delay(if (cardTrailer) minOf(trailerDelayMs, 2_000L) else trailerDelayMs)
-            // Stale-fire guard: the page moved to another title (or this
-            // trailer was replaced) while the delay ran.
-            val now = _uiState.value
-            if (now.meta?.id != forMetaId || now.trailerUrl != forTrailerUrl) return@launch
             setTrailerPlaybackState(
                 isPlaying = !behind,
                 showControls = false,

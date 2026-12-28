@@ -24,6 +24,7 @@ import com.nuvio.tv.data.local.VodCacheKeyRegistry
 import com.nuvio.tv.data.local.NightMode
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.ui.mobile.isMobileTestBuild
+import com.nuvio.tv.data.repository.StreamSourceHealth
 import com.nuvio.tv.data.repository.PlaybackIssueErrorInput
 import com.nuvio.tv.data.repository.PlaybackIssuePlaybackSettingsInput
 import com.nuvio.tv.data.repository.PlaybackIssueReportInput
@@ -414,6 +415,19 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                                         "currentPositionMs=$pos durationMs=$playerDuration engine=MPV " +
                                         "host=${currentStreamUrl.safePlaybackEventsHost()}"
                                 )
+                                if (isMobileTestBuild && !playHealthRecorded) {
+                                    playHealthRecorded = true
+                                    StreamSourceHealth.initialize(context)
+                                    StreamSourceHealth.record(
+                                        currentAddonName.orEmpty(),
+                                        clickToFirstFrameMs.coerceAtLeast(0L),
+                                        true
+                                    )
+                                    StreamSourceHealth.recordPlaySuccess(
+                                        contentId?.takeIf { it.isNotBlank() } ?: currentVideoId,
+                                        currentAddonName.orEmpty()
+                                    )
+                                }
                                 finishLoadingDiagnostics("mpv_first_frame_ready")
                                 if (_uiState.value.postPlayDismissedForCurrentEpisode) {
                                     _uiState.update { it.copy(postPlayDismissedForCurrentEpisode = false) }
@@ -550,6 +564,26 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     )
                 }
                 checkExoPlaybackOverrun(player, pos, playerDuration)
+                // Test build: a source that actually reached playback
+                // earns a success in the shared health memory (with
+                // its real click-to-first-frame time), which orders
+                // future searches -- ClipBox's last-good-server memory.
+                if (isMobileTestBuild && !playHealthRecorded && hasRenderedFirstFrame) {
+                    playHealthRecorded = true
+                    val clickToFirstFrameMs = launchStartedAtElapsedMs
+                        ?.let { (android.os.SystemClock.elapsedRealtime() - it).coerceAtLeast(0L) }
+                        ?: 0L
+                    StreamSourceHealth.initialize(context)
+                    StreamSourceHealth.record(
+                        currentAddonName.orEmpty(),
+                        clickToFirstFrameMs,
+                        true
+                    )
+                    StreamSourceHealth.recordPlaySuccess(
+                        contentId?.takeIf { it.isNotBlank() } ?: currentVideoId,
+                        currentAddonName.orEmpty()
+                    )
+                }
 
                 if (player.isPlaying) {
                     val now = System.currentTimeMillis()

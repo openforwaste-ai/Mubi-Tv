@@ -1,7 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
 import android.util.Log
-import com.nuvio.tv.core.diagnostics.SessionRecorder
 import androidx.media3.exoplayer.SeekParameters
 import com.nuvio.tv.data.local.InternalPlayerEngine
 import kotlinx.coroutines.CancellationException
@@ -669,10 +668,6 @@ internal fun PlayerRuntimeController.seekPlaybackTo(
 ) {
     lastSeekTargetMs = positionMs
     lastSeekAtElapsedMs = android.os.SystemClock.elapsedRealtime()
-    SessionRecorder.log(
-        "player",
-        "seek_to=$positionMs from_pos_ms=${currentPlaybackPositionMs()?.coerceAtLeast(0L) ?: -1L} exact=$exact"
-    )
     // Seek-caused buffering must not flip the centre play/pause glyph or
     // flash the centre spinner: raise the flag synchronously (before the
     // engine seek) and clear it on READY / first frame or after a failsafe

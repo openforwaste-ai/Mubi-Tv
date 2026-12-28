@@ -333,10 +333,13 @@ class StreamRepositoryImpl @Inject constructor(
                 // burst of slow sources cannot contend with the fast
                 // ones. Results still emit as they arrive; regular
                 // builds launch everything at once as before.
-                // No learned ordering any more (the health/research
-                // system was removed for smoothness): addons race in
-                // installed order, results emit as they arrive.
-                val orderedStreamAddons = streamAddons
+                val orderedStreamAddons = if (BuildConfig.IS_TEST_BUILD) {
+                    StreamSourceHealth.initialize(context)
+                    val titleKey = contentId?.takeIf { it.isNotBlank() } ?: videoId
+                    StreamSourceHealth.orderByHealth(streamAddons, { it.displayName }, titleKey)
+                } else {
+                    streamAddons
+                }
                 orderedStreamAddons.forEachIndexed { addonIndex, addon ->
                     launch {
                         if (BuildConfig.IS_TEST_BUILD && addonIndex >= 4) {
@@ -398,6 +401,13 @@ class StreamRepositoryImpl @Inject constructor(
                                 detail = e.message ?: context.getString(com.nuvio.tv.R.string.stream_error_detail_addon_request_failed)
                             )
                         } finally {
+                            if (BuildConfig.IS_TEST_BUILD && !healthCancelled) {
+                                StreamSourceHealth.record(
+                                    addon.displayName,
+                                    android.os.SystemClock.elapsedRealtime() - healthStartedAtMs,
+                                    healthSuccess
+                                )
+                            }
                             if (completedJobs.incrementAndGet() >= totalJobs) {
                                 resultChannel.close()
                             }
