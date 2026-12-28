@@ -45,7 +45,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * warming forever because the lock happened to be busy when their
  * stream first landed in the pool.
  */
-internal enum class TorrentPrefetchResult {
+enum class TorrentPrefetchResult {
     WARMED,
     FAILED,
     DEFERRED
