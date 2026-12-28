@@ -162,7 +162,7 @@ internal fun DetailChildHost(
                         CastDetailScreen(
                             onBackPress = { childNav.popBackStack() },
                             onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
-                                childNav.navigateNestedDetail(itemId, itemType, addonBaseUrl)
+                                childNav.navigateNestedDetail(parentNavController, itemId, itemType, addonBaseUrl)
                             }
                         )
                     }
@@ -183,7 +183,7 @@ internal fun DetailChildHost(
                         TmdbEntityBrowseScreen(
                             onBackPress = { childNav.popBackStack() },
                             onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
-                                childNav.navigateNestedDetail(itemId, itemType, addonBaseUrl)
+                                childNav.navigateNestedDetail(parentNavController, itemId, itemType, addonBaseUrl)
                             }
                         )
                     }
@@ -255,7 +255,7 @@ internal fun DetailChildHost(
                             )
                         },
                         onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
-                            childNav.navigateNestedDetail(itemId, itemType, addonBaseUrl)
+                            childNav.navigateNestedDetail(parentNavController, itemId, itemType, addonBaseUrl)
                         },
                         onPlayClick = parentNavController::navigateToDetailStream,
                         onPlayManuallyClick = { videoId, contentType, contentId, title, poster, backdrop, logo, season, episode, episodeName, genres, year, runtime, contentLanguage ->
@@ -324,21 +324,30 @@ private fun NavBackStackEntry.toSavedChildRoute(): String? {
 }
 
 internal fun NavHostController.navigateNestedDetail(
+    parentNavController: NavHostController,
     itemId: String,
     itemType: String,
     addonBaseUrl: String? = null
 ) {
-    val route = Screen.Detail.createRoute(itemId, itemType, addonBaseUrl)
-    // Replace any nested detail on top instead of stacking a new one:
-    // a covered detail entry keeps its ViewModel (and armed trailer
-    // idle-timer) alive, which played the previous title's trailer
-    // over this page seconds later, and Back walked
-    // detail -> detail -> home instead of detail -> home. Mirrors the
-    // parent host's onPage replace.
-    while (currentBackStack.value.lastOrNull()?.destination?.route == Screen.Detail.route) {
-        if (!popBackStack()) break
-    }
-    navigate(route)
+    // Open the target as a fresh detail in the PARENT host after
+    // destroying every detail entry on both stacks. Any detail left
+    // underneath (in this child host, or the parent-host detail that
+    // hosts this child nav) keeps its ViewModel — and its armed
+    // trailer idle-timer — alive: the previous title's trailer then
+    // starts playing over this page seconds later, and Back walks
+    // detail -> detail -> ... -> home instead of landing on Home.
+    // Popping the parent details also destroys this child host, so
+    // nothing of the old page survives. Anything left between Home
+    // and the popped details (e.g. Search) is cleared as well, so
+    // Back from the new page always lands straight on Home.
+    currentBackStack.value
+        .filter { it.destination.route == Screen.Detail.route }
+        .forEach { runCatching { popBackStack(it.id, true) } }
+    parentNavController.currentBackStack.value
+        .filter { it.destination.route == Screen.Detail.route }
+        .forEach { runCatching { parentNavController.popBackStack(it.id, true) } }
+    runCatching { parentNavController.popBackStack(Screen.Home.route, false) }
+    parentNavController.navigate(Screen.Detail.createRoute(itemId, itemType, addonBaseUrl))
 }
 
 private fun isNestedDetailRoute(route: String): Boolean = route.startsWith("detail/")
