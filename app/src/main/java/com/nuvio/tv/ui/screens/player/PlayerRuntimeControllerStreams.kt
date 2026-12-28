@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.network.NetworkResult
+import com.nuvio.tv.core.torrent.TorrentPrefetchResult
 import android.widget.Toast
 import com.nuvio.tv.R
 import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_CODES
@@ -2638,7 +2639,7 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
                         trackers,
                         titleKeys = listOf(contentId, nextVideo.id)
                     )
-                    if (warmed) warmedNextSuccesses++
+                    if (warmed == TorrentPrefetchResult.WARMED) warmedNextSuccesses++
                 }
             }
         }

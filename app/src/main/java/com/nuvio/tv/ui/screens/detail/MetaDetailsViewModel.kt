@@ -13,6 +13,7 @@ import com.nuvio.tv.core.tmdb.TmdbMetadataService
 import com.nuvio.tv.core.tmdb.TmdbMovieCollection
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.core.torrent.TorrentService
+import com.nuvio.tv.core.torrent.TorrentPrefetchResult
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.MDBListSettingsDataStore
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
@@ -1298,6 +1299,14 @@ class MetaDetailsViewModel @Inject constructor(
             warmedTorrentHashes.clear()
             failedWarmTorrentHashes.clear()
         }
+        if (isMobileTestBuild) {
+            // Open the engine now, overlapped with addon answers, so
+            // neither warming nor the first torrent Play (any torrent
+            // addon -- Torrentio, MediaFusion, Comet) pays the slow
+            // native creation later. Serialized inside
+            // TorrentService; never blocks this collector.
+            viewModelScope.launch { torrentService.warmUpEngine() }
+        }
         streamRepository.getStreamsFromAllAddons(
             type = type,
             videoId = videoId,
@@ -1335,10 +1344,15 @@ class MetaDetailsViewModel @Inject constructor(
                     trackers,
                     titleKeys = listOf(contentId, videoId)
                 )
-                if (warmed) {
-                    warmedTorrentHashes += hash
-                } else {
-                    failedWarmTorrentHashes += hash
+                when (warmed) {
+                    TorrentPrefetchResult.WARMED -> warmedTorrentHashes += hash
+                    TorrentPrefetchResult.FAILED -> failedWarmTorrentHashes += hash
+                    // Engine/playback lock was busy (or creation was
+                    // still running): retry on the next emission
+                    // instead of blacklisting this torrent -- slow
+                    // addons (MediaFusion-class) answer after the
+                    // first lock window and must still get warmed.
+                    TorrentPrefetchResult.DEFERRED -> Unit
                 }
             }
         }

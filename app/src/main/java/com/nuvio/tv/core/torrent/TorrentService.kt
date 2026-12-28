@@ -35,6 +35,22 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+/**
+ * Result of a bounded metadata-prefetch attempt. DEFERRED means the
+ * attempt never really ran (engine lock busy with playback or with
+ * engine creation, or the total time box expired while waiting) --
+ * the caller must NOT treat the torrent as bad: retry it on the
+ * next opportunity. This matters most for slow-answering addons
+ * (MediaFusion-class): their torrents used to be blacklisted from
+ * warming forever because the lock happened to be busy when their
+ * stream first landed in the pool.
+ */
+internal enum class TorrentPrefetchResult {
+    WARMED,
+    FAILED,
+    DEFERRED
+}
+
 @Singleton
 class TorrentService @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -93,7 +109,16 @@ class TorrentService @Inject constructor(
     private var currentStreamId: String? = null
     @Volatile
     private var engine: NuvioEngine? = null
+    @Volatile
     private var engineConfigurationKey: EngineConfigurationKey? = null
+
+    // Serializes engine CREATION only (playback operations keep
+    // using startMutex). Splitting creation out lets the slow
+    // native create() overlap detail-page browsing via
+    // warmUpEngine() without holding the playback lock hostage:
+    // Play and warming adds only ever wait out the remainder of an
+    // already-running creation, never start a second one.
+    private val engineInitMutex = Mutex()
     private val knownTorrentIds = mutableSetOf<String>()
 
     // Lowercase infohashes whose metadata fetch this process has
@@ -252,18 +277,23 @@ class TorrentService @Inject constructor(
      *   as the attempt was abandoned, a duplicate add later is
      *   harmless -- the engine resolves to the same torrent.
      *
-     * Returns true only when the torrent is known to the engine
-     * (already warmed or just added).
+     * Returns [TorrentPrefetchResult.WARMED] only when the torrent
+     * is known to the engine (already warmed or just added),
+     * [TorrentPrefetchResult.FAILED] when the attempt ran and the
+     * torrent/engine actually failed, and
+     * [TorrentPrefetchResult.DEFERRED] when the attempt never ran
+     * (lock busy / time box while waiting) so the caller retries
+     * later instead of blacklisting the torrent.
      */
     suspend fun prefetchMetadata(
         infoHash: String,
         trackers: List<String> = emptyList(),
         titleKeys: List<String?> = emptyList()
-    ): Boolean =
+    ): TorrentPrefetchResult =
         withContext(Dispatchers.IO) {
             withTimeoutOrNull(PREFETCH_TOTAL_TIMEOUT_MS) {
                 if (!torrentSettings.settings.first().p2pEnabled) {
-                    return@withTimeoutOrNull false
+                    return@withTimeoutOrNull TorrentPrefetchResult.FAILED
                 }
                 // Brief tryLock poll instead of a timed lock(): a
                 // timeout landing exactly as the lock is granted
@@ -275,14 +305,17 @@ class TorrentService @Inject constructor(
                     acquired = startMutex.tryLock()
                     if (!acquired) delay(PREFETCH_LOCK_POLL_MS)
                 }
-                if (!acquired) return@withTimeoutOrNull false
+                // Still busy after the poll (a playback start or the
+                // engine creation holds the lock): DEFERRED, retry on
+                // a later emission -- never blacklist for contention.
+                if (!acquired) return@withTimeoutOrNull TorrentPrefetchResult.DEFERRED
                 try {
                     val canonicalHash = canonicalInfoHash(infoHash)
                     if (canonicalHash in knownTorrentIds) {
                         metadataWarmedHashes += canonicalHash
                         recordWarmedForTitle(titleKeys, canonicalHash)
                         recordWarmedTorrent(canonicalHash)
-                        return@withTimeoutOrNull true
+                        return@withTimeoutOrNull TorrentPrefetchResult.WARMED
                     }
                     val magnetUri = buildMagnetUri(
                         canonicalHash,
@@ -297,7 +330,7 @@ class TorrentService @Inject constructor(
                         TorrentDiagnosticTag,
                         "prefetch metadata torrent=${diagnosticId(canonicalHash)}"
                     )
-                    true
+                    TorrentPrefetchResult.WARMED
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -305,12 +338,38 @@ class TorrentService @Inject constructor(
                         TorrentDiagnosticTag,
                         "prefetch metadata failed: ${diagnosticMessage(error.message)}"
                     )
-                    false
+                    TorrentPrefetchResult.FAILED
                 } finally {
                     startMutex.unlock()
                 }
-            } ?: false
+                // Whole-attempt time box expired (waiting on engine
+                // creation or a hung add): DEFERRED, not FAILED --
+                // nothing proved the torrent bad; retry later.
+            } ?: TorrentPrefetchResult.DEFERRED
         }
+
+    /**
+     * Starts engine creation in the background (detail-page open in
+     * the test build) so the slow native create() overlaps browsing
+     * and addon answers instead of landing in the first torrent
+     * Play. Creation is serialized on engineInitMutex inside
+     * ensureEngine(); this never takes the playback start mutex, so
+     * Play/warming are never blocked by the warm-up itself beyond
+     * the unavoidable wait for the shared creation to finish.
+     * Best-effort; no-op when P2P is disabled; downloads nothing.
+     */
+    suspend fun warmUpEngine() {
+        withContext(Dispatchers.IO) {
+            try {
+                if (!torrentSettings.settings.first().p2pEnabled) return@withContext
+                ensureEngine()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "torrent engine warm-up failed: ${diagnosticMessage(error.message)}")
+            }
+        }
+    }
 
     suspend fun clearCache(): TorrentCacheClearResult = withContext(Dispatchers.IO) {
         startMutex.withLock {
@@ -541,33 +600,43 @@ class TorrentService @Inject constructor(
             torrentProfile = settings.torrentProfile,
             cacheSize = settings.cacheSize
         )
+        // Fast path (lock-free read): the common case once the
+        // engine exists -- playback and warming never queue here.
         engine?.takeIf { engineConfigurationKey == configurationKey }?.let { return it }
 
-        closeEngine(engine)
-        currentCoroutineContext().ensureActive()
-        val stateDirectory = File(context.noBackupFilesDir, "nuvio-engine/state")
-        val cacheDirectory = File(context.cacheDir, "nuvio-engine")
-        check(stateDirectory.mkdirs() || stateDirectory.isDirectory) {
-            "Could not create the Nuvio Engine state directory"
-        }
-        check(cacheDirectory.mkdirs() || cacheDirectory.isDirectory) {
-            "Could not create the Nuvio Engine cache directory"
-        }
-        migrateNestedPayloadDirectory(cacheDirectory)
-        return NuvioEngine.create(
-            buildTorrentEngineConfig(
-                stateDirectory = stateDirectory,
-                cacheDirectory = cacheDirectory,
-                uploadEnabled = configurationKey.uploadEnabled,
-                torrentProfile = configurationKey.torrentProfile,
-                cacheSize = configurationKey.cacheSize,
-                memoryStorageCapacityBytes = memoryStorageCapacityBytes()
-            )
-        ).also { created ->
-            engine = created
-            engineConfigurationKey = configurationKey
-            observeEngineEvents(created)
-            Log.i(TAG, "Using Nuvio Engine ${NuvioEngine.version} (${NuvioEngine.protocolBackendVersion})")
+        return engineInitMutex.withLock {
+            // Re-check under the lock: a warm-up or another warming
+            // add may have created the engine while we waited.
+            // Creation happens exactly once per configuration.
+            engine?.takeIf { engineConfigurationKey == configurationKey }
+                ?.let { return@withLock it }
+
+            closeEngine(engine)
+            currentCoroutineContext().ensureActive()
+            val stateDirectory = File(context.noBackupFilesDir, "nuvio-engine/state")
+            val cacheDirectory = File(context.cacheDir, "nuvio-engine")
+            check(stateDirectory.mkdirs() || stateDirectory.isDirectory) {
+                "Could not create the Nuvio Engine state directory"
+            }
+            check(cacheDirectory.mkdirs() || cacheDirectory.isDirectory) {
+                "Could not create the Nuvio Engine cache directory"
+            }
+            migrateNestedPayloadDirectory(cacheDirectory)
+            NuvioEngine.create(
+                buildTorrentEngineConfig(
+                    stateDirectory = stateDirectory,
+                    cacheDirectory = cacheDirectory,
+                    uploadEnabled = configurationKey.uploadEnabled,
+                    torrentProfile = configurationKey.torrentProfile,
+                    cacheSize = configurationKey.cacheSize,
+                    memoryStorageCapacityBytes = memoryStorageCapacityBytes()
+                )
+            ).also { created ->
+                engine = created
+                engineConfigurationKey = configurationKey
+                observeEngineEvents(created)
+                Log.i(TAG, "Using Nuvio Engine ${NuvioEngine.version} (${NuvioEngine.protocolBackendVersion})")
+            }
         }
     }
 
