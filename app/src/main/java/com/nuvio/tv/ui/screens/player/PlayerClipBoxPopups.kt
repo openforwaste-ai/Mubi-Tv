@@ -52,6 +52,7 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_LABELS
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.ui.screens.stream.CinemaSource
+import com.nuvio.tv.ui.screens.stream.cinemaSources
 import java.util.Locale
 
 /**
@@ -268,11 +269,13 @@ internal fun ClipQualityPopup(
     onPickQuality: (Int?) -> Unit
 ) {
     val heights = remember(state.sourceAllStreams) {
-        state.sourceAllStreams
-            .map { it.qualityValue }
-            .filter { it > 0 }
-            .distinct()
-            .sortedDescending()
+        // Declared quality values plus heights parsed from release
+        // names: many add-ons never set qualityValue, which left the
+        // popup showing only "Auto" (screenshot evidence).
+        val fromValues = state.sourceAllStreams.map { it.qualityValue }.filter { it > 0 }
+        val fromNames = cinemaSources(state.sourceAllStreams, HashMap())
+            .map { it.height }.filter { it > 0 }
+        (fromValues + fromNames).distinct().sortedDescending()
     }
     Column {
         Text(

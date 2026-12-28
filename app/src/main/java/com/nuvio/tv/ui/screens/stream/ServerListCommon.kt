@@ -370,20 +370,22 @@ internal class ServerCuration(
  */
 internal fun curateServers(
     sources: List<CinemaSource>,
-    warmedTorrentHashes: Set<String>
+    warmedTorrentHashes: Set<String>,
+    title: String? = null
 ): ServerCuration {
+    val titleTokens = titleTokenSet(title)
+    fun effectiveScore(source: CinemaSource): Int =
+        source.serverSpeedScore(warmedTorrentHashes) - titleMismatchPenalty(source.stream, titleTokens)
     if (sources.isEmpty()) return ServerCuration(emptyList(), emptyList(), emptyMap(), emptyList())
     val byId = LinkedHashMap<String, CinemaSource>()
     for (source in sources) {
         val id = serverDedupeId(source.stream)
         val existing = byId[id]
-        if (existing == null ||
-            source.serverSpeedScore(warmedTorrentHashes) > existing.serverSpeedScore(warmedTorrentHashes)
-        ) {
+        if (existing == null || effectiveScore(source) > effectiveScore(existing)) {
             byId[id] = source
         }
     }
-    val ordered = byId.values.sortedByDescending { it.serverSpeedScore(warmedTorrentHashes) }
+    val ordered = byId.values.sortedByDescending { effectiveScore(it) }
     val numberByKey = ordered.mapIndexed { index, source -> source.key to index + 1 }.toMap()
     val hdPool = ordered.filter { it.height >= 720 }
     val hdConfident = hdPool.filter { it.isFastLoadConfident(warmedTorrentHashes) }
@@ -413,6 +415,35 @@ internal fun curateServers(
     return ServerCuration(ordered, fastLoad, numberByKey, languageGroups)
 }
 
+private val TITLE_TOKEN_STOPWORDS = setOf("the", "and", "for", "of", "a", "an", "in", "on", "at", "to")
+
+/** Significant words of a title/filename for wrong-title detection. */
+internal fun titleTokenSet(text: String?): Set<String> =
+    text.orEmpty().lowercase().split(Regex("[^a-z0-9]+"))
+        .filter { it.length >= 3 && it !in TITLE_TOKEN_STOPWORDS }
+        .toSet()
+
+/**
+ * Penalty when a stream's real filename shares no significant word
+ * with the requested title: a different film's file in a pack (or a
+ * mislabeled upload) sinks below matching servers instead of being
+ * tapped into. No filename/title words -> no penalty (coded names
+ * are left alone).
+ */
+internal fun titleMismatchPenalty(stream: Stream, titleTokens: Set<String>): Int {
+    if (titleTokens.isEmpty()) return 0
+    val fileTokens = titleTokenSet(
+        listOfNotNull(
+            stream.behaviorHints?.filename,
+            stream.clientResolve?.filename,
+            stream.name,
+            stream.title
+        ).joinToString(" ")
+    )
+    if (fileTokens.isEmpty()) return 0
+    return if (fileTokens.any { it in titleTokens }) 0 else 60
+}
+
 /** One visible server row: the source, its number and (in More-languages) its group language. */
 internal class ServerRowUi(
     val source: CinemaSource,
@@ -424,10 +455,11 @@ internal class ServerRowUi(
 internal fun curatedServerNumberFor(
     sources: List<CinemaSource>,
     warmedTorrentHashes: Set<String>,
-    current: Stream?
+    current: Stream?,
+    title: String? = null
 ): Int? {
     if (current == null || sources.isEmpty()) return null
-    val curation = curateServers(sources, warmedTorrentHashes)
+    val curation = curateServers(sources, warmedTorrentHashes, title)
     val wanted = serverDedupeId(current)
     val rep = curation.ordered.firstOrNull { serverDedupeId(it.stream) == wanted } ?: return null
     return curation.numberByKey[rep.key]

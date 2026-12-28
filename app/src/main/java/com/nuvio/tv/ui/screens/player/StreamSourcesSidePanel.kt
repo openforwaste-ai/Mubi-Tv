@@ -69,6 +69,9 @@ import com.nuvio.tv.ui.screens.stream.SourceFilterPills
 import com.nuvio.tv.ui.screens.stream.SourceListFilters
 import com.nuvio.tv.ui.screens.stream.applySourceFilters
 import com.nuvio.tv.ui.screens.stream.cinemaSources
+import com.nuvio.tv.ui.screens.stream.curateServers
+import com.nuvio.tv.ui.screens.stream.MAX_STANDARD_SERVERS
+import com.nuvio.tv.ui.screens.stream.ServerRowUi
 
 @Composable
 internal fun StreamSourcesSidePanel(
@@ -102,9 +105,9 @@ internal fun StreamSourcesSidePanel(
     // Standard <= 25 fastest-first, More-languages verified-only in
     // per-language groups). Off (classic player) the raw pool keeps
     // its user filters.
-    val curation = remember(allPanelSources, uiState.warmedTorrentHashes) {
+    val curation = remember(allPanelSources, uiState.warmedTorrentHashes, uiState.title) {
         if (showServerTabs) {
-            curateServers(allPanelSources, uiState.warmedTorrentHashes)
+            curateServers(allPanelSources, uiState.warmedTorrentHashes, uiState.title)
         } else {
             null
         }
@@ -127,8 +130,12 @@ internal fun StreamSourcesSidePanel(
         } else {
             when (effectiveServerTab) {
                 ServerTab.FASTLOAD ->
-                    curation.fastLoad.map { source ->
-                        ServerRowUi(source, curation.numberByKey[source.key] ?: 1, null)
+                    // Numbered within this tab (1..10), like More-languages
+                    // numbers within its groups: gaps (1, 8, 13...) read as
+                    // the old 1000+ pool. The player pill keeps the main
+                    // (Standard) number for the same server.
+                    curation.fastLoad.mapIndexed { index, source ->
+                        ServerRowUi(source, index + 1, null)
                     }
                 ServerTab.STANDARD ->
                     curation.ordered.take(MAX_STANDARD_SERVERS).map { source ->

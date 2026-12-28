@@ -1116,12 +1116,14 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 val fromFiltered = curatedServerNumberFor(
                     cinemaSources(state.sourceFilteredStreams, HashMap()),
                     state.warmedTorrentHashes,
-                    current
+                    current,
+                    state.title
                 )
                 fromFiltered ?: curatedServerNumberFor(
                     cinemaSources(state.sourceAllStreams, HashMap()),
                     state.warmedTorrentHashes,
-                    current
+                    current,
+                    state.title
                 )
             }
             Row(
@@ -1590,11 +1592,13 @@ private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Uni
         curatedServerNumberFor(
             cinemaSources(state.sourceFilteredStreams.ifEmpty { state.sourceAllStreams }, HashMap()),
             state.warmedTorrentHashes,
-            current
+            current,
+            state.title
         ) ?: curatedServerNumberFor(
             cinemaSources(state.sourceAllStreams, HashMap()),
             state.warmedTorrentHashes,
-            current
+            current,
+            state.title
         )
     }
     val label = serverNumber?.let { "Server $it" }
