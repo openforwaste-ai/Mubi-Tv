@@ -2369,6 +2369,7 @@ fun PlayerScreen(
                     onPlayNextBestSource = { viewModel.onEvent(PlayerEvent.OnForgetRememberedStream) },
                     showServerTabs = useCustomPlayer,
                     originalLanguageCode = viewModel.controller.contentLanguage,
+                    expectedRuntimeMinutes = viewModel.controller.expectedRuntimeMinutesForCurrent(),
                     modifier = if (touchWindowed) Modifier.align(Alignment.BottomEnd)
                         else Modifier.align(Alignment.CenterEnd)
                 )

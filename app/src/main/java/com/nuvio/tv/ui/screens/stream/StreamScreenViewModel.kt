@@ -1085,7 +1085,8 @@ class StreamScreenViewModel @Inject constructor(
                         preferBingeGroupInSelection = true,
                         bingeGroupOnly = true,
                         maxQuality = playerSettings.streamAutoPlayMaxQuality,
-                        maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
+                        maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
+                        expectedRuntimeMinutes = expectedRuntimeMinutes()
                     )
                 } else null
                 // No usable binge group (typical for addons that do not send
@@ -1185,7 +1186,8 @@ class StreamScreenViewModel @Inject constructor(
                         maxQuality = playerSettings.streamAutoPlayMaxQuality,
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
                         audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage,
-                        warmedInfoHashes = warmedInfoHashes
+                        warmedInfoHashes = warmedInfoHashes,
+                        expectedRuntimeMinutes = expectedRuntimeMinutes()
                     )
                     // The probe runs on a partial pool (some addons may not
                     // have responded yet): never lock in — or even start the
@@ -1294,7 +1296,8 @@ class StreamScreenViewModel @Inject constructor(
                         maxQuality = playerSettings.streamAutoPlayMaxQuality,
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
                         audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage,
-                        warmedInfoHashes = warmedInfoHashes
+                        warmedInfoHashes = warmedInfoHashes,
+                        expectedRuntimeMinutes = expectedRuntimeMinutes()
                     )
                 }
                 if (selectedAutoPlayStream != null) {
@@ -1539,7 +1542,8 @@ class StreamScreenViewModel @Inject constructor(
                                     selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
                                     preferredBingeGroup = persistedBingeGroup,
                                     preferBingeGroupInSelection = true,
-                                    bingeGroupOnly = true
+                                    bingeGroupOnly = true,
+                                    expectedRuntimeMinutes = expectedRuntimeMinutes()
                                 )
                                 if (earlyMatch != null) {
                                     resolvedAutoPlayTarget = true
@@ -1984,6 +1988,9 @@ class StreamScreenViewModel @Inject constructor(
         }
     }
 
+    private fun expectedRuntimeMinutes(): Int? =
+        _uiState.value.runtime?.takeIf { it > 0 } ?: runtime?.takeIf { it > 0 }
+
     private fun extractRuntimeMinutes(meta: Meta): Int? {
         if (season != null && episode != null) {
             return meta.videos.firstOrNull { it.season == season && it.episode == episode }?.runtime
@@ -2298,7 +2305,8 @@ class StreamScreenViewModel @Inject constructor(
             selectedPlugins = settings.streamAutoPlaySelectedPlugins,
             maxQuality = settings.streamAutoPlayMaxQuality,
             maxSizeMb = settings.streamAutoPlayMaxSizeMb,
-            audioLanguages = settings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage
+            audioLanguages = settings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage,
+            expectedRuntimeMinutes = expectedRuntimeMinutes()
         )
     }
 

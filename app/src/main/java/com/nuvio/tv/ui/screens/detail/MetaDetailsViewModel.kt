@@ -1337,8 +1337,8 @@ class MetaDetailsViewModel @Inject constructor(
                 .filter {
                     val hash = it.getEffectiveInfoHash()?.lowercase()
                     hash != null && hash !in warmedTorrentHashes && hash !in failedWarmTorrentHashes &&
-                        (!isMobileTestBuild || (!it.isTrailerOrSampleLike() &&
-                            !Hevc10BitGate.isBlockedStream(it)))
+                        (!it.isTrailerOrSampleLike() &&
+                            (!isMobileTestBuild || !Hevc10BitGate.isBlockedStream(it)))
                 }
                 .sortedWith(
                     compareByDescending<Stream> {

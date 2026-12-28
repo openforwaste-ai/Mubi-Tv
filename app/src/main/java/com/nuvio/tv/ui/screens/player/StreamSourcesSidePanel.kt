@@ -85,6 +85,7 @@ internal fun StreamSourcesSidePanel(
     onPlayNextBestSource: (() -> Unit)? = null,
     showServerTabs: Boolean = false,
     originalLanguageCode: String? = null,
+    expectedRuntimeMinutes: Int? = null,
     modifier: Modifier = Modifier
 ) {
     val isRtl = isRtlLayout()
@@ -124,7 +125,8 @@ internal fun StreamSourcesSidePanel(
                 allPanelSources,
                 uiState.warmedTorrentHashes,
                 uiState.title,
-                originalLanguageCode
+                originalLanguageCode,
+                expectedRuntimeMinutes
             )
         } else {
             null

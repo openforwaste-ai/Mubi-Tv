@@ -31,6 +31,8 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_MULTI_LABEL
 import com.nuvio.tv.core.player.WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
+import com.nuvio.tv.core.player.isRuntimeMismatched
+import com.nuvio.tv.core.player.isTrailerOrSampleLike
 import com.nuvio.tv.core.player.streamSizeBytesOrNull
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.StreamDebridCacheState
@@ -370,7 +372,8 @@ internal fun curateServers(
     sources: List<CinemaSource>,
     warmedTorrentHashes: Set<String>,
     title: String? = null,
-    originalLanguageCode: String? = null
+    originalLanguageCode: String? = null,
+    expectedRuntimeMinutes: Int? = null
 ): ServerCuration {
     val originalCode = normalizeOriginalAudioLanguageCode(originalLanguageCode)
     val titleTokens = titleTokenSet(title)
@@ -389,7 +392,21 @@ internal fun curateServers(
         }
     }
     val ranked = byId.values.sortedByDescending { effectiveScore(it) }
-    val ordered = ranked
+    // Never list trailers, sub-480p files or runtime-mismatched
+    // uploads while plausible alternatives exist. Unknown
+    // resolution/runtime is kept (cannot prove it bad); if the
+    // filters would empty the list, the full ranked pool stands.
+    val filteredRanked = ranked
+        .filterNot { it.stream.isTrailerOrSampleLike() }
+        .filterNot { it.height in 1..479 }
+        .let { pool ->
+            if (expectedRuntimeMinutes != null && expectedRuntimeMinutes > 0) {
+                pool.filterNot { it.stream.isRuntimeMismatched(expectedRuntimeMinutes) }
+            } else {
+                pool
+            }
+        }
+    val ordered = filteredRanked.ifEmpty { ranked }
     val numberByKey = ordered.mapIndexed { index, source -> source.key to index + 1 }.toMap()
     val hdPool = ordered.filter { it.height >= 720 }
     val hdConfident = hdPool.filter { it.isFastLoadConfident(warmedTorrentHashes) }
@@ -480,10 +497,16 @@ internal fun curatedServerNumberFor(
     sources: List<CinemaSource>,
     warmedTorrentHashes: Set<String>,
     current: Stream?,
-    title: String? = null
+    title: String? = null,
+    expectedRuntimeMinutes: Int? = null
 ): Int? {
     if (current == null || sources.isEmpty()) return null
-    val curation = curateServers(sources, warmedTorrentHashes, title)
+    val curation = curateServers(
+        sources,
+        warmedTorrentHashes,
+        title,
+        expectedRuntimeMinutes = expectedRuntimeMinutes
+    )
     val wanted = serverDedupeId(current)
     val rep = curation.ordered.firstOrNull { serverDedupeId(it.stream) == wanted } ?: return null
     return curation.numberByKey[rep.key]

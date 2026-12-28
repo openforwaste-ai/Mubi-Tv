@@ -987,6 +987,9 @@ internal fun PlayerRuntimeController.clearDesiredAudioRollback() {
     desiredRollbackStreamKey = null
 }
 
+internal fun PlayerRuntimeController.expectedRuntimeMinutesForCurrent(): Int? =
+    _uiState.value.episodes.firstOrNull { it.id == currentVideoId }?.runtime?.takeIf { it > 0 }
+
 internal fun PlayerRuntimeController.warmPriorityLanguageCandidates(pool: List<Stream>) {
     if (pool.isEmpty()) return
     if (priorityWarmJob?.isActive == true) return
@@ -1222,7 +1225,8 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                 maxSizeMb = desiredPlayerSettings.streamAutoPlayMaxSizeMb,
                 audioLanguages = ranked,
                 originalAudioLanguage = contentLanguage,
-                warmedInfoHashes = warmedHashes
+                warmedInfoHashes = warmedHashes,
+                expectedRuntimeMinutes = expectedRuntimeMinutesForCurrent()
             ) ?: StreamAutoPlaySelector.selectAutoPlayStream(
                 streams = ordered,
                 mode = StreamAutoPlayMode.REGEX_MATCH,
@@ -1235,7 +1239,8 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                 maxSizeMb = 0L,
                 audioLanguages = ranked,
                 originalAudioLanguage = contentLanguage,
-                warmedInfoHashes = warmedHashes
+                warmedInfoHashes = warmedHashes,
+                expectedRuntimeMinutes = expectedRuntimeMinutesForCurrent()
             )
         }
         val matchedCandidate = desiredTiers.firstNotNullOfOrNull { pickDesiredFrom(it) }

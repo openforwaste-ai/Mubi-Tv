@@ -97,6 +97,74 @@ internal fun Stream.matchesStreamConstraints(maxQuality: String, maxSizeMb: Long
  * quality/size limit are shown (unknown size/quality still passes).
  * No fallback — when nothing fits, the list is simply empty.
  */
+private val DURATION_HOURS_MINUTES_REGEX = Regex("""(?i)(\d{1,2})\s*h(?:ours?)?\s*(\d{1,2})\s*m(?:in(?:utes?)?)?\b""")
+private val DURATION_COLON_REGEX = Regex("""(\d{1,2}):([0-5]\d):([0-5]\d)(?![\d:])""")
+private val DURATION_MINUTES_REGEX = Regex("""(?i)(\d{2,4})\s*(?:min|mins|minutes)\b""")
+
+/** Runtime hinted in release text ("1h45m", "105min", "1:45:00"), in minutes. */
+internal fun parseDurationHintMinutes(text: String): Int? {
+    DURATION_HOURS_MINUTES_REGEX.find(text)?.let { m ->
+        val h = m.groupValues[1].toIntOrNull() ?: return@let
+        val min = m.groupValues[2].toIntOrNull() ?: return@let
+        val total = h * 60 + min
+        if (min < 60 && total in 5..800) return total
+    }
+    DURATION_COLON_REGEX.find(text)?.let { m ->
+        val h = m.groupValues[1].toIntOrNull() ?: return@let
+        val min = m.groupValues[2].toIntOrNull() ?: return@let
+        val total = h * 60 + min
+        if (total in 5..800) return total
+    }
+    DURATION_MINUTES_REGEX.find(text)?.let { m ->
+        val total = m.groupValues[1].toIntOrNull() ?: return@let
+        if (total in 10..800) return total
+    }
+    return null
+}
+
+private fun Stream.streamRankingText(): String = listOfNotNull(
+    behaviorHints?.filename,
+    clientResolve?.filename,
+    name,
+    title,
+    description,
+    quality
+).joinToString(" ")
+
+private fun declaredResolutionOf(text: String, stream: Stream): Int =
+    maxOf(stream.streamQualityValueOrNull() ?: 0, StreamRankingFacts.parse(text).resolution)
+
+/** Declared resolution (640p+ labels count as written; CAM adjustment not applied). */
+internal fun Stream.declaredResolutionValue(): Int = declaredResolutionOf(streamRankingText(), this)
+
+internal fun Stream.isBelow480Declared(): Boolean = declaredResolutionValue() in 1..479
+
+/**
+ * True when this file clearly is not the title (wrong/short upload):
+ * its hinted runtime differs grossly from the title's runtime, or
+ * (no hint) a >=720p file is far too small to contain the title at
+ * any plausible bitrate. Tolerances are generous -- CAM prints and
+ * other sources trimming a few minutes (or longer cuts adding some)
+ * still pass; only gross mismatches (a 34-minute file for a
+ * 105-minute movie) are rejected. Nothing is hardcoded per title:
+ * the expected runtime always comes from the title's own metadata.
+ */
+internal fun Stream.isRuntimeMismatched(expectedMinutes: Int): Boolean {
+    if (expectedMinutes <= 0) return false
+    val text = streamRankingText()
+    val hint = parseDurationHintMinutes(text)
+    if (hint != null) {
+        val slackLow = maxOf(12.0, expectedMinutes * 0.18)
+        val slackHigh = maxOf(20.0, expectedMinutes * 0.25)
+        return hint < expectedMinutes - slackLow || hint > expectedMinutes + slackHigh
+    }
+    val size = streamSizeBytesOrNull() ?: return false
+    if (declaredResolutionOf(text, this) < 720) return false
+    // 0.6 Mbps floor: generous to legit heavily-compressed HD.
+    val minBytes = expectedMinutes.toLong() * 60L * 600_000L / 8L
+    return size < minBytes
+}
+
 internal fun List<Stream>.filterByStreamConstraints(maxQuality: String, maxSizeMb: Long): List<Stream> {
     if (maxQuality.equals("ANY", ignoreCase = true) && maxSizeMb <= 0L) return this
     return filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
@@ -1008,6 +1076,7 @@ object StreamAutoPlaySelector {
         audioLanguages: List<String> = emptyList(),
         originalAudioLanguage: String? = null,
         warmedInfoHashes: Set<String> = emptySet(),
+        expectedRuntimeMinutes: Int? = null,
         // Test build (default there): torrent-only P2P streams rank
         // behind every direct stream at the same regex level and are
         // picked only when no direct stream fits -- a torrent pick has
@@ -1096,11 +1165,7 @@ object StreamAutoPlaySelector {
         // probe lock, the final pick and FIRST_STREAM alike, since
         // all read this pool. If everything is trailer-like the
         // pool is kept unchanged rather than playing nothing.
-        val trailerFilteredPool = if (preferDirectOverTorrentOnly) {
-            cappedPool.filterNot { it.isTrailerOrSampleLike() }.ifEmpty { cappedPool }
-        } else {
-            cappedPool
-        }
+        val trailerFilteredPool = cappedPool.filterNot { it.isTrailerOrSampleLike() }.ifEmpty { cappedPool }
         // Test build on a device proven unable to decode HEVC
         // 10-bit (decoder list, or a MediaCodec failure learned
         // this session): those streams die at the decoder, so
@@ -1111,11 +1176,20 @@ object StreamAutoPlaySelector {
         } else {
             trailerFilteredPool
         }
-        val selectionPool = if (preferDirectOverTorrentOnly) {
-            hevcFilteredPool.filterNot { Hevc10BitGate.isLearnedFailedName(it) }
-                .ifEmpty { hevcFilteredPool }
+        // Never autoplay sub-480p files or runtime-mismatched uploads
+        // (wrong/short files) while a plausible alternative exists.
+        // Unknown resolution/runtime is kept: cannot prove it bad.
+        val sdFilteredPool = hevcFilteredPool.filterNot { it.isBelow480Declared() }.ifEmpty { hevcFilteredPool }
+        val runtimeFilteredPool = if (expectedRuntimeMinutes != null && expectedRuntimeMinutes > 0) {
+            sdFilteredPool.filterNot { it.isRuntimeMismatched(expectedRuntimeMinutes) }.ifEmpty { sdFilteredPool }
         } else {
-            hevcFilteredPool
+            sdFilteredPool
+        }
+        val selectionPool = if (preferDirectOverTorrentOnly) {
+            runtimeFilteredPool.filterNot { Hevc10BitGate.isLearnedFailedName(it) }
+                .ifEmpty { runtimeFilteredPool }
+        } else {
+            runtimeFilteredPool
         }
 
         return when (mode) {

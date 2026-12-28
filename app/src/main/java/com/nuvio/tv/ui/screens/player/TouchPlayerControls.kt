@@ -1125,13 +1125,15 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     cinemaSources(state.sourceFilteredStreams, HashMap()),
                     state.warmedTorrentHashes,
                     current,
-                    state.title
+                    state.title,
+                    viewModel.controller.expectedRuntimeMinutesForCurrent()
                 )
                 fromFiltered ?: curatedServerNumberFor(
                     cinemaSources(state.sourceAllStreams, HashMap()),
                     state.warmedTorrentHashes,
                     current,
-                    state.title
+                    state.title,
+                    viewModel.controller.expectedRuntimeMinutesForCurrent()
                 )
             }
             Row(
@@ -1601,12 +1603,14 @@ private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Uni
             cinemaSources(state.sourceFilteredStreams.ifEmpty { state.sourceAllStreams }, HashMap()),
             state.warmedTorrentHashes,
             current,
-            state.title
+            state.title,
+            viewModel.controller.expectedRuntimeMinutesForCurrent()
         ) ?: curatedServerNumberFor(
             cinemaSources(state.sourceAllStreams, HashMap()),
             state.warmedTorrentHashes,
             current,
-            state.title
+            state.title,
+            viewModel.controller.expectedRuntimeMinutesForCurrent()
         )
     }
     val label = serverNumber?.let { "Server $it" }

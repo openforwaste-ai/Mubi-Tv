@@ -8,6 +8,8 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import com.nuvio.tv.core.player.isRuntimeMismatched
+import com.nuvio.tv.core.player.isTrailerOrSampleLike
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -134,13 +136,29 @@ internal fun CinemaStreamPage(
         sourcesOf = streams
     }
     val narrowed = !sourceFilters.isDefault && !serverTabsMode
-    val shown = remember(sources, sourceFilters, serverTab, serverTabsMode) {
+    val shown = remember(sources, sourceFilters, serverTab, serverTabsMode, state.runtime) {
+        // Never list trailers, sub-480p files or runtime-mismatched
+        // uploads while plausible alternatives exist (unknown
+        // resolution/runtime kept -- cannot prove bad); if that
+        // would empty the list, the full pool stands.
+        val pool = sources
+            .filterNot { it.stream.isTrailerOrSampleLike() }
+            .filterNot { it.height in 1..479 }
+            .let { list ->
+                val expected = state.runtime
+                if (expected != null && expected > 0) {
+                    list.filterNot { it.stream.isRuntimeMismatched(expected) }
+                } else {
+                    list
+                }
+            }
+            .ifEmpty { sources }
         if (!serverTabsMode) {
-            sources.applySourceFilters(sourceFilters)
+            pool.applySourceFilters(sourceFilters)
         } else when (serverTab) {
-            ServerTab.FASTLOAD -> sources.filter { it.isServerFastLoadReady(emptySet()) }
-            ServerTab.STANDARD -> sources
-            ServerTab.MORE_LANGUAGES -> sources.groupedByServerLanguage()
+            ServerTab.FASTLOAD -> pool.filter { it.isServerFastLoadReady(emptySet()) }
+            ServerTab.STANDARD -> pool
+            ServerTab.MORE_LANGUAGES -> pool.groupedByServerLanguage()
         }
     }
     val serverNumbers = remember(sources) {
