@@ -312,30 +312,6 @@ class TorrentService @Inject constructor(
             } ?: false
         }
 
-    /**
-     * Creates the torrent engine in the background (test-build
-     * startup warm-up): engine creation (native session init, DHT
-     * bootstrap, resume load) takes seconds and otherwise lands in
-     * the critical path of the first Torrentio play of a session --
-     * the "loading P2P stream engine" stall. Best-effort and
-     * serialized on the same start mutex as playback starts, so a
-     * Play that arrives mid-warm-up simply waits for the one shared
-     * creation instead of racing a second one. No-op when P2P is
-     * disabled; downloads nothing (no torrent is added).
-     */
-    suspend fun warmUpEngine() {
-        withContext(Dispatchers.IO) {
-            try {
-                if (!torrentSettings.settings.first().p2pEnabled) return@withContext
-                startMutex.withLock { ensureEngine() }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                Log.w(TAG, "torrent engine warm-up failed: ${diagnosticMessage(error.message)}")
-            }
-        }
-    }
-
     suspend fun clearCache(): TorrentCacheClearResult = withContext(Dispatchers.IO) {
         startMutex.withLock {
             check(_state.value !is TorrentState.Streaming && _state.value !is TorrentState.Connecting) {

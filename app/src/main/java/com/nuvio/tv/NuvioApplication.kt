@@ -33,7 +33,6 @@ import okio.Path.Companion.toOkioPath
 import com.nuvio.tv.core.diagnostics.SentryInitializer
 import com.nuvio.tv.core.image.StaleWhileRevalidateCacheStrategy
 import com.nuvio.tv.core.runtime.PluginRuntimeHooks
-import com.nuvio.tv.core.torrent.TorrentService
 import com.nuvio.tv.core.sync.androidtv.AndroidTvChannelSyncService
 import com.nuvio.tv.core.network.IPv4FirstDns
 import com.nuvio.tv.core.network.NoDelaySocketFactory
@@ -49,7 +48,6 @@ import com.nuvio.tv.data.mediaserver.plex.PlexArtworkSigner
 import com.nuvio.tv.data.mediaserver.silo.SiloArtworkInterceptor
 import com.nuvio.tv.data.mediaserver.silo.SiloArtworkRefresher
 import com.nuvio.tv.data.simkl.SimklAnimeIdPreferenceHolder
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.screens.home.HomeCatalogPrefetcher
 import com.nuvio.tv.ui.screens.settings.MemoryBudget
 import dagger.Lazy
@@ -76,7 +74,6 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var pluginManager: com.nuvio.tv.core.plugin.PluginManager
     @Inject lateinit var addonPreferences: AddonPreferences
     @Inject lateinit var serverRepository: ServerRepository
-    @Inject lateinit var torrentService: Lazy<TorrentService>
 
     /**
      * One-time disable of the seeded PenguPlay Jellyfin connection
@@ -206,24 +203,6 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
                 if (activity is MainActivity) {
                     appStartupScope.launch { homeCatalogPrefetcher.get().startIfNeeded() }
                     appStartupScope.launch { serverUserStateProjection.get().start() }
-                    // Test build: create the torrent engine in the
-                    // background at startup so the first Torrentio
-                    // play of a session never pays engine creation
-                    // ("loading P2P stream engine") in its critical
-                    // path. Best-effort; warmUpEngine no-ops when P2P
-                    // is disabled and cannot stall playback (shared
-                    // start mutex, IO dispatcher).
-                    if (isMobileTestBuild) {
-                        appStartupScope.launch {
-                            runCatching { torrentService.get().warmUpEngine() }
-                                .onFailure {
-                                    android.util.Log.w(
-                                        "NuvioApplication",
-                                        "Torrent engine warm-up failed: ${it.message}"
-                                    )
-                                }
-                        }
-                    }
                 }
             }
             override fun onActivityStarted(activity: Activity) = Unit
