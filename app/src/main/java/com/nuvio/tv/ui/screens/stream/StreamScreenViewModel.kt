@@ -1132,10 +1132,14 @@ class StreamScreenViewModel @Inject constructor(
                     // grace window for — a stream outside the quality/size
                     // caps, or an oversized early arrival would win over a
                     // within-cap stream from a slower addon.
-                    if (probe != null && probe.matchesStreamConstraints(
+                    if (probe != null && (probe.matchesStreamConstraints(
                             playerSettings.streamAutoPlayMaxQuality,
                             playerSettings.streamAutoPlayMaxSizeMb
-                        )
+                        ) || (isMobileTestBuild && probe.isTorrent() &&
+                            probe.getEffectiveInfoHash()?.lowercase() in warmedInfoHashes &&
+                            probe.matchesStreamConstraints(
+                                playerSettings.streamAutoPlayMaxQuality, 0L
+                            )))
                     ) {
                         // Test build: a torrent-only probe must neither lock
                         // in early nor start the grace window -- playing it
@@ -1164,14 +1168,17 @@ class StreamScreenViewModel @Inject constructor(
                         // answered it, this search has not landed it
                         // yet): briefly holding the instant lock lets
                         // it arrive and win, instead of locking a
-                        // slow direct stream sight-unseen. Bounded.
+                        // slow direct stream sight-unseen. Bounded at
+                        // ~6s: the warmed torrent's addon answer is
+                        // normally already in the shared session cache,
+                        // so this only bridges a slow addon landing.
                         val deferForWarmedTorrent = isMobileTestBuild && !probe.isTorrent() &&
                             warmedTitleInfoHashes.isNotEmpty() &&
                             allStreams.none {
                                 it.isTorrent() &&
                                     it.getEffectiveInfoHash()?.lowercase() in warmedTitleInfoHashes
                             } &&
-                            android.os.SystemClock.elapsedRealtime() - searchStartedAtMs < 3_000L
+                            android.os.SystemClock.elapsedRealtime() - searchStartedAtMs < 6_000L
                         val deferProbe = deferTorrentProbe || deferSubHdProbe || deferForWarmedTorrent
                         if (!deferProbe && (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe) ||
                             (isMobileTestBuild && StreamAutoPlaySelector.isTopQualityForEarlyPlay(
@@ -2258,7 +2265,12 @@ class StreamScreenViewModel @Inject constructor(
                     installedAddonNames = autoPlayInstalledAddonNames,
                     triedKeys = triedKeys,
                     failedAddonName = failed.addonName,
-                    failedInfoHash = failed.getEffectiveInfoHash()
+                    failedInfoHash = failed.getEffectiveInfoHash(),
+                    warmedInfoHashes = if (isMobileTestBuild) {
+                        torrentService.warmedInfoHashesSnapshot()
+                    } else {
+                        emptySet()
+                    }
                 )?.also { next ->
                     Log.i(
                         TAG,

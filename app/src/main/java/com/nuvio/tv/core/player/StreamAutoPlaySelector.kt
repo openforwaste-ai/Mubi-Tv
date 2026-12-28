@@ -360,10 +360,31 @@ object StreamAutoPlaySelector {
     private fun bestMatchComparatorFor(
         audioLanguages: List<String>,
         originalAudioLanguage: String? = null,
-        warmedInfoHashes: Set<String> = emptySet()
+        warmedInfoHashes: Set<String> = emptySet(),
+        warmedBeforeSizeLimit: Boolean = false
     ): Comparator<BestMatchCandidate> =
         if (audioLanguages.isEmpty() && warmedInfoHashes.isEmpty()) {
             bestMatchComparator
+        } else if (warmedBeforeSizeLimit) {
+            // Test build: a warmed torrent's metadata wait is already
+            // paid, so at the same tier/resolution it outranks even a
+            // within-size-limit direct stream -- the size limit is a
+            // download-quality preference, not worth a minute of
+            // failed direct attempts (manual warmed picks start in
+            // seconds). Resolution still dominates.
+            compareByDescending<BestMatchCandidate> { it.tier }
+                .thenByDescending { it.effectiveResolution }
+                .thenByDescending { if (it.stream.isWarmedTorrent(warmedInfoHashes)) 1 else 0 }
+                .thenByDescending { if (it.withinSizeLimit) 1 else 0 }
+                .thenByDescending { if (it.isHls) 1 else 0 }
+                .thenByDescending { it.releaseRank }
+                .thenByDescending { audioLanguageScore(it.languages, audioLanguages, originalAudioLanguage) }
+                .thenByDescending { it.audioRank }
+                .thenByDescending { it.codecRank }
+                .thenByDescending { it.visualRank }
+                .thenByDescending { it.seeds }
+                .thenByDescending { it.sizeBytes }
+                .thenBy { it.originalIndex }
         } else {
             compareByDescending<BestMatchCandidate> { it.tier }
                 .thenByDescending { it.effectiveResolution }
@@ -852,7 +873,20 @@ object StreamAutoPlaySelector {
         // an oversized stream the user explicitly capped out. Streams
         // with unknown size/quality still pass the caps.
         val selectionPool = if (maxQuality != "ANY" || maxSizeMb > 0L) {
-            candidateStreams.filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
+            candidateStreams.filter { stream ->
+                stream.matchesStreamConstraints(maxQuality, maxSizeMb) ||
+                    // Test build: a warmed torrent (metadata already
+                    // fetched on the detail page) is exempt from the
+                    // size cap -- the cap exists to skip oversized
+                    // releases that open slowly, but a warmed torrent
+                    // opens in seconds; filtering it out left autoplay
+                    // walking slow direct streams while the same
+                    // torrent tapped manually started right away.
+                    // The quality cap still applies.
+                    (preferDirectOverTorrentOnly &&
+                        stream.isWarmedTorrent(warmedInfoHashes) &&
+                        stream.matchesStreamConstraints(maxQuality, 0L))
+            }
         } else {
             candidateStreams
         }
@@ -889,7 +923,12 @@ object StreamAutoPlaySelector {
                         stream.toBestMatchCandidate(index, maxSizeMb) to
                             matchesAutoPlayRegex(stream, regexPattern)
                     }
-                val ranking = bestMatchComparatorFor(audioLanguages, originalAudioLanguage, warmedInfoHashes)
+                val ranking = bestMatchComparatorFor(
+                    audioLanguages,
+                    originalAudioLanguage,
+                    warmedInfoHashes,
+                    warmedBeforeSizeLimit = preferDirectOverTorrentOnly
+                )
                 val pairRanking = Comparator<Pair<BestMatchCandidate, Boolean>> { left, right ->
                     ranking.compare(left.first, right.first)
                 }

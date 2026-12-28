@@ -116,21 +116,35 @@ class TorrentService @Inject constructor(
         ConcurrentHashMap<String, MutableSet<String>>()
 
     private fun normalizeTitleKey(titleKey: String?): String? =
-        titleKey?.trim()?.lowercase()?.removePrefix("tmdb:")?.takeIf { it.isNotBlank() }
+        titleKey?.trim()?.lowercase()?.removePrefix("tmdb:")?.removePrefix("imdb:")
+            ?.takeIf { it.isNotBlank() }
 
     private fun recordWarmedForTitle(titleKeys: List<String?>, canonicalHash: String) {
         titleKeys.forEach { key ->
             normalizeTitleKey(key)?.let { normalized ->
-                warmedHashesByTitle
-                    .computeIfAbsent(normalized) {
-                        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
-                    } += canonicalHash
+                // Also record the base id (before any ":season:episode"
+                // suffix) so a videoId-form key ("tt123:1:1") and a
+                // contentId-form key ("tt123") for the same title meet
+                // regardless of which form each screen passes.
+                listOf(normalized, normalized.substringBefore(":"))
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .forEach { recordedKey ->
+                        warmedHashesByTitle
+                            .computeIfAbsent(recordedKey) {
+                                Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+                            } += canonicalHash
+                    }
             }
         }
     }
 
-    fun warmedInfoHashesForTitle(titleKey: String?): Set<String> =
-        normalizeTitleKey(titleKey)?.let { warmedHashesByTitle[it]?.toSet() } ?: emptySet()
+    fun warmedInfoHashesForTitle(titleKey: String?): Set<String> {
+        val normalized = normalizeTitleKey(titleKey) ?: return emptySet()
+        return warmedHashesByTitle[normalized]?.toSet()
+            ?: warmedHashesByTitle[normalized.substringBefore(":")]?.toSet()
+            ?: emptySet()
+    }
 
     // Bounded warm-metadata ledger for test-build prefetch. The
     // metadata itself stays in the engine's binary resume files --

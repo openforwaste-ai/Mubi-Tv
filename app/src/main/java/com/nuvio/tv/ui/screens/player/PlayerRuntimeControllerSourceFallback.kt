@@ -26,6 +26,18 @@ import kotlinx.coroutines.launch
 // short budget, so dead links still hand over fast.
 private const val TORRENT_STARTUP_TIMEOUT_MS = 20_000L
 
+// Test-build direct-link first-frame budgets. Healthy direct streams
+// show a first frame within a few seconds on the test device, so the
+// configured 20s budget only ever burns on dead/slow links -- times
+// several fallback sources that is the minute-long start (the
+// Ramayana case: direct after direct timing out while the warmed
+// Torrentio that starts in seconds was never reached). The primary
+// attempt keeps a little more room; retries fail over fast, and the
+// ladder's first retry is the warmed torrent, not another slow
+// direct (see the jump in nextSourceFallbackCandidate).
+private const val DIRECT_STARTUP_TIMEOUT_FIRST_MS = 12_000L
+private const val DIRECT_STARTUP_TIMEOUT_RETRY_MS = 8_000L
+
 private const val SOURCE_FALLBACK_POLL_SAFETY_COUNT = 360
 private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
 
@@ -51,10 +63,18 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
             if (hasRenderedFirstFrame || currentStreamUrl != url) return@launch
             if (_uiState.value.error != null || isInBackground) return@launch
             val isTorrentStart = _uiState.value.isTorrentStream || isTorrentStream
-            effectiveTimeoutMs = if (isMobileTestBuild && isTorrentStart) {
-                maxOf(baseTimeoutMs, TORRENT_STARTUP_TIMEOUT_MS)
-            } else {
-                baseTimeoutMs
+            effectiveTimeoutMs = when {
+                isMobileTestBuild && isTorrentStart ->
+                    maxOf(baseTimeoutMs, TORRENT_STARTUP_TIMEOUT_MS)
+                // Test-build direct links: fail over fast (see the
+                // DIRECT_STARTUP_TIMEOUT_* constants) instead of
+                // burning the full configured budget per source.
+                isMobileTestBuild -> minOf(
+                    baseTimeoutMs,
+                    if (sourceFallbackAttempts == 0) DIRECT_STARTUP_TIMEOUT_FIRST_MS
+                    else DIRECT_STARTUP_TIMEOUT_RETRY_MS
+                )
+                else -> baseTimeoutMs
             }
             if (android.os.SystemClock.elapsedRealtime() - startedAtMs >= effectiveTimeoutMs) break
         }
@@ -306,9 +326,10 @@ internal fun nextSourceFallbackCandidate(
         maxSizeMb: Long,
         regexPattern: String,
         mode: StreamAutoPlayMode,
-        source: StreamAutoPlaySource
+        source: StreamAutoPlaySource,
+        pool: List<Stream> = untried
     ): Stream? = StreamAutoPlaySelector.selectAutoPlayStream(
-        streams = untried,
+        streams = pool,
         mode = mode,
         regexPattern = regexPattern,
         source = source,
@@ -321,6 +342,43 @@ internal fun nextSourceFallbackCandidate(
         originalAudioLanguage = originalAudioLanguage,
         warmedInfoHashes = warmedInfoHashes
     )
+    // Test build, before the ranked ladder: a torrent whose metadata
+    // was warmed on the detail page starts in seconds (its wait is
+    // already paid), while the ladder below otherwise walks direct
+    // stream after direct stream -- each burning its startup timeout
+    // -- and can exhaust the whole fallback budget before any torrent
+    // is tried (autoplay never reached Torrentio; the same torrent
+    // picked manually started in ~3s). So the first fallback goes to
+    // the best warmed torrent in the pool. One jump only: once a
+    // warmed torrent has been tried (hash present in the tried keys
+    // or failed hashes), the normal ladder resumes, so a dead torrent
+    // cannot burn the budget either.
+    if (isMobileTestBuild && warmedInfoHashes.isNotEmpty()) {
+        val warmedLower = warmedInfoHashes.map { it.lowercase() }.toSet()
+        val warmedAlreadyTried = failedHashes.any { it.lowercase() in warmedLower } ||
+            triedKeys.any { key -> warmedLower.any { hash -> key.contains(hash) } }
+        if (!warmedAlreadyTried) {
+            val warmedPool = untried.filter { stream ->
+                stream.isTorrent() &&
+                    stream.getEffectiveInfoHash()?.lowercase() in warmedLower
+            }
+            if (warmedPool.isNotEmpty()) {
+                select(
+                    settings.streamAutoPlayMaxQuality,
+                    settings.streamAutoPlayMaxSizeMb,
+                    settings.streamAutoPlayRegex,
+                    settings.streamAutoPlayMode,
+                    settings.streamAutoPlaySource,
+                    pool = warmedPool
+                )?.let { return it }
+                select(
+                    "ANY", 0L, settings.streamAutoPlayRegex,
+                    StreamAutoPlayMode.REGEX_MATCH, StreamAutoPlaySource.ALL_SOURCES,
+                    pool = warmedPool
+                )?.let { return it }
+            }
+        }
+    }
     // 1) Within the user's caps, regex, mode and source choice.
     select(
         settings.streamAutoPlayMaxQuality,
