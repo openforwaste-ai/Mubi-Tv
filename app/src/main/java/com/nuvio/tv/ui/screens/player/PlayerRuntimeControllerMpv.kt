@@ -671,7 +671,7 @@ internal fun PlayerRuntimeController.seekPlaybackTo(
     lastSeekAtElapsedMs = android.os.SystemClock.elapsedRealtime()
     SessionRecorder.log(
         "player",
-        "seek_to=$positionMs from_pos_ms=$currentPosition exact=$exact"
+        "seek_to=$positionMs from_pos_ms=${currentPlaybackPositionMs()?.coerceAtLeast(0L) ?: -1L} exact=$exact"
     )
     // Seek-caused buffering must not flip the centre play/pause glyph or
     // flash the centre spinner: raise the flag synchronously (before the
