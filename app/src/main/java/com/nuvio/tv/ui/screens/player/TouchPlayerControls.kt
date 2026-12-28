@@ -1674,7 +1674,8 @@ fun PortraitPlayerPanel(
     send: (PlayerEvent) -> Unit,
     onEpisodeClick: (Video) -> Unit,
     recommendations: List<PostPlayRecommendation> = emptyList(),
-    onRecommendationClick: (PostPlayRecommendation) -> Unit = {}
+    onRecommendationClick: (PostPlayRecommendation) -> Unit = {},
+    expectedRuntimeMinutes: Int? = null
 ) {
     val accent = Color(0xFFFFC107)
     var expanded by remember { mutableStateOf(false) }
@@ -1764,7 +1765,7 @@ fun PortraitPlayerPanel(
         }
         // Source chips
         Spacer(Modifier.height(14.dp))
-        PortraitSourceChips(state, send, viewModel.controller.expectedRuntimeMinutesForCurrent())
+        PortraitSourceChips(state, send, expectedRuntimeMinutes)
         // Cast strip (movies only): directly under the source chips,
         // above suggestions, so it fills the panel bottom space.
         if (!panelIsSeries) {

@@ -1695,7 +1695,8 @@ fun PlayerScreen(
                         send = { ev -> viewModel.onEvent(ev) },
                         onEpisodeClick = { video -> viewModel.playEpisodeFromPanel(video) },
                         recommendations = panelRecommendations,
-                        onRecommendationClick = { rec -> onPlayRecommendation(rec, false) }
+                        onRecommendationClick = { rec -> onPlayRecommendation(rec, false) },
+                        expectedRuntimeMinutes = viewModel.controller.expectedRuntimeMinutesForCurrent()
                     )
                     Spacer(Modifier.height(32.dp))
                 }

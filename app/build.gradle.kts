@@ -468,6 +468,21 @@ android {
                 java.srcDir("src/full/java")
             }
         }
+        // Streaming stack split: mobiletest runs the current streaming
+        // selection/playback-start code (src/streamingCurrent); every
+        // other variant runs the legacy fast-streaming stack
+        // (src/streamingLegacy -- the 728a96e system). Each streaming
+        // file lives in exactly one of those directories (never in
+        // main), so every variant compiles a single copy. UI sources
+        // stay shared in main for all variants.
+        getByName("mobiletest") {
+            java.srcDir("src/streamingCurrent/java")
+        }
+        listOf("full", "playstore", "mobile", "tv", "tv32").forEach { flavor ->
+            getByName(flavor) {
+                java.srcDir("src/streamingLegacy/java")
+            }
+        }
     }
 
     packaging {

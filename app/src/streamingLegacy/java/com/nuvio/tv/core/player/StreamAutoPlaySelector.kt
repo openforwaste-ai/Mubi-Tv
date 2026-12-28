@@ -1053,3 +1053,96 @@ internal fun Stream.isRuntimeMismatched(expectedMinutes: Int): Boolean {
     val minBytes = expectedMinutes.toLong() * 60L * 600_000L / 8L
     return size < minBytes
 }
+
+// Compatibility shims for the shared current UI/diagnostics files
+// (non-test variants): pin streaming logic above is unchanged.
+private val TRAILER_LIKE_WORD_REGEX = Regex(
+    "\\b(trailers?|teasers?|samples?|preview)\\b",
+    RegexOption.IGNORE_CASE
+)
+
+/** Files at or below this size are trailers/samples, not features. */
+private const val TRAILER_LIKE_MAX_BYTES = 40L * 1024L * 1024L
+
+/**
+ * True for trailer/sample/preview entries and tiny sample-sized
+ * files. Addons routinely list a movie's 13 MB trailer alongside
+ * the feature; without this gate such an entry can win autoplay --
+ * at the same resolution/release its seed count outranks a direct
+ * stream's unknown seeds in the ranking -- and playback then waits
+ * for megabytes of a one-seed trailer to arrive before anything
+ * plays. Test-build selection and warming exclude these while any
+ * real stream exists (manual picking is unaffected).
+ */
+
+internal object Hevc10BitGate {
+
+    @Volatile
+    private var declaredUnsupported = false
+
+    @Volatile
+    private var learnedFailed = false
+
+    @Volatile
+    private var learnedFailedNames: Set<String> = emptySet()
+
+    @Volatile
+    private var initialized = false
+
+    fun init(context: Context) {
+        try {
+            if (initialized) return
+            initialized = true
+            declaredUnsupported = !hasMain10HevcDecoder()
+            if (declaredUnsupported) {
+                SessionRecorder.log("codec", "hevc10_bit declared_unsupported=true")
+            }
+        } catch (_: Throwable) {
+            // Best-effort: unknown support must never block playback.
+            declaredUnsupported = false
+        }
+    }
+
+    fun markFailed() {
+        if (!learnedFailed) {
+            learnedFailed = true
+            SessionRecorder.log("codec", "hevc10_bit learned_failed=true")
+        }
+    }
+
+    /**
+     * Some servers (PenguPlay packs especially) hide the codec in
+     * their labels, so text-based HEVC10 detection misses them.
+     * Remember the exact stream names that died at the decoder
+     * this session and keep them out of later picks while any
+     * alternative exists.
+     */
+    fun markFailedStreamName(name: String?) {
+        val normalized = name?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return
+        if (normalized !in learnedFailedNames) {
+            learnedFailedNames = learnedFailedNames + normalized
+            SessionRecorder.log("codec", "hevc10_bit learned_failed_name=$normalized")
+        }
+    }
+
+    fun isLearnedFailedName(stream: Stream): Boolean =
+        learnedFailedNames.isNotEmpty() &&
+            stream.name?.trim()?.lowercase() in learnedFailedNames
+
+    fun isBlocked(): Boolean = learnedFailed || (initialized && declaredUnsupported)
+
+    fun isBlockedStream(stream: Stream): Boolean = isBlocked() && stream.isHevc10BitLike()
+
+    private fun hasMain10HevcDecoder(): Boolean {
+        val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+        for (info in codecList.codecInfos) {
+            if (info.isEncoder) continue
+            if (info.supportedTypes.none { it.equals("video/hevc", ignoreCase = true) }) continue
+            val caps = info.getCapabilitiesForType("video/hevc")
+            if (caps.profileLevels.any { it.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 }) {
+                return true
+            }
+        }
+        return false
+    }
+}
