@@ -16,6 +16,7 @@ import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_MULTI_LABEL
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.player.audioLanguageScore
 import com.nuvio.tv.core.player.autoPlaySearchableText
+import com.nuvio.tv.core.player.isTrailerOrSampleLike
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.core.streams.StreamRankingFacts
 import com.nuvio.tv.core.player.matchesAutoPlayRegex
@@ -2622,7 +2623,10 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
               try {
                 val arrivedStreams = result.data.flatMap { it.streams }
                 val torrentCandidates = arrivedStreams
-                    .filter { it.isTorrent() && it.getEffectiveInfoHash() != null }
+                    .filter {
+                        it.isTorrent() && it.getEffectiveInfoHash() != null &&
+                            !it.isTrailerOrSampleLike()
+                    }
                 val warmCandidates = torrentCandidates
                     .filter { !StreamAutoPlaySelector.isBelowHd(it) }
                     .ifEmpty { torrentCandidates }

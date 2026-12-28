@@ -113,6 +113,30 @@ internal fun Stream.autoPlaySearchableText(): String = buildString {
     if (isTorrent()) append(' ').append(infoHash.orEmpty())
 }
 
+private val TRAILER_LIKE_WORD_REGEX = Regex(
+    "\\b(trailers?|teasers?|samples?|preview)\\b",
+    RegexOption.IGNORE_CASE
+)
+
+/** Files at or below this size are trailers/samples, not features. */
+private const val TRAILER_LIKE_MAX_BYTES = 40L * 1024L * 1024L
+
+/**
+ * True for trailer/sample/preview entries and tiny sample-sized
+ * files. Addons routinely list a movie's 13 MB trailer alongside
+ * the feature; without this gate such an entry can win autoplay --
+ * at the same resolution/release its seed count outranks a direct
+ * stream's unknown seeds in the ranking -- and playback then waits
+ * for megabytes of a one-seed trailer to arrive before anything
+ * plays. Test-build selection and warming exclude these while any
+ * real stream exists (manual picking is unaffected).
+ */
+internal fun Stream.isTrailerOrSampleLike(): Boolean {
+    val sizeBytes = streamSizeBytesOrNull()
+    if (sizeBytes != null && sizeBytes in 1..TRAILER_LIKE_MAX_BYTES) return true
+    return TRAILER_LIKE_WORD_REGEX.containsMatchIn(autoPlaySearchableText())
+}
+
 /**
  * Whether [stream] satisfies the user's autoplay regex, including the
  * negative-lookahead exclusions some patterns carry (the default
@@ -879,7 +903,7 @@ object StreamAutoPlaySelector {
         // null (the caller opens the picker) instead of silently playing
         // an oversized stream the user explicitly capped out. Streams
         // with unknown size/quality still pass the caps.
-        val selectionPool = if (maxQuality != "ANY" || maxSizeMb > 0L) {
+        val cappedPool = if (maxQuality != "ANY" || maxSizeMb > 0L) {
             candidateStreams.filter { stream ->
                 stream.matchesStreamConstraints(maxQuality, maxSizeMb) ||
                     // Test build: a warmed torrent (metadata already
@@ -900,6 +924,16 @@ object StreamAutoPlaySelector {
             }
         } else {
             candidateStreams
+        }
+        // Test build: never autoplay a trailer/sample (or a tiny
+        // sample-sized file) while a real stream exists. Covers the
+        // probe lock, the final pick and FIRST_STREAM alike, since
+        // all read this pool. If everything is trailer-like the
+        // pool is kept unchanged rather than playing nothing.
+        val selectionPool = if (preferDirectOverTorrentOnly) {
+            cappedPool.filterNot { it.isTrailerOrSampleLike() }.ifEmpty { cappedPool }
+        } else {
+            cappedPool
         }
 
         return when (mode) {

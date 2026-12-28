@@ -2853,7 +2853,10 @@ class StreamScreenViewModel @Inject constructor(
             }
             
             val fileLimit = playbackInfo.videoSize ?: Long.MAX_VALUE
-            val preloadTarget = minOf(5_242_880L, fileLimit)
+            val preloadTarget = minOf(
+                if (isMobileTestBuild) 2_097_152L else 5_242_880L,
+                fileLimit
+            )
 
             val preloadCompleted = kotlinx.coroutines.CompletableDeferred<Unit>()
             val statsJob = viewModelScope.launch {

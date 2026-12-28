@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.core.player.StreamAutoPlayPolicy
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
+import com.nuvio.tv.core.player.isTrailerOrSampleLike
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.poster.withCustomPosterUrls
@@ -1329,7 +1330,8 @@ class MetaDetailsViewModel @Inject constructor(
                 .distinctBy { it.getEffectiveInfoHash()?.lowercase() }
                 .filter {
                     val hash = it.getEffectiveInfoHash()?.lowercase()
-                    hash != null && hash !in warmedTorrentHashes && hash !in failedWarmTorrentHashes
+                    hash != null && hash !in warmedTorrentHashes && hash !in failedWarmTorrentHashes &&
+                        (!isMobileTestBuild || !it.isTrailerOrSampleLike())
                 }
                 .sortedByDescending { StreamAutoPlaySelector.torrentSeedCount(it) }
                 .take((MAX_WARMED_TORRENTS_PER_TITLE - warmedTorrentHashes.size).coerceAtLeast(0))
