@@ -13,6 +13,7 @@ import android.widget.Toast
 import com.nuvio.tv.R
 import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_CODES
 import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_MULTI_LABEL
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_ORIGINAL_LABEL
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.player.audioLanguageScore
 import com.nuvio.tv.core.player.autoPlaySearchableText
@@ -996,12 +997,23 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             it.copy(showAudioOverlay = false, desiredAudioLanguages = ranked)
         }
         val desiredPlayerSettings = playerSettingsDataStore.playerSettings.first()
-        val desiredCode = AUTO_PLAY_AUDIO_LANGUAGE_CODES[languageLabel]
+        // Resolve the tapped label to a language code for every
+        // label kind: named languages via the label map (case-
+        // insensitive, then the name/code normalizer), "Original"
+        // via this title's original language. Multi/Dual has no
+        // single code by design.
+        val desiredCode: String? = when {
+            languageLabel.equals(AUTO_PLAY_AUDIO_ORIGINAL_LABEL, ignoreCase = true) ->
+                normalizeOriginalAudioLanguageCode(contentLanguage)
+            else -> AUTO_PLAY_AUDIO_LANGUAGE_CODES.entries
+                .firstOrNull { it.key.equals(languageLabel, ignoreCase = true) }?.value
+                ?: normalizeOriginalAudioLanguageCode(languageLabel)
+        }
 
         fun TrackInfo.matchesDesiredAudio(): Boolean =
-            desiredCode != null &&
-                (normalizeOriginalAudioLanguageCode(language) == desiredCode ||
-                    name.contains(languageLabel, ignoreCase = true))
+            (desiredCode != null &&
+                normalizeOriginalAudioLanguageCode(language) == desiredCode) ||
+                name.contains(languageLabel, ignoreCase = true)
 
         fun selectTrack(index: Int) {
             SessionRecorder.log("audio", "track_selected index=$index for=$languageLabel")
@@ -1015,13 +1027,12 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
 
         // Already in this file? Select its matching track and done.
         val currentTracks = _uiState.value.serverAudioTracks.ifEmpty { _uiState.value.audioTracks }
-        if (desiredCode != null) {
-            val match = currentTracks.firstOrNull { it.matchesDesiredAudio() }
-            if (match != null) {
-                selectTrack(match.index)
-                return@launch
-            }
-        } else if (isMulti && currentTracks.size >= 2) {
+        val inFileMatch = currentTracks.firstOrNull { it.matchesDesiredAudio() }
+        if (inFileMatch != null) {
+            selectTrack(inFileMatch.index)
+            return@launch
+        }
+        if (isMulti && currentTracks.size >= 2) {
             return@launch
         }
 
@@ -1058,10 +1069,10 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             addonName == stateNow.currentStreamAddonName &&
                 (name ?: addonName) == stateNow.currentStreamName &&
                 getEffectiveInfoHash().equals(stateNow.currentStreamInfoHash, ignoreCase = true)
-        // An explicit language tap overrides the size/quality/regex
-        // caps, but only streams that actually carry the desired
-        // audio count. Untagged streams count as English: most
-        // files never label their (English) audio in the name.
+        // Only streams that actually carry the desired audio
+        // count. Untagged streams count as English: most files
+        // never label their (English) audio in the name. Caps and
+        // tiers are applied when picking below.
         val matching = pool.filter { stream ->
             if (stream.isCurrentStream() ||
                 stream.sourceFallbackKey() in sourceFallbackTriedKeys
@@ -1071,8 +1082,11 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                 val searchableText = stream.autoPlaySearchableText()
                 val languages = StreamRankingFacts.parse(searchableText).languages
                 audioLanguageScore(languages, ranked, contentLanguage) > 0 ||
-                    (desiredCode == "en" && (languages.isEmpty() || "en" in languages)) ||
-                    searchableText.contains(languageLabel, ignoreCase = true)
+                    (desiredCode != null && desiredCode in languages) ||
+                    (desiredCode == "en" && languages.isEmpty()) ||
+                    (isMulti && languages.size >= 2) ||
+                    (!languageLabel.equals(AUTO_PLAY_AUDIO_ORIGINAL_LABEL, ignoreCase = true) &&
+                        searchableText.contains(languageLabel, ignoreCase = true))
             }
         }
         // Pick like the sources-panel language filter: from the

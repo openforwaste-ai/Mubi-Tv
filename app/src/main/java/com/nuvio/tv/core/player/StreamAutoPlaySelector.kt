@@ -291,7 +291,29 @@ internal val AUTO_PLAY_AUDIO_LANGUAGE_CODES: Map<String, String> = linkedMapOf(
     "Kannada" to "kn",
     "Bengali" to "bn",
     "Marathi" to "mr",
-    "Punjabi" to "pa"
+    "Punjabi" to "pa",
+    "Gujarati" to "gu",
+    "Urdu" to "ur",
+    "Spanish" to "es",
+    "French" to "fr",
+    "German" to "de",
+    "Italian" to "it",
+    "Portuguese" to "pt",
+    "Russian" to "ru",
+    "Japanese" to "ja",
+    "Korean" to "ko",
+    "Chinese" to "zh",
+    "Arabic" to "ar",
+    "Turkish" to "tr",
+    "Indonesian" to "id",
+    "Thai" to "th",
+    "Vietnamese" to "vi",
+    "Dutch" to "nl",
+    "Polish" to "pl",
+    "Ukrainian" to "uk",
+    "Hebrew" to "he",
+    "Persian" to "fa",
+    "Swedish" to "sv"
 )
 
 internal const val AUTO_PLAY_AUDIO_MULTI_LABEL = "Multi / Dual Audio"
@@ -328,7 +350,35 @@ private val ORIGINAL_LANGUAGE_CODES: Map<String, String> = mapOf(
     "turkish" to "tr", "tur" to "tr",
     "polish" to "pl", "pol" to "pl",
     "dutch" to "nl", "nld" to "nl",
-    "hebrew" to "he", "heb" to "he"
+    "hebrew" to "he", "heb" to "he",
+    "gujarati" to "gu", "guj" to "gu",
+    "urdu" to "ur", "urd" to "ur",
+    "odia" to "or", "oriya" to "or", "ori" to "or",
+    "assamese" to "as", "asm" to "as",
+    "nepali" to "ne", "nep" to "ne",
+    "sinhala" to "si", "sin" to "si",
+    "persian" to "fa", "farsi" to "fa", "fas" to "fa", "per" to "fa",
+    "ukrainian" to "uk", "ukr" to "uk",
+    "swedish" to "sv", "swe" to "sv",
+    "danish" to "da", "dan" to "da",
+    "finnish" to "fi", "fin" to "fi",
+    "norwegian" to "no", "nor" to "no",
+    "greek" to "el", "ell" to "el", "gre" to "el",
+    "czech" to "cs", "ces" to "cs", "cze" to "cs",
+    "hungarian" to "hu", "hun" to "hu",
+    "romanian" to "ro", "ron" to "ro", "rum" to "ro",
+    "bulgarian" to "bg", "bul" to "bg",
+    "croatian" to "hr", "hrv" to "hr",
+    "serbian" to "sr", "srp" to "sr",
+    "slovak" to "sk", "slk" to "sk",
+    "slovenian" to "sl", "slv" to "sl",
+    "estonian" to "et", "est" to "et",
+    "latvian" to "lv", "lav" to "lv",
+    "lithuanian" to "lt", "lit" to "lt",
+    "icelandic" to "is", "isl" to "is",
+    "irish" to "ga", "gle" to "ga",
+    "welsh" to "cy", "cym" to "cy", "wel" to "cy",
+    "catalan" to "ca", "cat" to "ca"
 )
 
 /**
@@ -366,7 +416,10 @@ internal fun audioLanguageScore(
             }
             label.equals(AUTO_PLAY_AUDIO_MULTI_LABEL, ignoreCase = true) ->
                 "multi" in normalizedLanguages || "dual" in normalizedLanguages
-            else -> AUTO_PLAY_AUDIO_LANGUAGE_CODES[label]?.let { it in normalizedLanguages } == true
+            else -> (AUTO_PLAY_AUDIO_LANGUAGE_CODES[label] ?:
+                normalizeOriginalAudioLanguageCode(label))?.let {
+                it in normalizedLanguages
+            } == true
         }
         if (matched) {
             val bonus = if (label.equals(AUTO_PLAY_AUDIO_MULTI_LABEL, ignoreCase = true)) languages.size else 0
