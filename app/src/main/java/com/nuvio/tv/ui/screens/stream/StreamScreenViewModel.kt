@@ -2858,7 +2858,7 @@ class StreamScreenViewModel @Inject constructor(
             val preloadCompleted = kotlinx.coroutines.CompletableDeferred<Unit>()
             val statsJob = viewModelScope.launch {
                 var lastTorrentStateLabel = ""
-                var lastTorrentStatsLogMs = 0L""
+                var lastTorrentStatsLogMs = 0L
                 torrentService.state.collectLatest { torrentState ->
                     val stateLabel = torrentState.javaClass.simpleName
                     if (stateLabel != lastTorrentStateLabel) {
