@@ -3933,6 +3933,8 @@
     <string name="settings_backup_export">Export settings to JSON</string>
     <string name="settings_backup_import">Import settings from JSON</string>
     <string name="settings_backup_exported">Settings exported successfully.</string>
+    <string name="session_report_export">Export session report</string>
+    <string name="session_report_exported">Session report exported.</string>
     <string name="settings_backup_imported">Settings imported (%1$d sections). Restart the app to apply everything.</string>
     <string name="settings_backup_failed">Backup operation failed: %1$s</string>
     <string name="settings_backup_import_confirm_title">Import settings?</string>

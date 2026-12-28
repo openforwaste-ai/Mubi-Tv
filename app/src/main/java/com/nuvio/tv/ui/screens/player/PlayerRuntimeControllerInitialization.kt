@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.ui.mobile.isMobileTestBuild
+import com.nuvio.tv.core.diagnostics.SessionRecorder
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncTaps
 import android.content.Context
 import android.content.res.Resources
@@ -1411,7 +1412,14 @@ internal fun PlayerRuntimeController.initializePlayer(
                                 readyTransition.nextState.shouldEnforceAutoplayOnFirstReady
                             val firstFrameAlreadyRendered = hasRenderedFirstFrame
                             if (readyTransition.nextState.hasRenderedFirstFrame && isTunneledPlayback) {
-                                if (!hasRenderedFirstFrame) recordPlayedRelease()
+                                if (!hasRenderedFirstFrame) {
+                                    recordPlayedRelease()
+                                    SessionRecorder.log(
+                                        "play",
+                                        "first_frame_tunneled elapsed_ms=" +
+                                            "${launchStartedAtElapsedMs?.let { android.os.SystemClock.elapsedRealtime() - it }}"
+                                    )
+                                }
                                 tunneledFirstFrameAssumed = !hasRenderedFirstFrame
                                 hasRenderedFirstFrame = true
                             }
@@ -1568,7 +1576,14 @@ internal fun PlayerRuntimeController.initializePlayer(
                     override fun onRenderedFirstFrame() {
                         val isFirstFrame = !hasRenderedFirstFrame  // capture BEFORE flipping
                         hasRenderedFirstFrame = true
-                        if (isFirstFrame) recordPlayedRelease()
+                        if (isFirstFrame) {
+                            recordPlayedRelease()
+                            SessionRecorder.log(
+                                "play",
+                                "first_frame elapsed_ms=" +
+                                    "${launchStartedAtElapsedMs?.let { android.os.SystemClock.elapsedRealtime() - it }}"
+                            )
+                        }
                         tunneledFirstFrameAssumed = false
                         mediaSourceFactory.unlockStartupPrefetch()
                         if (isFirstFrame && _uiState.value.postPlayDismissedForCurrentEpisode) {

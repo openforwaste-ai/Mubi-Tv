@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.network.NetworkResult
+import com.nuvio.tv.core.diagnostics.SessionRecorder
 import com.nuvio.tv.core.torrent.TorrentPrefetchResult
 import android.widget.Toast
 import com.nuvio.tv.R
@@ -967,6 +968,7 @@ private fun PlayerRuntimeController.openExternalStreamInBrowser(
  */
 internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: String) {
     desiredAudioLanguageJob?.cancel()
+    SessionRecorder.log("audio", "desired_language_selected label=$languageLabel")
     desiredAudioLanguageJob = scope.launch {
         val isMulti = languageLabel.equals(AUTO_PLAY_AUDIO_MULTI_LABEL, ignoreCase = true)
         val ranked = if (isMulti) {
@@ -1104,6 +1106,10 @@ internal fun PlayerRuntimeController.switchToSourceStream(
     // user can watch which source is being tried (auto-scrolled into view).
     keepSourcesPanel: Boolean = false
 ) {
+    SessionRecorder.log(
+        "play",
+        "switch_to ${SessionRecorder.describe(stream)} panel=$keepSourcesPanel"
+    )
     if (resolveUsenetForSwitch(stream, fromEpisodePanel = false)) return
     sourceStreamsScope?.cancel()
     sourceStreamsScope = null
@@ -2613,6 +2619,7 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
                 attemptedNextHashes.size < maxNextWarmedAttempts &&
                 result is NetworkResult.Success
             ) {
+              try {
                 val arrivedStreams = result.data.flatMap { it.streams }
                 val torrentCandidates = arrivedStreams
                     .filter { it.isTorrent() && it.getEffectiveInfoHash() != null }
@@ -2641,6 +2648,14 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
                     )
                     if (warmed == TorrentPrefetchResult.WARMED) warmedNextSuccesses++
                 }
+              } catch (error: CancellationException) {
+                throw error
+              } catch (error: Throwable) {
+                // Warming is best-effort background work: it must
+                // never crash playback (an uncaught throw in this
+                // collector could kill the app mid-episode).
+                SessionRecorder.log("next_ep_warm", "failed: ${error.message}")
+              }
             }
         }
         prefetchNextEpisodeSelectionBytes()

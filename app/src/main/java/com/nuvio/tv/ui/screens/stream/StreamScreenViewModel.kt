@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.stream
 
 import android.content.Context
+import com.nuvio.tv.core.diagnostics.SessionRecorder
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -675,6 +676,10 @@ class StreamScreenViewModel @Inject constructor(
     }
 
     private fun loadStreams(forceRefresh: Boolean = false) {
+        SessionRecorder.log(
+            "search",
+            "start video=$videoId S$season E$episode refresh=$forceRefresh manual=$manualSelection"
+        )
         usenetSelectionStarted = false
         if (forceRefresh) com.nuvio.tv.core.usenet.UsenetSidecar.peek()?.cancelPrefetch(usenetPrefetchOwner)
         streamRepository.setLocalPluginSearchPaused(false)
@@ -1209,7 +1214,13 @@ class StreamScreenViewModel @Inject constructor(
                                 playerSettings.streamAutoPlayMode == StreamAutoPlayMode.FIRST_STREAM &&
                                 !probe.isTorrent())
                         )) {
-                            goodEnoughEarlyPlayStream = probe
+                            if (goodEnoughEarlyPlayStream != probe) {
+                                goodEnoughEarlyPlayStream = probe
+                                SessionRecorder.log(
+                                    "play",
+                                    "probe_lock ${SessionRecorder.describe(probe)}"
+                                )
+                            }
                         } else if (!deferProbe && firstRegexMatchAtMs == null) {
                             firstRegexMatchAtMs = android.os.SystemClock.elapsedRealtime()
                         }
@@ -1241,6 +1252,12 @@ class StreamScreenViewModel @Inject constructor(
                     )
                 }
                 if (selectedAutoPlayStream != null) {
+                    if (!resolvedAutoPlayTarget) {
+                        SessionRecorder.log(
+                            "play",
+                            "autoplay_pick ${SessionRecorder.describe(selectedAutoPlayStream)}"
+                        )
+                    }
                     resolvedAutoPlayTarget = true
                 }
 
@@ -2286,6 +2303,11 @@ class StreamScreenViewModel @Inject constructor(
                         "Auto-selected source from ${failed.addonName} could not be resolved, " +
                             "falling back to ${next.name ?: next.addonName} from ${next.addonName}"
                     )
+                    SessionRecorder.log(
+                        "play",
+                        "resolve_fallback from=${failed.addonName} " +
+                            "to=${SessionRecorder.describe(next)}"
+                    )
                 }
             }
         )
@@ -2395,6 +2417,7 @@ class StreamScreenViewModel @Inject constructor(
      * to whether a rewatch should be offered, and building the item must not cancel stream loads.
      */
     suspend fun preparePlaybackForStream(progressPercent: Double) {
+        SessionRecorder.log("play", "prepare_playback progress=$progressPercent")
         val item = buildCurrentMediaScrobbleItem() ?: return
         trackingScrobbleCoordinator.preparePlayback(item, progressPercent)
     }

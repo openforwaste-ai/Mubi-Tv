@@ -13,6 +13,7 @@ import com.nuvio.tv.core.tmdb.TmdbMetadataService
 import com.nuvio.tv.core.tmdb.TmdbMovieCollection
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.core.torrent.TorrentService
+import com.nuvio.tv.core.diagnostics.SessionRecorder
 import com.nuvio.tv.core.torrent.TorrentPrefetchResult
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.MDBListSettingsDataStore
@@ -225,6 +226,7 @@ class MetaDetailsViewModel @Inject constructor(
     private val _optimisticUnmarks = mutableSetOf<Pair<Int, Int>>()
 
     init {
+        SessionRecorder.log("detail", "open id=$itemId type=$itemType")
         applyTrailerHandoff()
         posterOptions.bind(viewModelScope)
         observeMetaViewSettings()

@@ -29,6 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.nuvio.tv.R
+import com.nuvio.tv.core.diagnostics.SessionRecorder
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -64,6 +66,46 @@ fun SettingsBackupContent(
                     stream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
                 }
                 status = context.getString(R.string.settings_backup_exported)
+            } catch (e: Exception) {
+                status = context.getString(
+                    R.string.settings_backup_failed,
+                    e.message ?: e.javaClass.simpleName
+                )
+            }
+            busy = false
+        }
+    }
+
+    val reportExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            busy = true
+            status = null
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    val exported = SessionRecorder.exportText()
+                    if (exported.contains("[session] start")) {
+                        exported
+                    } else {
+                        // No live session in memory (app restarted
+                        // after a crash): fall back to the report the
+                        // crash handler flushed to disk.
+                        SessionRecorder.lastCrashReportFile(context)
+                            ?.readText(Charsets.UTF_8)
+                            ?: exported
+                    }
+                }
+                withContext(Dispatchers.IO) {
+                    val stream = context.contentResolver.openOutputStream(uri)
+                        ?: throw IOException("Could not open destination")
+                    stream.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                }
+                status = context.getString(R.string.session_report_exported)
             } catch (e: Exception) {
                 status = context.getString(
                     R.string.settings_backup_failed,
@@ -134,6 +176,21 @@ fun SettingsBackupContent(
             }
         ) {
             Text(stringResource(R.string.settings_backup_export))
+        }
+        if (isMobileTestBuild) {
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TITLE, "mubitv-session-report.txt")
+                    }
+                    reportExportLauncher.launch(intent)
+                },
+                enabled = !busy
+            ) {
+                Text(stringResource(R.string.session_report_export))
+            }
         }
         OutlinedButton(
             onClick = {

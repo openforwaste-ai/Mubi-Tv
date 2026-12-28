@@ -9,6 +9,7 @@ import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
 import com.nuvio.tv.data.repository.StreamSourceHealth
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.core.diagnostics.SessionRecorder
 import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -72,6 +73,12 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
                 false
             )
         }
+        SessionRecorder.log(
+            "play",
+            "startup_timeout after=${effectiveTimeoutMs}ms " +
+                "torrent=${_uiState.value.isTorrentStream || isTorrentStream} " +
+                "addon=${currentAddonName.orEmpty()}"
+        )
         val effectiveTimeoutSeconds = (effectiveTimeoutMs / 1_000L).toInt()
         val message = context.getString(R.string.player_error_source_startup_timeout, effectiveTimeoutSeconds)
         // Every source that fails to start hands over to the next unique
@@ -257,6 +264,11 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
             Log.i(
                 PlayerRuntimeController.TAG,
                 "Source failed to start, falling back to ${playable.name ?: playable.addonName} from ${playable.addonName}"
+            )
+            SessionRecorder.log(
+                "play",
+                "fallback_switch attempt=$sourceFallbackAttempts " +
+                    "to=${SessionRecorder.describe(playable)}"
             )
             switchToSourceStream(playable, keepSourcesPanel = true)
             autoSelectedSourceUrl = currentStreamUrl

@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.nuvio.tv.core.diagnostics.SessionRecorder
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -308,13 +309,17 @@ class TorrentService @Inject constructor(
                 // Still busy after the poll (a playback start or the
                 // engine creation holds the lock): DEFERRED, retry on
                 // a later emission -- never blacklist for contention.
-                if (!acquired) return@withTimeoutOrNull TorrentPrefetchResult.DEFERRED
+                if (!acquired) {
+                    SessionRecorder.log("warm", "hash=${infoHash.take(8)} result=DEFERRED lock_busy")
+                    return@withTimeoutOrNull TorrentPrefetchResult.DEFERRED
+                }
                 try {
                     val canonicalHash = canonicalInfoHash(infoHash)
                     if (canonicalHash in knownTorrentIds) {
                         metadataWarmedHashes += canonicalHash
                         recordWarmedForTitle(titleKeys, canonicalHash)
                         recordWarmedTorrent(canonicalHash)
+                        SessionRecorder.log("warm", "hash=${canonicalHash.take(8)} result=WARMED cached")
                         return@withTimeoutOrNull TorrentPrefetchResult.WARMED
                     }
                     val magnetUri = buildMagnetUri(
@@ -330,6 +335,7 @@ class TorrentService @Inject constructor(
                         TorrentDiagnosticTag,
                         "prefetch metadata torrent=${diagnosticId(canonicalHash)}"
                     )
+                    SessionRecorder.log("warm", "hash=${canonicalHash.take(8)} result=WARMED added")
                     TorrentPrefetchResult.WARMED
                 } catch (error: CancellationException) {
                     throw error
@@ -337,6 +343,11 @@ class TorrentService @Inject constructor(
                     Log.w(
                         TorrentDiagnosticTag,
                         "prefetch metadata failed: ${diagnosticMessage(error.message)}"
+                    )
+                    SessionRecorder.log(
+                        "warm",
+                        "hash=${canonicalInfoHash(infoHash)?.take(8) ?: "?"} " +
+                            "result=FAILED ${error.javaClass.simpleName}"
                     )
                     TorrentPrefetchResult.FAILED
                 } finally {
@@ -365,7 +376,11 @@ class TorrentService @Inject constructor(
                 ensureEngine()
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
+                // Engine creation can also fail with LinkageError if
+                // the native lib fails to load on a device: warm-up
+                // is best-effort background work and must never
+                // crash app startup/detail browsing for it.
                 Log.w(TAG, "torrent engine warm-up failed: ${diagnosticMessage(error.message)}")
             }
         }
@@ -636,6 +651,7 @@ class TorrentService @Inject constructor(
                 engineConfigurationKey = configurationKey
                 observeEngineEvents(created)
                 Log.i(TAG, "Using Nuvio Engine ${NuvioEngine.version} (${NuvioEngine.protocolBackendVersion})")
+                SessionRecorder.log("engine", "created version=${NuvioEngine.version}")
             }
         }
     }
@@ -869,6 +885,7 @@ class TorrentService @Inject constructor(
 
     private fun logPhase(startedAtMs: Long, phase: String, detail: String) {
         Log.i(TorrentDiagnosticTag, "start phase=$phase complete elapsedMs=${elapsedSince(startedAtMs)} $detail")
+        SessionRecorder.log("torrent", "phase=$phase elapsedMs=${elapsedSince(startedAtMs)} $detail")
     }
 
     private fun elapsedSince(startedAtMs: Long): Long =
