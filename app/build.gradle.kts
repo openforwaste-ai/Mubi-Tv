@@ -783,9 +783,11 @@ dependencies {
 
     add("fullImplementation", "org.webjars.npm:crypto-js:4.2.0")
 
-    // Mobile/TV/TV32 variants carry the same plugin stack as full (the
-    // fullImplementation configurations above only apply to full).
-    listOf("mobile", "mobiletest", "tv", "tv32").forEach { flavor ->
+    // Mobile/TV/TV32/Playstore variants carry the same plugin stack as
+    // full (the fullImplementation configurations above only apply to
+    // full). Playstore keeps its AppFeaturePolicy/update stubs, so its
+    // plugins stay disabled despite sharing the unified stack.
+    listOf("mobile", "mobiletest", "tv", "tv32", "playstore").forEach { flavor ->
         add("${flavor}Implementation", files("libs/lib-decoder-iamf-release.aar"))
         add("${flavor}Implementation", files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))
         add("${flavor}Implementation", libs.jsoup)

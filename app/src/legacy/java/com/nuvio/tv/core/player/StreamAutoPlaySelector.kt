@@ -3,7 +3,6 @@ package com.nuvio.tv.core.player
 import android.content.Context
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
-import com.nuvio.tv.core.diagnostics.SessionRecorder
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.streams.StreamRankingFacts
@@ -886,10 +885,16 @@ object StreamAutoPlaySelector {
                     // opens in seconds; filtering it out left autoplay
                     // walking slow direct streams while the same
                     // torrent tapped manually started right away.
-                    // The quality cap still applies.
+                    // The quality cap still applies, and the exemption
+                    // itself is ceilinged at the hard 2560MB cap (see
+                    // WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB in the
+                    // compatibility shims below).
                     (preferDirectOverTorrentOnly &&
                         stream.isWarmedTorrent(warmedInfoHashes) &&
-                        stream.matchesStreamConstraints(maxQuality, 0L))
+                        stream.matchesStreamConstraints(maxQuality, 0L) &&
+                        (stream.streamSizeBytesOrNull()?.let { size ->
+                            size <= WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB * 1024L * 1024L
+                        } ?: true))
             }
         } else {
             candidateStreams
@@ -1098,9 +1103,6 @@ internal object Hevc10BitGate {
             if (initialized) return
             initialized = true
             declaredUnsupported = !hasMain10HevcDecoder()
-            if (declaredUnsupported) {
-                SessionRecorder.log("codec", "hevc10_bit declared_unsupported=true")
-            }
         } catch (_: Throwable) {
             // Best-effort: unknown support must never block playback.
             declaredUnsupported = false
@@ -1110,7 +1112,6 @@ internal object Hevc10BitGate {
     fun markFailed() {
         if (!learnedFailed) {
             learnedFailed = true
-            SessionRecorder.log("codec", "hevc10_bit learned_failed=true")
         }
     }
 
@@ -1125,7 +1126,6 @@ internal object Hevc10BitGate {
         val normalized = name?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return
         if (normalized !in learnedFailedNames) {
             learnedFailedNames = learnedFailedNames + normalized
-            SessionRecorder.log("codec", "hevc10_bit learned_failed_name=$normalized")
         }
     }
 

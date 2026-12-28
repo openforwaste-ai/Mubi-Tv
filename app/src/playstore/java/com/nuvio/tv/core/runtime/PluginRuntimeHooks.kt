@@ -9,4 +9,6 @@ object PluginRuntimeHooks {
     fun onActivityCreate(activity: Activity) = Unit
 
     fun onActivityDestroy() = Unit
+
+    fun ensureCloudstreamInitialized() = Unit
 }
