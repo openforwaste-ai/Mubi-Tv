@@ -1084,9 +1084,18 @@ class StreamScreenViewModel @Inject constructor(
                 } else {
                     emptySet()
                 }
+                // Exact-episode warmed set for the probe deferral:
+                // videoId only, never the series contentId bucket --
+                // that one accumulates every warmed episode's hashes,
+                // which would arm a pointless bounded deferral on
+                // episodes whose own torrents were never warmed.
+                // Pack torrents are unaffected: they share one
+                // infohash across episodes, so the global warmed
+                // snapshot (used by the selector) already covers them.
+                // Movies pass the same id as videoId and contentId,
+                // so nothing is lost there.
                 val warmedTitleInfoHashes = if (isMobileTestBuild) {
-                    torrentService.warmedInfoHashesForTitle(contentId) +
-                        torrentService.warmedInfoHashesForTitle(videoId)
+                    torrentService.warmedInfoHashesForTitle(videoId)
                 } else {
                     emptySet()
                 }

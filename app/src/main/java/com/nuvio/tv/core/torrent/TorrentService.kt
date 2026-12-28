@@ -122,29 +122,21 @@ class TorrentService @Inject constructor(
     private fun recordWarmedForTitle(titleKeys: List<String?>, canonicalHash: String) {
         titleKeys.forEach { key ->
             normalizeTitleKey(key)?.let { normalized ->
-                // Also record the base id (before any ":season:episode"
-                // suffix) so a videoId-form key ("tt123:1:1") and a
-                // contentId-form key ("tt123") for the same title meet
-                // regardless of which form each screen passes.
-                listOf(normalized, normalized.substringBefore(":"))
-                    .filter { it.isNotBlank() }
-                    .distinct()
-                    .forEach { recordedKey ->
-                        warmedHashesByTitle
-                            .computeIfAbsent(recordedKey) {
-                                Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
-                            } += canonicalHash
-                    }
+                warmedHashesByTitle
+                    .computeIfAbsent(normalized) {
+                        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+                    } += canonicalHash
             }
         }
     }
 
-    fun warmedInfoHashesForTitle(titleKey: String?): Set<String> {
-        val normalized = normalizeTitleKey(titleKey) ?: return emptySet()
-        return warmedHashesByTitle[normalized]?.toSet()
-            ?: warmedHashesByTitle[normalized.substringBefore(":")]?.toSet()
-            ?: emptySet()
-    }
+    // Exact-key lookup on purpose: for series the caller passes the
+    // episode videoId ("tt123:1:2"), whose bucket holds only that
+    // episode's warmed hashes. Falling back to the series base id
+    // would arm the probe deferral with other episodes' hashes that
+    // can never appear in this episode's pool.
+    fun warmedInfoHashesForTitle(titleKey: String?): Set<String> =
+        normalizeTitleKey(titleKey)?.let { warmedHashesByTitle[it]?.toSet() } ?: emptySet()
 
     // Bounded warm-metadata ledger for test-build prefetch. The
     // metadata itself stays in the engine's binary resume files --

@@ -2580,6 +2580,22 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
         // The plugin-only modes continue a plugin series. After an addon stream they would
         // narrow the search and keep it from being reused by the episode picker.
         val continuingPlugin = scraperIdFromPluginBingeGroup(currentStreamBingeGroup) != null
+        // Test build: also warm the next episode's top torrent
+        // metadata while this episode finishes (bounded: 2 successes,
+        // 4 attempts, HD-preferred, most-seeded first -- the same
+        // candidates the detail page would warm for that episode), so
+        // an episode switch onto a Torrentio pick starts in seconds
+        // like the first episode did instead of paying a cold metadata
+        // fetch at the switch. Only +1 episode of lookahead: warming
+        // a whole series (One Piece-scale) would burn addon calls and
+        // engine storage for episodes that may never play. The search
+        // itself stays cached by StreamSearchSessionCache either way,
+        // and prefetchMetadata steps aside if playback holds the
+        // engine lock, so this can never stall the current episode.
+        val maxNextWarmedSuccesses = 2
+        val maxNextWarmedAttempts = 4
+        val attemptedNextHashes = mutableSetOf<String>()
+        var warmedNextSuccesses = 0
         streamRepository.getStreamsFromAllAddons(
             type = type,
             videoId = nextVideo.id,
@@ -2589,7 +2605,43 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
             preferredPluginOnly = continuingPlugin,
             continuePluginOnly = continuingPlugin,
             contentId = contentId
-        ).collect { /* results cached by StreamSearchSessionCache */ }
+        ).collect { result ->
+            // Results are cached by StreamSearchSessionCache; the
+            // collection here only drives next-episode warming.
+            if (isMobileTestBuild && warmedNextSuccesses < maxNextWarmedSuccesses &&
+                attemptedNextHashes.size < maxNextWarmedAttempts &&
+                result is NetworkResult.Success
+            ) {
+                val arrivedStreams = result.data.flatMap { it.streams }
+                val torrentCandidates = arrivedStreams
+                    .filter { it.isTorrent() && it.getEffectiveInfoHash() != null }
+                val warmCandidates = torrentCandidates
+                    .filter { !StreamAutoPlaySelector.isBelowHd(it) }
+                    .ifEmpty { torrentCandidates }
+                    .distinctBy { it.getEffectiveInfoHash()?.lowercase() }
+                    .filter {
+                        it.getEffectiveInfoHash()?.lowercase() !in attemptedNextHashes
+                    }
+                    .sortedByDescending { StreamAutoPlaySelector.torrentSeedCount(it) }
+                for (candidate in warmCandidates) {
+                    if (warmedNextSuccesses >= maxNextWarmedSuccesses ||
+                        attemptedNextHashes.size >= maxNextWarmedAttempts
+                    ) break
+                    val infoHash = candidate.getEffectiveInfoHash() ?: continue
+                    attemptedNextHashes += infoHash.lowercase()
+                    val trackers = candidate.sources
+                        ?.filter { it.startsWith("tracker:") }
+                        ?.map { it.removePrefix("tracker:") }
+                        ?: emptyList()
+                    val warmed = torrentService.prefetchMetadata(
+                        infoHash,
+                        trackers,
+                        titleKeys = listOf(contentId, nextVideo.id)
+                    )
+                    if (warmed) warmedNextSuccesses++
+                }
+            }
+        }
         prefetchNextEpisodeSelectionBytes()
     }
 }
