@@ -1414,6 +1414,23 @@ class StreamAutoPlaySelectorTest {
                 listOf(direct, torrent2160)
             )
         )
+        // The exemption is ceilinged: a warmed 16 GB-class remux is
+        // still excluded -- autoplay must never pick a giant release
+        // over a normal stream just because it was warmed (the
+        // End of Evangelion 16.39 GB case).
+        val giant = stream(
+            addonName = "Torrentio",
+            name = "Movie 1080p BluRay 16.39GB",
+            infoHash = "ffffffffffffffffffffffffffffffffffffffff"
+        )
+        assertEquals(
+            direct,
+            selectWith(
+                setOf("ffffffffffffffffffffffffffffffffffffffff"),
+                true,
+                listOf(direct, giant)
+            )
+        )
     }
 
     @Test

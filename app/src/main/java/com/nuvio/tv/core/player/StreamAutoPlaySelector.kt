@@ -44,6 +44,13 @@ internal fun Stream.streamQualityValueOrNull(): Int? {
 
 private val StreamConstraintSizeRegex = Regex("(?i)(\\d+(?:[.,]\\d+)?)\\s?(GB|GiB|MB|MiB)\\b")
 
+// Test build: warmed torrents are exempt from the size cap (their
+// metadata wait is already paid), but only up to this ceiling.
+// Beyond it a release is a giant remux whose sustained bitrate and
+// data cost dwarf any start-time saving -- autoplay must never pick
+// a 16 GB file over a normal stream just because it was warmed.
+private const val WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB = 6_144L
+
 /** Declared/parsed file size in bytes, or null when the stream carries none. */
 internal fun Stream.streamSizeBytesOrNull(): Long? {
     behaviorHints?.videoSize?.takeIf { it > 0 }?.let { return it }
@@ -882,10 +889,14 @@ object StreamAutoPlaySelector {
                     // opens in seconds; filtering it out left autoplay
                     // walking slow direct streams while the same
                     // torrent tapped manually started right away.
-                    // The quality cap still applies.
+                    // The quality cap still applies, and the exemption
+                    // itself is ceilinged (see the constant above).
                     (preferDirectOverTorrentOnly &&
                         stream.isWarmedTorrent(warmedInfoHashes) &&
-                        stream.matchesStreamConstraints(maxQuality, 0L))
+                        stream.matchesStreamConstraints(maxQuality, 0L) &&
+                        (stream.streamSizeBytesOrNull()?.let { size ->
+                            size <= WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB * 1024L * 1024L
+                        } ?: true))
             }
         } else {
             candidateStreams
