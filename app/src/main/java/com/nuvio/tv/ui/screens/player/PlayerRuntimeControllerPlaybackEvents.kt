@@ -599,7 +599,8 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                         latencyMs = clickToFirstFrameMs,
                         url = _uiState.value.currentStreamUrl,
                         infoHash = _uiState.value.currentStreamInfoHash,
-                        fileIdx = _uiState.value.currentStreamFileIdx
+                        fileIdx = _uiState.value.currentStreamFileIdx,
+                        titleKey = _uiState.value.title
                     )
                 }
 

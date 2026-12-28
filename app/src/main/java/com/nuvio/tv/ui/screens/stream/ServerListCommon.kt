@@ -34,6 +34,7 @@ import com.nuvio.tv.core.player.streamSizeBytesOrNull
 import com.nuvio.tv.data.repository.StreamSourceHealth
 import com.nuvio.tv.data.repository.ServerHealthStore
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.domain.model.StreamDebridCacheStatus
 
 /**
  * ClipBox-style server list presentation shared by the pre-playback
@@ -299,6 +300,9 @@ internal fun CinemaSource.serverSpeedScore(warmedTorrentHashes: Set<String>): In
     val warmed = hash != null && hash in warmedTorrentHashes
     var score = when {
         warmed -> 100
+        // Debrid-cached means the provider already holds the file:
+        // known-playable instantly, no probing or waiting needed.
+        stream.debridCacheStatus?.state == StreamDebridCacheStatus.CACHED -> 95
         stream.isUsenet() || stream.serverTarget != null -> 65
         stream.isTorrent() -> 40
         else -> 70
@@ -346,6 +350,7 @@ internal fun CinemaSource.isFastLoadConfident(warmedTorrentHashes: Set<String>):
         size <= WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB * 1024L * 1024L
     } ?: true
     return when {
+        stream.debridCacheStatus?.state == StreamDebridCacheStatus.CACHED -> true
         warmed -> withinCeiling
         stream.isTorrent() -> (seeders ?: 0) >= 20 && withinCeiling && failures == 0
         stream.isUsenet() || stream.serverTarget != null -> withinCeiling
@@ -379,8 +384,16 @@ internal fun curateServers(
     title: String? = null
 ): ServerCuration {
     val titleTokens = titleTokenSet(title)
-    fun effectiveScore(source: CinemaSource): Int =
-        source.serverSpeedScore(warmedTorrentHashes) - titleMismatchPenalty(source.stream, titleTokens)
+    fun effectiveScore(source: CinemaSource): Int {
+        var score = source.serverSpeedScore(warmedTorrentHashes) -
+            titleMismatchPenalty(source.stream, titleTokens)
+        // The server that successfully played this exact title before
+        // goes first next time (per-title last-good memory).
+        if (ServerHealthStore.isTitleGood(title, ServerHealthStore.serverKey(source.stream))) {
+            score += 50
+        }
+        return score
+    }
     if (sources.isEmpty()) return ServerCuration(emptyList(), emptyList(), emptyMap(), emptyList())
     val byId = LinkedHashMap<String, CinemaSource>()
     for (source in sources) {

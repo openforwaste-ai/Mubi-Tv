@@ -341,6 +341,14 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
                             sourceStreamsError = null
                         )
                     }
+                    // Instant verification burst for this title's servers
+                    // (seconds, not hours): FastLoad ordering learns from
+                    // real probe outcomes right after the pool loads.
+                    ServerHealthStore.probePoolBurst(
+                        scope = scope,
+                        warmedProvider = { torrentService.warmedInfoHashesSnapshot() },
+                        streams = badgePreserved
+                    )
                     launchSourceDebridPreparationIfNeeded(
                         launched = debridPreparationLaunched,
                         streams = allStreams,

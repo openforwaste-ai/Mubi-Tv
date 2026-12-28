@@ -65,6 +65,11 @@ internal object ServerHealthStore {
 
     private val lock = Any()
     private val records = LinkedHashMap<String, Record>()
+
+    /** Normalized title -> server key that last played it successfully. */
+    private val titleGood = LinkedHashMap<String, String>()
+    private const val KEY_TITLE_GOOD = "title_good_v1"
+    private const val MAX_TITLE_GOOD = 200
     private var prefs: SharedPreferences? = null
 
     @Volatile
@@ -116,9 +121,22 @@ internal object ServerHealthStore {
         latencyMs: Long,
         url: String? = null,
         infoHash: String? = null,
-        fileIdx: Int? = null
+        fileIdx: Int? = null,
+        titleKey: String? = null
     ) {
-        recordOutcome(key, addonName, success = true, latencyMs = latencyMs, url = url, infoHash = infoHash, fileIdx = fileIdx)
+        recordOutcome(key, addonName, success = true, latencyMs = latencyMs, url = url, infoHash = infoHash, fileIdx = fileIdx, titleKey = titleKey)
+    }
+
+    internal fun normalizeTitleKey(title: String?): String =
+        title.orEmpty().lowercase().trim()
+
+    /** True when [key] is the server that last played [title] successfully. */
+    fun isTitleGood(title: String?, key: String): Boolean = synchronized(lock) {
+        titleGood[normalizeTitleKey(title)] == key
+    }
+
+    private fun saveTitleGoodLocked() {
+        prefs?.edit()?.putString(KEY_TITLE_GOOD, JSONObject(titleGood).toString())?.apply()
     }
 
     fun recordPlayFailure(
@@ -222,6 +240,37 @@ internal object ServerHealthStore {
         }
     }
 
+    /**
+     * Instant per-title verification burst, fired right after a
+     * title's streams load: probes the top directs (range ping, 6 at
+     * a time) plus warmed-torrent confirmations within seconds, so
+     * FastLoad ordering is learned now instead of at the next
+     * 4-hourly check. Fire-and-forget and bounded to [maxProbes].
+     */
+    fun probePoolBurst(
+        scope: CoroutineScope,
+        warmedProvider: () -> Set<String>,
+        streams: List<Stream>,
+        maxProbes: Int = 12
+    ) {
+        if (streams.isEmpty()) return
+        registerPool(streams)
+        scope.launch(Dispatchers.IO) {
+            val warmed = runCatching { warmedProvider() }.getOrDefault(emptySet())
+            val directs = streams.filter {
+                !it.isTorrent() && !it.isUsenet() && !it.getStreamUrl().isNullOrBlank()
+            }
+            val targets = (directs + streams.filter { it.isTorrent() })
+                .distinctBy { serverKey(it) }
+                .take(maxProbes)
+            coroutineScope {
+                targets.chunked(6).forEach { chunk ->
+                    chunk.map { stream -> async { probeStream(stream, warmed) } }.awaitAll()
+                }
+            }
+        }
+    }
+
     /** Probes one stream (catalog crawler); registers it first. */
     fun probeStream(stream: Stream, warmedHashes: Set<String>) {
         registerPool(listOf(stream))
@@ -278,7 +327,8 @@ internal object ServerHealthStore {
         latencyMs: Long?,
         url: String? = null,
         infoHash: String? = null,
-        fileIdx: Int? = null
+        fileIdx: Int? = null,
+        titleKey: String? = null
     ) {
         synchronized(lock) {
             val record = records.getOrPut(key) { Record(key = key, addonName = addonName) }
@@ -293,6 +343,13 @@ internal object ServerHealthStore {
                 record.successes++
                 record.consecutiveFailures = 0
                 record.lastSuccessAtMs = now
+                if (!titleKey.isNullOrBlank()) {
+                    titleGood[normalizeTitleKey(titleKey)] = key
+                    while (titleGood.size > MAX_TITLE_GOOD) {
+                        titleGood.remove(titleGood.keys.first())
+                    }
+                    saveTitleGoodLocked()
+                }
                 if (latencyMs != null && latencyMs > 0L) {
                     val clamped = latencyMs.coerceIn(0L, 120_000L).toDouble()
                     record.ewmaLatencyMs = if (record.ewmaLatencyMs <= 0.0) {
@@ -325,6 +382,17 @@ internal object ServerHealthStore {
     }
 
     private fun loadLocked() {
+        runCatching {
+            val goodRaw = prefs?.getString(KEY_TITLE_GOOD, null)
+            if (!goodRaw.isNullOrBlank()) {
+                val goodJson = JSONObject(goodRaw)
+                val goodKeys = goodJson.keys()
+                while (goodKeys.hasNext()) {
+                    val goodKey = goodKeys.next()
+                    titleGood[goodKey] = goodJson.optString(goodKey)
+                }
+            }
+        }
         val raw = prefs?.getString(KEY_RECORDS, null) ?: return
         runCatching {
             val array = JSONArray(raw)
@@ -416,6 +484,13 @@ internal object ServerHealthStore {
                 } else {
                     null
                 }
+            }.getOrNull()
+            ?: runCatching {
+                // Bundled seed shipped inside the APK (aggregated master
+                // data from test devices): day-one knowledge, the same
+                // way ClipBox ships precomputed server lists.
+                context.assets.open("server-health-seed.jsonl")
+                    .bufferedReader(Charsets.UTF_8).use { it.readText() }
             }.getOrNull()
             ?: return
         val imported = parseMaster(text)
