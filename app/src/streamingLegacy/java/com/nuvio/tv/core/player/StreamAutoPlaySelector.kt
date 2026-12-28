@@ -1,5 +1,9 @@
 package com.nuvio.tv.core.player
 
+import android.content.Context
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import com.nuvio.tv.core.diagnostics.SessionRecorder
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.streams.StreamRankingFacts
@@ -1145,4 +1149,9 @@ internal object Hevc10BitGate {
         }
         return false
     }
+}
+
+internal fun Stream.isHevc10BitLike(): Boolean {
+    val text = autoPlaySearchableText()
+    return HEVC_WORD_REGEX.containsMatchIn(text) && TEN_BIT_WORD_REGEX.containsMatchIn(text)
 }
