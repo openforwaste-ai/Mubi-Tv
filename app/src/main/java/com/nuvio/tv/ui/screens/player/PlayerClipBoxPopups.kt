@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.tv.R
 import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_LABELS
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_ORIGINAL_LABEL
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.ui.screens.stream.CinemaSource
 import com.nuvio.tv.ui.screens.stream.cinemaSources
@@ -229,6 +230,32 @@ internal fun ClipAudioPopup(
                     selected = selected
                 ) { onSelectTrack(track.index) }
             }
+            val currentDesired = state.desiredAudioLanguages.firstOrNull()
+            // Priority languages are always one tap away (not buried
+            // under "More languages"): Original, Hindi, English,
+            // Marathi -- the standing order. Tapping one selects the
+            // track in place when this file carries it, otherwise
+            // switches to the best stream that does (controller's
+            // selectDesiredAudioLanguage), position preserved.
+            val priorityLabels = listOf(
+                AUTO_PLAY_AUDIO_ORIGINAL_LABEL,
+                "Hindi", "English", "Marathi"
+            )
+            HorizontalDivider(
+                color = Color.White.copy(alpha = 0.12f),
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
+            priorityLabels.forEach { label ->
+                val selected = label.equals(currentDesired, ignoreCase = true) ||
+                    tracks.any { track ->
+                        track.isSelected &&
+                            audioTrackLabel(track, originalCode, true)
+                                .contains(label, ignoreCase = true)
+                    }
+                ClipRadioRow(label = label, selected = selected) {
+                    onSelectDesired(label)
+                }
+            }
             if (!showLanguages) {
                 ClipRadioRow(
                     label = stringResource(R.string.player_more_languages),
@@ -239,13 +266,14 @@ internal fun ClipAudioPopup(
                     color = Color.White.copy(alpha = 0.12f),
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
-                val currentDesired = state.desiredAudioLanguages.firstOrNull()
-                AUTO_PLAY_AUDIO_LANGUAGE_LABELS.forEach { label ->
-                    ClipRadioRow(
-                        label = label,
-                        selected = label.equals(currentDesired, ignoreCase = true)
-                    ) { onSelectDesired(label) }
-                }
+                AUTO_PLAY_AUDIO_LANGUAGE_LABELS
+                    .filter { label -> label !in priorityLabels }
+                    .forEach { label ->
+                        ClipRadioRow(
+                            label = label,
+                            selected = label.equals(currentDesired, ignoreCase = true)
+                        ) { onSelectDesired(label) }
+                    }
             }
         }
         Spacer(modifier = Modifier.height(8.dp))

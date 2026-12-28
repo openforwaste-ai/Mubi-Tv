@@ -312,6 +312,11 @@ class PlayerRuntimeController(
     // new stream renders its first frame or any other switch starts.
     internal var desiredRollbackStream: com.nuvio.tv.domain.model.Stream? = null
     internal var desiredRollbackStreamKey: String? = null
+    // Proactive per-language warming (Original/Hindi/English/Marathi
+    // candidates warmed at pool load so a language tap switches to an
+    // already-metadata-ready file instead of a cold torrent).
+    internal var priorityWarmJob: Job? = null
+    internal var priorityWarmAttemptedHashes: MutableSet<String> = mutableSetOf()
     internal var sourceStartupTimeoutJob: Job? = null
 
     fun getCurrentStreamUrl(): String = currentStreamUrl

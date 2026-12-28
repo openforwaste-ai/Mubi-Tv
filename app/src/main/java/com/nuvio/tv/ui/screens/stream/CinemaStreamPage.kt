@@ -433,11 +433,12 @@ internal fun CinemaStreamPage(
                             null
                         } else when (serverTab) {
                             ServerTab.FASTLOAD -> serverDescriptorFastLoad(isCurrent = false)
-                            ServerTab.STANDARD -> serverDescriptorStandard(source)
+                            ServerTab.STANDARD -> serverDescriptorStandard(source, source.isFastLoadConfident(emptySet()))
                             ServerTab.MORE_LANGUAGES -> serverDescriptorLanguage(
                                 source,
                                 languageOptionIndex[source.key] ?: 1,
-                                serverLanguageName(source.primaryServerLanguage())
+                                serverLanguageName(source.primaryServerLanguage()),
+                                source.isFastLoadConfident(emptySet())
                             )
                         },
                     )

@@ -297,7 +297,7 @@ class CatalogHealthCrawler @Inject constructor(
 
         const val USER_PLAY_POLL_MS = 30_000L
         const val EMPTY_QUEUE_DELAY_MS = 10L * 60L * 1000L
-        const val TITLE_DELAY_MS = 400L
+        const val TITLE_DELAY_MS = 1200L
         const val STREAM_SEARCH_TIMEOUT_MS = 45_000L
         const val ADDONS_TIMEOUT_MS = 20_000L
         const val CATALOG_TIMEOUT_MS = 20_000L

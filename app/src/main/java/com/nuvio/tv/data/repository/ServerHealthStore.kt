@@ -155,6 +155,12 @@ internal object ServerHealthStore {
         records[key]?.let { isDead(it) } ?: false
     }
 
+    /** Probed/played OK at least once and not currently in a failure streak. */
+    fun isVerifiedOk(key: String): Boolean = synchronized(lock) {
+        val record = records[key] ?: return@synchronized false
+        record.successes > 0 && record.consecutiveFailures == 0 && !isDead(record)
+    }
+
     private fun isDead(record: Record): Boolean =
         record.consecutiveFailures >= DEAD_STREAK &&
             (record.lastSuccessAtMs == 0L || record.successes == 0 || record.consecutiveFailures >= DEAD_STREAK + 2)

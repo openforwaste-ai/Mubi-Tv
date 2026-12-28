@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import com.nuvio.tv.R
 import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_MULTI_LABEL
 import com.nuvio.tv.core.player.WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB
+import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.core.player.streamSizeBytesOrNull
 import com.nuvio.tv.data.repository.StreamSourceHealth
 import com.nuvio.tv.data.repository.ServerHealthStore
@@ -70,9 +71,14 @@ internal fun List<CinemaSource>.groupedByServerLanguage(): List<CinemaSource> {
     if (isEmpty()) return this
     val groups = groupBy { it.primaryServerLanguage() }
     val codes = buildList {
-        if ("en" in groups) add("en")
+        // Language priority: Hindi, English, Marathi, then the rest
+        // by group size (largest first).
+        val priorityCodes = listOf("hi", "en", "mr")
+        for (priority in priorityCodes) {
+            if (priority in groups) add(priority)
+        }
         groups.keys
-            .filter { it != "en" }
+            .filter { it !in priorityCodes }
             .sortedWith(compareByDescending<String> { groups[it]?.size ?: 0 }.thenBy { it })
             .forEach { add(it) }
     }
@@ -90,8 +96,8 @@ internal fun serverLanguageName(code: String): String = when (code) {
 }
 
 @Composable
-internal fun serverDescriptorStandard(source: CinemaSource): String {
-    val ready = stringResource(R.string.server_ready_to_load)
+internal fun serverDescriptorStandard(source: CinemaSource, verified: Boolean): String {
+    val ready = if (verified) stringResource(R.string.server_ready_to_load) else null
     return listOfNotNull(source.heightLabel, source.picture.firstOrNull(), ready)
         .joinToString(" · ")
 }
@@ -108,9 +114,10 @@ internal fun serverDescriptorFastLoad(isCurrent: Boolean): String =
 internal fun serverDescriptorLanguage(
     source: CinemaSource,
     optionIndex: Int,
-    languageName: String
+    languageName: String,
+    verified: Boolean
 ): String {
-    val ready = stringResource(R.string.server_ready_to_load)
+    val ready = if (verified) stringResource(R.string.server_ready_to_load) else null
     val option = stringResource(R.string.server_option_n, optionIndex)
     return listOfNotNull(source.heightLabel, option, languageName, ready)
         .joinToString(" · ")
@@ -352,7 +359,8 @@ internal fun CinemaSource.isFastLoadConfident(warmedTorrentHashes: Set<String>):
     return when {
         stream.debridCacheStatus?.state == StreamDebridCacheState.CACHED -> true
         warmed -> withinCeiling
-        stream.isTorrent() -> (seeders ?: 0) >= 20 && withinCeiling && failures == 0
+        stream.isTorrent() -> withinCeiling && failures == 0 &&
+            (ServerHealthStore.isVerifiedOk(ServerHealthStore.serverKey(stream)) || (seeders ?: 0) >= 100)
         stream.isUsenet() || stream.serverTarget != null -> withinCeiling
         else -> failures == 0
     }
@@ -381,8 +389,10 @@ internal class ServerCuration(
 internal fun curateServers(
     sources: List<CinemaSource>,
     warmedTorrentHashes: Set<String>,
-    title: String? = null
+    title: String? = null,
+    originalLanguageCode: String? = null
 ): ServerCuration {
+    val originalCode = normalizeOriginalAudioLanguageCode(originalLanguageCode)
     val titleTokens = titleTokenSet(title)
     fun effectiveScore(source: CinemaSource): Int {
         var score = source.serverSpeedScore(warmedTorrentHashes) -
@@ -428,10 +438,30 @@ internal fun curateServers(
             byLanguage.getOrPut(lang) { mutableListOf() }.add(source)
         }
     }
+    // Priority languages (Original, Hindi, English, Marathi) must
+    // never show an empty group while servers for them exist: fill
+    // a missing group with the best remaining servers for that
+    // language. Fill rows are NOT marked Ready in the UI (the
+    // descriptors only claim that for confident servers), so the
+    // list stays honest about what is verified vs on-demand.
+    val priorityCodes = listOfNotNull(originalCode, "hi", "en", "mr").distinct()
+    for (code in priorityCodes) {
+        if (byLanguage[code].isNullOrEmpty()) {
+            val fill = ordered.filter { source ->
+                source !in confidentPool && (
+                    code in source.languages ||
+                        (code == "en" && source.languages.isEmpty())
+                    )
+            }.take(5)
+            if (fill.isNotEmpty()) byLanguage[code] = fill.toMutableList()
+        }
+    }
     val groupOrder = buildList {
-        if ("en" in byLanguage) add("en")
+        for (code in priorityCodes) {
+            if (code in byLanguage) add(code)
+        }
         byLanguage.keys
-            .filter { it != "en" }
+            .filter { it !in priorityCodes }
             .sortedWith(compareByDescending<String> { byLanguage[it]?.size ?: 0 }.thenBy { it })
             .forEach { add(it) }
     }

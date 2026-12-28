@@ -84,6 +84,7 @@ internal fun StreamSourcesSidePanel(
     onExpandStreams: () -> Unit = {},
     onPlayNextBestSource: (() -> Unit)? = null,
     showServerTabs: Boolean = false,
+    originalLanguageCode: String? = null,
     modifier: Modifier = Modifier
 ) {
     val isRtl = isRtlLayout()
@@ -105,9 +106,26 @@ internal fun StreamSourcesSidePanel(
     // Standard <= 25 fastest-first, More-languages verified-only in
     // per-language groups). Off (classic player) the raw pool keeps
     // its user filters.
-    val curation = remember(allPanelSources, uiState.warmedTorrentHashes, uiState.title) {
+    // Probe verdicts land in ServerHealthStore without touching the
+    // warmed set, so re-curate periodically while the panel is open
+    // or verified servers would never promote into FastLoad here.
+    var curationTick by remember { mutableStateOf(0) }
+    LaunchedEffect(uiState.showSourcesPanel) {
+        if (uiState.showSourcesPanel) {
+            while (true) {
+                kotlinx.coroutines.delay(3_000)
+                curationTick++
+            }
+        }
+    }
+    val curation = remember(allPanelSources, uiState.warmedTorrentHashes, uiState.title, curationTick) {
         if (showServerTabs) {
-            curateServers(allPanelSources, uiState.warmedTorrentHashes, uiState.title)
+            curateServers(
+                allPanelSources,
+                uiState.warmedTorrentHashes,
+                uiState.title,
+                originalLanguageCode
+            )
         } else {
             null
         }
@@ -442,11 +460,15 @@ internal fun StreamSourcesSidePanel(
                                         ServerTab.FASTLOAD -> serverDescriptorFastLoad(
                                             isCurrent = index == currentStreamIndex
                                         )
-                                        ServerTab.STANDARD -> serverDescriptorStandard(source)
+                                        ServerTab.STANDARD -> serverDescriptorStandard(
+                                            source,
+                                            source.isFastLoadConfident(uiState.warmedTorrentHashes)
+                                        )
                                         ServerTab.MORE_LANGUAGES -> serverDescriptorLanguage(
                                             source,
                                             number,
-                                            serverLanguageName(language)
+                                            serverLanguageName(language),
+                                            source.isFastLoadConfident(uiState.warmedTorrentHashes)
                                         )
                                     },
                                     qualityBadge = source.heightLabel,

@@ -506,7 +506,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val activity = remember(context) { context.findActivity() }
     val audio = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    var visible by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(true) }
     var pipDialogResult by remember { mutableStateOf<PipEntryResult?>(null) }
     var playerTopPx by remember { mutableFloatStateOf(0f) }
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -740,7 +740,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         if (visible && state.isPlaying && drag == null &&
             clipPopup == ClipPopup.None
         ) {
-            delay(4000)
+            delay(6000)
             visible = false
         }
     }
@@ -869,7 +869,15 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         if (locked) {
                             lockFlashShow = true
                             lockFlashTick++
-                        } else {
+                        } else if (!visible ||
+                            (it.y > size.height * 0.12f && it.y < size.height * 0.78f)
+                        ) {
+                            // Only taps on the open video area toggle the
+                            // chrome. Taps landing on the top/bottom
+                            // control strips (buttons, pill, seekbar)
+                            // must never hide the controls the user is
+                            // about to use -- that read as "controls
+                            // vanish within a second".
                             visible = !visible
                         }
                     },

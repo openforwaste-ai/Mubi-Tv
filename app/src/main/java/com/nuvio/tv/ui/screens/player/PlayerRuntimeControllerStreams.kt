@@ -349,6 +349,7 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
                         warmedProvider = { torrentService.warmedInfoHashesSnapshot() },
                         streams = _uiState.value.sourceAllStreams
                     )
+                    warmPriorityLanguageCandidates(_uiState.value.sourceAllStreams)
                     launchSourceDebridPreparationIfNeeded(
                         launched = debridPreparationLaunched,
                         streams = allStreams,
@@ -1002,6 +1003,72 @@ internal fun PlayerRuntimeController.clearDesiredAudioRollback() {
     desiredRollbackStreamKey = null
 }
 
+internal fun PlayerRuntimeController.warmPriorityLanguageCandidates(pool: List<Stream>) {
+    if (pool.isEmpty()) return
+    if (priorityWarmJob?.isActive == true) return
+    val originalCode = normalizeOriginalAudioLanguageCode(contentLanguage)
+    val priorityCodes = listOfNotNull(originalCode, "hi", "en", "mr").distinct()
+    val warmed = torrentService.warmedInfoHashesSnapshot()
+    val ceilingBytes = WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB * 1024L * 1024L
+    fun langRank(stream: Stream, code: String): Int {
+        val langs = StreamRankingFacts.parse(stream.autoPlaySearchableText()).languages
+        return when {
+            code in langs -> 3
+            "multi" in langs || "dual" in langs -> 2
+            code == "en" && langs.isEmpty() -> 1
+            else -> 0
+        }
+    }
+    val picks = LinkedHashMap<String, Stream>()
+    for (code in priorityCodes) {
+        val best = pool
+            .filter { stream ->
+                if (!stream.isTorrent()) return@filter false
+                val hash = stream.getEffectiveInfoHash()?.lowercase() ?: return@filter false
+                if (hash in warmed || hash in priorityWarmAttemptedHashes) return@filter false
+                // Debrid-cached files need no metadata warm.
+                if (stream.debridCacheStatus?.state == StreamDebridCacheState.CACHED) return@filter false
+                if (ServerHealthStore.isDead(ServerHealthStore.serverKey(stream))) return@filter false
+                val size = stream.streamSizeBytesOrNull()
+                if (size != null && size > ceilingBytes) return@filter false
+                langRank(stream, code) > 0
+            }
+            .maxWithOrNull(
+                compareBy<Stream> { langRank(it, code) }
+                    .thenBy { if (StreamAutoPlaySelector.isBelowHd(it)) 0 else 1 }
+                    .thenBy { StreamAutoPlaySelector.torrentSeedCount(it) }
+                    .thenByDescending { it.streamSizeBytesOrNull() ?: Long.MAX_VALUE }
+            )
+        val hash = best?.getEffectiveInfoHash()?.lowercase()
+        if (best != null && hash != null) picks[hash] = best
+    }
+    if (picks.isEmpty()) return
+    priorityWarmJob = scope.launch {
+        for ((hash, candidate) in picks) {
+            if (hash in priorityWarmAttemptedHashes) continue
+            priorityWarmAttemptedHashes += hash
+            val trackers = candidate.sources
+                ?.filter { it.startsWith("tracker:") }
+                ?.map { it.removePrefix("tracker:") }
+                ?: emptyList()
+            val result = torrentService.prefetchMetadata(
+                infoHash = hash,
+                trackers = trackers,
+                titleKeys = listOfNotNull(contentId, currentVideoId)
+            )
+            SessionRecorder.log(
+                "warm",
+                "priority hash=${hash.take(8)} result=$result addon=${candidate.addonName}"
+            )
+            // Busy-lock deferrals retry on the next pool load; real
+            // failures stay attempted for this playback session.
+            if (result == TorrentPrefetchResult.DEFERRED) {
+                priorityWarmAttemptedHashes -= hash
+            }
+        }
+    }
+}
+
 internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: String) {
     // Ignore accidental double/queued taps of the same language:
     // each accepted tap cancels the previous search, but switches
@@ -1093,6 +1160,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                     }
                 }
                 pool = searched
+                warmPriorityLanguageCandidates(pool)
             }
         }
         val stateNow = _uiState.value
@@ -1242,6 +1310,34 @@ internal fun PlayerRuntimeController.switchToSourceStream(
         "play",
         "switch_to ${SessionRecorder.describe(stream)} panel=$keepSourcesPanel"
     )
+    // Tapping the server that is already playing (or a mirror addon
+    // serving the identical torrent file) must not release and
+    // re-buffer the same stream -- that was the "tap a server and
+    // it just reloads from the start" report. While genuinely
+    // playing, tapping the current server simply closes the panel.
+    // Buffering/error states skip the guard so a stuck stream can
+    // still be retried from the list.
+    val stateNowForGuard = _uiState.value
+    if (stateNowForGuard.isPlaying && stateNowForGuard.error == null) {
+        val tappedHash = stream.getEffectiveInfoHash()?.lowercase()
+        val sameServer = if (tappedHash != null && stateNowForGuard.currentStreamInfoHash != null) {
+            tappedHash == stateNowForGuard.currentStreamInfoHash.lowercase() &&
+                (stream.getEffectiveFileIdx() ?: -1) ==
+                    (stateNowForGuard.currentStreamFileIdx ?: -1)
+        } else if (tappedHash == null) {
+            val tappedUrl = stream.getStreamUrl()
+            tappedUrl != null && tappedUrl == stateNowForGuard.currentStreamUrl
+        } else {
+            false
+        }
+        if (sameServer) {
+            SessionRecorder.log("play", "switch_skip_same_server")
+            if (!keepSourcesPanel) {
+                _uiState.update { it.copy(showSourcesPanel = false) }
+            }
+            return
+        }
+    }
     // A switch to anything other than the armed desired-audio
     // candidate cancels the rollback safety net.
     if (desiredRollbackStream != null &&
@@ -1510,6 +1606,13 @@ private fun PlayerRuntimeController.switchToTorrentSourceStream(
     stream: Stream
 ) {
     val infoHash = stream.getEffectiveInfoHash() ?: return
+    // Capture the live position BEFORE any stop/release: switching
+    // torrent servers mid-film must resume where the user is, not
+    // at 0. (The HTTP switch path already did this; the torrent
+    // path relied on saved watch-progress alone, which lagged or
+    // read 0 after a failed attempt -- the "Hindi tap restarts
+    // from the beginning" report.)
+    val resumePositionMs = currentPlaybackPositionMs()?.coerceAtLeast(0L) ?: 0L
     sourceStreamsScope?.cancel()
     sourceStreamsScope = null
     sourceStreamsJob = null
@@ -1546,6 +1649,10 @@ private fun PlayerRuntimeController.switchToTorrentSourceStream(
             sourceStreamsError = null,
             isTorrentStream = true
         )
+    }
+    if (resumePositionMs > 0L) {
+        pendingResumeProgress = null
+        _uiState.update { it.copy(pendingSeekPosition = resumePositionMs) }
     }
     clearChapterSkipState()
     recomputeMergedSkipIntervals()

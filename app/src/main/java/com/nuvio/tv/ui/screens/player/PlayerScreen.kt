@@ -2368,6 +2368,7 @@ fun PlayerScreen(
                     onExpandStreams = { viewModel.controller.expandSourceFilteredStreamsIfNeeded() },
                     onPlayNextBestSource = { viewModel.onEvent(PlayerEvent.OnForgetRememberedStream) },
                     showServerTabs = useCustomPlayer,
+                    originalLanguageCode = viewModel.controller.contentLanguage,
                     modifier = if (touchWindowed) Modifier.align(Alignment.BottomEnd)
                         else Modifier.align(Alignment.CenterEnd)
                 )
