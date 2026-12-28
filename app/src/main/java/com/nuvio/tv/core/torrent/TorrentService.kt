@@ -7,6 +7,7 @@ import android.util.Log
 import com.nuvio.engine.NuvioEngine
 import com.nuvio.engine.NuvioEventType
 import com.nuvio.engine.NuvioStream
+import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.R
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -248,9 +249,12 @@ class TorrentService @Inject constructor(
         infoHash: String,
         fileIdx: Int?,
         filename: String? = null,
-        trackers: List<String> = emptyList()
+        trackers: List<String> = emptyList(),
+        expectedSizeBytes: Long? = null
     ): String = withContext(Dispatchers.IO) {
-        startMutex.withLock { startStreamLocked(infoHash, fileIdx, filename, trackers) }
+        startMutex.withLock {
+            startStreamLocked(infoHash, fileIdx, filename, trackers, expectedSizeBytes)
+        }
     }
 
     /**
@@ -423,7 +427,8 @@ class TorrentService @Inject constructor(
         infoHash: String,
         fileIdx: Int?,
         filename: String?,
-        trackers: List<String>
+        trackers: List<String>,
+        expectedSizeBytes: Long?
     ): String {
         val startedAtMs = SystemClock.elapsedRealtime()
         val phase = AtomicReference("stop_previous")
@@ -472,6 +477,28 @@ class TorrentService @Inject constructor(
                 phase.get(),
                 "stream=${diagnosticId(stream.id)} selectedFile=${stream.fileIndex} fileBytes=${stream.fileSize}"
             )
+            // Test build: the engine sometimes selects a different
+            // file in the torrent than the picked stream (wrong
+            // episode extra, trailer reel) -- its size then differs
+            // wildly from the advertised stream size. Fail the start
+            // so fallback moves on instead of playing the wrong
+            // file for minutes.
+            if (
+                BuildConfig.IS_TEST_BUILD &&
+                expectedSizeBytes != null && expectedSizeBytes > 0L && stream.fileSize > 0L
+            ) {
+                val ratio = stream.fileSize.toDouble() / expectedSizeBytes.toDouble()
+                if (ratio < 0.7 || ratio > 1.43) {
+                    SessionRecorder.log(
+                        "torrent",
+                        "wrong_file selectedFile=${stream.fileIndex} fileBytes=${stream.fileSize} " +
+                            "expectedBytes=$expectedSizeBytes hash=${diagnosticId(infoHash)}"
+                    )
+                    throw IllegalStateException(
+                        "Engine selected a different torrent file than the picked stream"
+                    )
+                }
+            }
             currentCoroutineContext().ensureActive()
 
             phase.set("attach_route")

@@ -2506,7 +2506,12 @@ fun PlayerScreen(
             val menuPlacement = panelOverlayBox
                 .zIndex(2.6f)
                 .then(playerControlsDim)
-            CinemaAudioMenu(uiState, { viewModel.onEvent(it) }, menuPlacement)
+            // Audio menu stays inside the player box while windowed
+            // (half-screen player), instead of covering the screen.
+            val audioMenuPlacement = (if (touchWindowed) windowedOverlayBox else panelOverlayBox)
+                .zIndex(2.6f)
+                .then(playerControlsDim)
+            CinemaAudioMenu(uiState, { viewModel.onEvent(it) }, audioMenuPlacement)
             CinemaSubtitleMenu(uiState, { viewModel.onEvent(it) }, menuPlacement)
         } else {
             AudioSelectionOverlay(
@@ -2537,7 +2542,7 @@ fun PlayerScreen(
                 currentSpeed = uiState.playbackSpeed,
                 onSpeedClick = { viewModel.onEvent(PlayerEvent.OnShowSpeedDialog) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                modifier = panelOverlayBox
+                modifier = (if (touchWindowed) windowedOverlayBox else panelOverlayBox)
                     .zIndex(2.6f)
                     .then(playerControlsDim)
             )

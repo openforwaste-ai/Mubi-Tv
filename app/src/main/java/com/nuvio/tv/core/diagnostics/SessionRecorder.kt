@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import com.nuvio.tv.BuildConfig
+import com.nuvio.tv.core.player.Hevc10BitGate
 import com.nuvio.tv.core.player.streamSizeBytesOrNull
 import com.nuvio.tv.domain.model.Stream
 import java.io.File
@@ -123,6 +124,7 @@ object SessionRecorder {
             } catch (_: Throwable) {
                 // Network watching is best-effort only.
             }
+            Hevc10BitGate.init(context)
         } catch (_: Throwable) {
             // Recording must never break app startup.
         }

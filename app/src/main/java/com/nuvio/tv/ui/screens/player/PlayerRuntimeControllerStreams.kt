@@ -16,6 +16,7 @@ import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_MULTI_LABEL
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.player.audioLanguageScore
 import com.nuvio.tv.core.player.autoPlaySearchableText
+import com.nuvio.tv.core.player.Hevc10BitGate
 import com.nuvio.tv.core.player.isTrailerOrSampleLike
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.core.streams.StreamRankingFacts
@@ -981,6 +982,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         _uiState.update {
             it.copy(showAudioOverlay = false, desiredAudioLanguages = ranked)
         }
+        val desiredPlayerSettings = playerSettingsDataStore.playerSettings.first()
         val desiredCode = AUTO_PLAY_AUDIO_LANGUAGE_CODES[languageLabel]
 
         fun TrackInfo.matchesDesiredAudio(): Boolean =
@@ -989,6 +991,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                     name.contains(languageLabel, ignoreCase = true))
 
         fun selectTrack(index: Int) {
+            SessionRecorder.log("audio", "track_selected index=$index for=$languageLabel")
             if (_uiState.value.serverAudioTracks.isNotEmpty()) {
                 selectServerAudio(index)
             } else {
@@ -1047,7 +1050,9 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         // audio count. Untagged streams count as English: most
         // files never label their (English) audio in the name.
         val matching = pool.filter { stream ->
-            if (stream.isCurrentStream()) {
+            if (stream.isCurrentStream() ||
+                stream.sourceFallbackKey() in sourceFallbackTriedKeys
+            ) {
                 false
             } else {
                 val languages = StreamRankingFacts.parse(stream.autoPlaySearchableText()).languages
@@ -1055,8 +1060,30 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                     (desiredCode == "en" && (languages.isEmpty() || "en" in languages))
             }
         }
+        // Same-addon candidates first (their links resolve from
+        // the backend that is already playing), within the user's
+        // caps; uncapped only as a last resort. Session-dead
+        // sources are already excluded above, so a language tap
+        // never replays a link that just failed.
+        val sameAddonMatching = matching.filter {
+            it.addonName == stateNow.currentStreamAddonName
+        }
+        val effectiveMatching = sameAddonMatching.ifEmpty { matching }
         val matchedCandidate = StreamAutoPlaySelector.selectAutoPlayStream(
-            streams = matching,
+            streams = effectiveMatching,
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = "",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = emptySet(),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            maxQuality = desiredPlayerSettings.streamAutoPlayMaxQuality,
+            maxSizeMb = desiredPlayerSettings.streamAutoPlayMaxSizeMb,
+            audioLanguages = ranked,
+            originalAudioLanguage = contentLanguage,
+            warmedInfoHashes = torrentService.warmedInfoHashesSnapshot()
+        ) ?: StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = effectiveMatching,
             mode = StreamAutoPlayMode.REGEX_MATCH,
             regexPattern = "",
             source = StreamAutoPlaySource.ALL_SOURCES,
@@ -1070,6 +1097,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             warmedInfoHashes = torrentService.warmedInfoHashesSnapshot()
         )
         if (matchedCandidate == null) {
+            SessionRecorder.log("audio", "desired_no_match label=$languageLabel")
             Toast.makeText(
                 context,
                 context.getString(R.string.audio_desired_no_match, languageLabel),
@@ -1077,6 +1105,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             ).show()
             return@launch
         }
+        SessionRecorder.log("audio", "desired_pick ${SessionRecorder.describe(matchedCandidate)}")
         beginStreamFallbackSession(matchedCandidate, pool)
         switchToSourceStream(matchedCandidate)
         // The new file may start on its default track: once its
@@ -2625,7 +2654,8 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
                 val torrentCandidates = arrivedStreams
                     .filter {
                         it.isTorrent() && it.getEffectiveInfoHash() != null &&
-                            !it.isTrailerOrSampleLike()
+                            !it.isTrailerOrSampleLike() &&
+                            !Hevc10BitGate.isBlockedStream(it)
                     }
                 val warmCandidates = torrentCandidates
                     .filter { !StreamAutoPlaySelector.isBelowHd(it) }

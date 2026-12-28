@@ -208,14 +208,49 @@ internal fun AudioSelectionOverlay(
                 verticalAlignment = Alignment.Top,
                 modifier = Modifier.padding(bottom = NuvioTheme.spacing.sm)
             ) {
-                Column(modifier = Modifier.weight(1.55f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1.55f)
+                        .verticalScroll(rememberScrollState())
+                ) {
                     val desiredHandler = onDesiredLanguageSelected
-                    if (desiredLanguages.isNotEmpty() && desiredHandler != null) {
+                    val desiredMode = desiredLanguages.isNotEmpty() && desiredHandler != null
+                    // Available tracks in the current file first:
+                    // tapping one switches track in place, no source
+                    // search. The desired-language section below
+                    // keeps the cross-stream search for languages
+                    // this file does not carry.
+                    if (desiredMode) {
+                        Text(
+                            text = stringResource(R.string.audio_available_header),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
+                    AudioTracksContent(
+                        tracks = tracks,
+                        selectedIndex = selectedIndex,
+                        listState = listState,
+                        initialFocusRequester = tracksFocusRequester,
+                        rightFocusRequester = when {
+                            canDecreaseDelay -> delayMinusFocusRequester
+                            canIncreaseDelay -> delayPlusFocusRequester
+                            canDecreaseAmp -> ampMinusFocusRequester
+                            canIncreaseAmp -> ampPlusFocusRequester
+                            canDecreaseCenterMix -> centerMinusFocusRequester
+                            canIncreaseCenterMix -> centerPlusFocusRequester
+                            else -> persistFocusRequester
+                        },
+                        onTrackFocused = { lastFocusedAudioIndex = it },
+                        onTrackSelected = onTrackSelected
+                    )
+                    if (desiredHandler != null && desiredLanguages.isNotEmpty()) {
                         Text(
                             text = stringResource(R.string.audio_desired_header),
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White,
-                            modifier = Modifier.padding(bottom = 4.dp)
+                            modifier = Modifier.padding(top = NuvioTheme.spacing.sm, bottom = 4.dp)
                         )
                         desiredLanguages.forEach { label ->
                             Row(
@@ -235,27 +270,6 @@ internal fun AudioSelectionOverlay(
                                 }
                             }
                         }
-                    }
-                    // Desired-audio mode (test build): no per-file
-                    // track list, languages only -- like ClipBox.
-                    if (desiredLanguages.isEmpty() || desiredHandler == null) {
-                    AudioTracksContent(
-                        tracks = tracks,
-                        selectedIndex = selectedIndex,
-                        listState = listState,
-                        initialFocusRequester = tracksFocusRequester,
-                        rightFocusRequester = when {
-                            canDecreaseDelay -> delayMinusFocusRequester
-                            canIncreaseDelay -> delayPlusFocusRequester
-                            canDecreaseAmp -> ampMinusFocusRequester
-                            canIncreaseAmp -> ampPlusFocusRequester
-                            canDecreaseCenterMix -> centerMinusFocusRequester
-                            canIncreaseCenterMix -> centerPlusFocusRequester
-                            else -> persistFocusRequester
-                        },
-                        onTrackFocused = { lastFocusedAudioIndex = it },
-                        onTrackSelected = onTrackSelected
-                    )
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {

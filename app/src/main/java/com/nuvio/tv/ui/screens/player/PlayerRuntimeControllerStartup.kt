@@ -80,7 +80,8 @@ internal fun PlayerRuntimeController.startInitialPlaybackIfNeeded() {
                     infoHash = infoHash,
                     fileIdx = navigationArgs.fileIdx,
                     filename = navigationArgs.filename,
-                    trackers = navigationArgs.torrentTrackers
+                    trackers = navigationArgs.torrentTrackers,
+                    expectedSizeBytes = navigationArgs.videoSize
                 )
                 Log.d("PlayerStartup", "Torrent stream ready: $localUrl")
                 currentStreamUrl = localUrl

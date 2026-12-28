@@ -4,6 +4,7 @@ import android.util.Log
 import com.nuvio.tv.R
 import com.nuvio.tv.core.torrent.TorrentState
 import com.nuvio.tv.core.torrent.torrentInitialLoadingProgress
+import com.nuvio.tv.core.player.streamSizeBytesOrNull
 import com.nuvio.tv.domain.model.Stream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
@@ -16,7 +17,8 @@ internal suspend fun PlayerRuntimeController.startTorrentStream(
     infoHash: String,
     fileIdx: Int?,
     filename: String? = null,
-    trackers: List<String> = emptyList()
+    trackers: List<String> = emptyList(),
+    expectedSizeBytes: Long? = null
 ): String {
     isTorrentStream = true
     currentInfoHash = infoHash
@@ -37,7 +39,13 @@ internal suspend fun PlayerRuntimeController.startTorrentStream(
     }
 
     val effectiveFilename = filename ?: currentFilename
-    return torrentService.startStream(infoHash, fileIdx, effectiveFilename, trackers)
+    return torrentService.startStream(
+        infoHash,
+        fileIdx,
+        effectiveFilename,
+        trackers,
+        expectedSizeBytes
+    )
 }
 
 internal fun PlayerRuntimeController.stopTorrentStream() {
@@ -195,7 +203,8 @@ internal fun PlayerRuntimeController.launchTorrentSourceStream(
                 infoHash = infoHash,
                 fileIdx = stream.getEffectiveFileIdx(),
                 filename = stream.behaviorHints?.filename,
-                trackers = trackers
+                trackers = trackers,
+                expectedSizeBytes = stream.streamSizeBytesOrNull()
             )
 
             currentStreamUrl = localUrl

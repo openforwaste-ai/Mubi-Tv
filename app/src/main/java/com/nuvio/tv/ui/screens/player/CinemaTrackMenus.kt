@@ -63,11 +63,32 @@ internal fun CinemaAudioMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -> U
                 }
             }
         } else {
-            // Test build: desired languages first -- tapping one keeps
-            // it as the autoplay preference and plays a matching
-            // (or dual/multi) stream. Test build has no per-file
-            // track list -- desired language only, like ClipBox.
+            // Available tracks in the current file first in every
+            // build: tapping one switches track in place, no search.
+            // The test build additionally lists desired languages
+            // below -- tapping one keeps it as the autoplay
+            // preference and plays a matching (or dual/multi)
+            // stream when this file does not carry it.
             if (isMobileTestBuild) {
+                rows += CinemaMenuRow.Note("available-header", stringResource(R.string.audio_available_header))
+            }
+            tracks.forEach { track ->
+                val language = track.language?.takeIf { it.isNotBlank() && it != "und" }?.let { languageCodeToName(it) }
+                rows += CinemaMenuRow.Choice(
+                    key = "track:${track.index}",
+                    label = track.name,
+                    checked = track.index == selected,
+                    detail = listOfNotNull(
+                        language?.takeUnless { track.name.contains(it, ignoreCase = true) },
+                        track.codec,
+                        track.channelCount?.let { "$it ch" }
+                    ).joinToString(" · "),
+                    onClick = { onEvent(PlayerEvent.OnSelectAudioTrack(track.index)) }
+                )
+            }
+            if (tracks.isEmpty()) rows += CinemaMenuRow.Note("none", stringResource(R.string.audio_lang_default))
+            if (isMobileTestBuild) {
+                rows += CinemaMenuRow.Divider("available-divider")
                 rows += CinemaMenuRow.Note("desired-header", stringResource(R.string.audio_desired_header))
                 AUTO_PLAY_AUDIO_LANGUAGE_LABELS.forEach { label ->
                     rows += CinemaMenuRow.Choice(
@@ -78,23 +99,6 @@ internal fun CinemaAudioMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -> U
                     )
                 }
                 rows += CinemaMenuRow.Divider("desired-divider")
-            }
-            if (!isMobileTestBuild) {
-                tracks.forEach { track ->
-                    val language = track.language?.takeIf { it.isNotBlank() && it != "und" }?.let { languageCodeToName(it) }
-                    rows += CinemaMenuRow.Choice(
-                        key = "track:${track.index}",
-                        label = track.name,
-                        checked = track.index == selected,
-                        detail = listOfNotNull(
-                            language?.takeUnless { track.name.contains(it, ignoreCase = true) },
-                            track.codec,
-                            track.channelCount?.let { "$it ch" }
-                        ).joinToString(" · "),
-                        onClick = { onEvent(PlayerEvent.OnSelectAudioTrack(track.index)) }
-                    )
-                }
-                if (tracks.isEmpty()) rows += CinemaMenuRow.Note("none", stringResource(R.string.audio_lang_default))
             }
             rows += CinemaMenuRow.Divider("line")
             rows += CinemaMenuRow.Stepper(

@@ -2936,7 +2936,8 @@ class StreamScreenViewModel @Inject constructor(
                     infoHash = playbackInfo.infoHash ?: "",
                     fileIdx = playbackInfo.fileIdx,
                     filename = playbackInfo.filename,
-                    trackers = trackers
+                    trackers = trackers,
+                    expectedSizeBytes = playbackInfo.videoSize
                 )
                 playUrl = localUrl
                 isTorrentStreamStarted = true

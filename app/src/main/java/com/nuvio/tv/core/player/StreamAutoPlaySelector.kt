@@ -1,6 +1,10 @@
 package com.nuvio.tv.core.player
 
+import android.content.Context
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import com.nuvio.tv.BuildConfig
+import com.nuvio.tv.core.diagnostics.SessionRecorder
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.streams.StreamRankingFacts
 import com.nuvio.tv.core.streams.StreamReleaseQuality
@@ -49,7 +53,7 @@ private val StreamConstraintSizeRegex = Regex("(?i)(\\d+(?:[.,]\\d+)?)\\s?(GB|Gi
 // Beyond it a release is a giant remux whose sustained bitrate and
 // data cost dwarf any start-time saving -- autoplay must never pick
 // a 16 GB file over a normal stream just because it was warmed.
-private const val WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB = 6_144L
+internal const val WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB = 6_144L
 
 /** Declared/parsed file size in bytes, or null when the stream carries none. */
 internal fun Stream.streamSizeBytesOrNull(): Long? {
@@ -135,6 +139,81 @@ internal fun Stream.isTrailerOrSampleLike(): Boolean {
     val sizeBytes = streamSizeBytesOrNull()
     if (sizeBytes != null && sizeBytes in 1..TRAILER_LIKE_MAX_BYTES) return true
     return TRAILER_LIKE_WORD_REGEX.containsMatchIn(autoPlaySearchableText())
+}
+
+private val HEVC_WORD_REGEX = Regex("\\b(hevc|x265|h\\.265)\\b", RegexOption.IGNORE_CASE)
+
+private val TEN_BIT_WORD_REGEX = Regex(
+    "10-?bit|main\\s?10|\\bhdr\\b|dolby|\\bdv\\b",
+    RegexOption.IGNORE_CASE
+)
+
+/**
+ * Likely HEVC 10-bit (Main10/HDR) from the stream's labels. Some
+ * devices (tablets on MediaTek silicon especially) fail these at
+ * the decoder with MediaCodec errors, so no first frame ever
+ * renders and every fallback attempt burns its full timeout.
+ */
+internal fun Stream.isHevc10BitLike(): Boolean {
+    val text = autoPlaySearchableText()
+    return HEVC_WORD_REGEX.containsMatchIn(text) && TEN_BIT_WORD_REGEX.containsMatchIn(text)
+}
+
+/**
+ * Test-build gate: is HEVC 10-bit playback blocked on this device?
+ * Starts from the decoder list, then learns at runtime -- the
+ * first MediaCodec video failure against an HEVC stream blocks
+ * the class for the rest of the session (the selector then ranks
+ * such streams last while any decodable stream exists).
+ */
+internal object Hevc10BitGate {
+
+    @Volatile
+    private var declaredUnsupported = false
+
+    @Volatile
+    private var learnedFailed = false
+
+    @Volatile
+    private var initialized = false
+
+    fun init(context: Context) {
+        try {
+            if (initialized) return
+            initialized = true
+            declaredUnsupported = !hasMain10HevcDecoder()
+            if (declaredUnsupported) {
+                SessionRecorder.log("codec", "hevc10_bit declared_unsupported=true")
+            }
+        } catch (_: Throwable) {
+            // Best-effort: unknown support must never block playback.
+            declaredUnsupported = false
+        }
+    }
+
+    fun markFailed() {
+        if (!learnedFailed) {
+            learnedFailed = true
+            SessionRecorder.log("codec", "hevc10_bit learned_failed=true")
+        }
+    }
+
+    fun isBlocked(): Boolean = learnedFailed || (initialized && declaredUnsupported)
+
+    fun isBlockedStream(stream: Stream): Boolean = isBlocked() && stream.isHevc10BitLike()
+
+    private fun hasMain10HevcDecoder(): Boolean {
+        val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+        for (info in codecList.codecInfos) {
+            if (info.isEncoder) continue
+            if (info.supportedTypes.none { it.equals("video/hevc", ignoreCase = true) }) continue
+            val caps = info.getCapabilitiesForType("video/hevc")
+            if (caps.profileLevels.any { it.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 }) {
+                return true
+            }
+        }
+        return false
+    }
 }
 
 /**
@@ -930,10 +1009,20 @@ object StreamAutoPlaySelector {
         // probe lock, the final pick and FIRST_STREAM alike, since
         // all read this pool. If everything is trailer-like the
         // pool is kept unchanged rather than playing nothing.
-        val selectionPool = if (preferDirectOverTorrentOnly) {
+        val trailerFilteredPool = if (preferDirectOverTorrentOnly) {
             cappedPool.filterNot { it.isTrailerOrSampleLike() }.ifEmpty { cappedPool }
         } else {
             cappedPool
+        }
+        // Test build on a device proven unable to decode HEVC
+        // 10-bit (decoder list, or a MediaCodec failure learned
+        // this session): those streams die at the decoder, so
+        // they rank below every decodable stream while one exists.
+        // Covers probe, final pick, FIRST_STREAM and fallback.
+        val selectionPool = if (preferDirectOverTorrentOnly && Hevc10BitGate.isBlocked()) {
+            trailerFilteredPool.filterNot { it.isHevc10BitLike() }.ifEmpty { trailerFilteredPool }
+        } else {
+            trailerFilteredPool
         }
 
         return when (mode) {

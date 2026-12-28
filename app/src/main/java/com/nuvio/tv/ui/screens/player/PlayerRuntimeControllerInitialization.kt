@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.core.diagnostics.SessionRecorder
+import com.nuvio.tv.core.player.Hevc10BitGate
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncTaps
 import android.content.Context
 import android.content.res.Resources
@@ -1651,6 +1652,11 @@ internal fun PlayerRuntimeController.initializePlayer(
                             "player",
                             "exo_error code=${error.errorCode} msg=${detailedError.take(160)}"
                         )
+                        if (detailedError.contains("MediaCodecVideoRenderer") ||
+                            detailedError.contains("video/hevc")
+                        ) {
+                            Hevc10BitGate.markFailed()
+                        }
                         val audioDrmFailure = error.isAudioDrmFailure() &&
                             !isAudioDisabledForCurrentPlayback
                         if (returnToFeatureAfterExtraFailure(detailedError)) return

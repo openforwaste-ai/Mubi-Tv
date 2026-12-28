@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import android.util.Log
+import com.nuvio.tv.core.diagnostics.SessionRecorder
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -44,6 +45,7 @@ internal fun PlayerRuntimeController.selectAudioTrack(trackIndex: Int) {
         message = "trackIndex=$trackIndex usingMpv=${isUsingMpvEngine()} " +
             "track=${_uiState.value.audioTracks.getOrNull(trackIndex)?.let { "${it.language}/${it.name}/${it.trackId}" } ?: "none"}"
     )
+    SessionRecorder.log("audio", "track_selected index=$trackIndex")
     if (isUsingMpvEngine()) {
         val wasPlaying = isPlaybackCurrentlyPlaying()
         val track = _uiState.value.audioTracks.getOrNull(trackIndex)

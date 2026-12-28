@@ -4,6 +4,8 @@ import android.util.Log
 import com.nuvio.tv.R
 import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
+import com.nuvio.tv.core.player.WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB
+import com.nuvio.tv.core.player.streamSizeBytesOrNull
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
@@ -359,7 +361,10 @@ internal fun nextSourceFallbackCandidate(
         if (!warmedAlreadyTried) {
             val warmedPool = untried.filter { stream ->
                 stream.isTorrent() &&
-                    stream.getEffectiveInfoHash()?.lowercase() in warmedLower
+                    stream.getEffectiveInfoHash()?.lowercase() in warmedLower &&
+                    (stream.streamSizeBytesOrNull()?.let { size ->
+                        size <= WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB * 1024L * 1024L
+                    } ?: true)
             }
             if (warmedPool.isNotEmpty()) {
                 select(
@@ -370,9 +375,14 @@ internal fun nextSourceFallbackCandidate(
                     settings.streamAutoPlaySource,
                     pool = warmedPool
                 )?.let { return it }
+                // Still within the user's quality cap: the jump
+                // must never play a 2160p stream the user capped
+                // out at 1080p (it also tends to be undecodable
+                // HEVC10 on tablet hardware). The size cap alone
+                // is relaxed, ceilinged above.
                 select(
-                    "ANY", 0L, settings.streamAutoPlayRegex,
-                    StreamAutoPlayMode.REGEX_MATCH, StreamAutoPlaySource.ALL_SOURCES,
+                    settings.streamAutoPlayMaxQuality, 0L, settings.streamAutoPlayRegex,
+                    settings.streamAutoPlayMode, settings.streamAutoPlaySource,
                     pool = warmedPool
                 )?.let { return it }
             }
