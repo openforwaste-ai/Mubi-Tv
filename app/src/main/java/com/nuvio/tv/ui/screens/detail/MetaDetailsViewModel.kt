@@ -1325,6 +1325,11 @@ class MetaDetailsViewModel @Inject constructor(
             val arrivedStreams = result.data.flatMap { it.streams }
             val torrentCandidates = arrivedStreams
                 .filter { it.isTorrent() && it.getEffectiveInfoHash() != null }
+            // Warm the stream autoplay would most likely pick FIRST
+            // (its metadata wait is the one the user will actually
+            // feel), then fill remaining slots by seeds.
+            val likelyPickHash = StreamAutoPlaySelector.selectBestMatch(torrentCandidates)
+                ?.getEffectiveInfoHash()?.lowercase()
             val warmCandidates = torrentCandidates
                 .filter { !StreamAutoPlaySelector.isBelowHd(it) }
                 .ifEmpty { torrentCandidates }
@@ -1335,7 +1340,11 @@ class MetaDetailsViewModel @Inject constructor(
                         (!isMobileTestBuild || (!it.isTrailerOrSampleLike() &&
                             !Hevc10BitGate.isBlockedStream(it)))
                 }
-                .sortedByDescending { StreamAutoPlaySelector.torrentSeedCount(it) }
+                .sortedWith(
+                    compareByDescending<Stream> {
+                        if (it.getEffectiveInfoHash()?.lowercase() == likelyPickHash) 1 else 0
+                    }.thenByDescending { StreamAutoPlaySelector.torrentSeedCount(it) }
+                )
                 .take((MAX_WARMED_TORRENTS_PER_TITLE - warmedTorrentHashes.size).coerceAtLeast(0))
             for (candidate in warmCandidates) {
                 currentCoroutineContext().ensureActive()

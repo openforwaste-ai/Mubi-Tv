@@ -14,6 +14,7 @@ import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
 import com.nuvio.tv.domain.model.AddonStreams
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.domain.model.StreamDebridCacheStatus
 import com.nuvio.tv.domain.model.StreamDebridCacheState
 import com.nuvio.tv.domain.model.indexOfPluginBingeMatch
 import com.nuvio.tv.domain.model.scraperIdFromPluginBingeGroup
@@ -527,6 +528,7 @@ object StreamAutoPlaySelector {
         compareByDescending<BestMatchCandidate> { it.tier }
             .thenByDescending { it.effectiveResolution }
             .thenByDescending { if (it.withinSizeLimit) 1 else 0 }
+            .thenByDescending { if (it.stream.isDebridCached()) 1 else 0 }
             .thenByDescending { if (it.isHls) 1 else 0 }
             .thenByDescending { it.releaseRank }
             .thenByDescending { it.audioRank }
@@ -560,6 +562,7 @@ object StreamAutoPlaySelector {
             compareByDescending<BestMatchCandidate> { it.tier }
                 .thenByDescending { it.effectiveResolution }
                 .thenByDescending { if (it.stream.isWarmedTorrent(warmedInfoHashes)) 1 else 0 }
+                .thenByDescending { if (it.stream.isDebridCached()) 1 else 0 }
                 .thenByDescending { if (it.withinSizeLimit) 1 else 0 }
                 .thenByDescending { if (it.isHls) 1 else 0 }
                 .thenByDescending { it.releaseRank }
@@ -574,6 +577,7 @@ object StreamAutoPlaySelector {
             compareByDescending<BestMatchCandidate> { it.tier }
                 .thenByDescending { it.effectiveResolution }
                 .thenByDescending { if (it.withinSizeLimit) 1 else 0 }
+                .thenByDescending { if (it.stream.isDebridCached()) 1 else 0 }
                 // Test build: at the same resolution a warmed torrent
                 // (metadata already fetched) beats a direct stream --
                 // its start wait is already paid, while a direct
@@ -697,6 +701,11 @@ object StreamAutoPlaySelector {
      * metadata wait is partly or fully paid and the stream starts
      * like a direct link instead of after a cold fetch.
      */
+    /** Debrid-cached: the provider already holds the file, so it
+     * starts like a CDN link with no swarm/metadata wait. */
+    private fun Stream.isDebridCached(): Boolean =
+        debridCacheStatus?.state == StreamDebridCacheStatus.CACHED
+
     private fun Stream.isWarmedTorrent(warmedInfoHashes: Set<String>): Boolean =
         warmedInfoHashes.isNotEmpty() && isTorrent() &&
             getEffectiveInfoHash()?.lowercase() in warmedInfoHashes
