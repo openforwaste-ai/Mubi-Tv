@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,6 +51,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusRequester.Companion.Cancel
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -128,7 +131,7 @@ fun PostPlayOverlay(
             ),
             scale = CardDefaults.scale(focusedScale = 1f),
             modifier = Modifier
-                .width(420.dp)
+                .widthIn(max = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 560.dp else 420.dp).fillMaxWidth()
                 .focusRequester(nextEpisodeFocusRequester)
                 .onPlaced {
                     if (isAutoPlay && !controlsVisible && !placedFocused) {
@@ -352,12 +355,14 @@ private fun PostPlayPillButton(
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
+    val tvBuild = com.nuvio.tv.ui.mobile.isTvFlavorBuild
+    var pillFocused by remember { mutableStateOf(false) }
     Card(
         onClick = onClick,
         shape = CardDefaults.shape(shape = CircleShape),
         colors = CardDefaults.colors(
             containerColor = Color.Transparent,
-            focusedContainerColor = Color.White.copy(alpha = 0.15f),
+            focusedContainerColor = if (tvBuild) Color.White else Color.White.copy(alpha = 0.15f),
         ),
         border = CardDefaults.border(
             border = Border(
@@ -369,8 +374,8 @@ private fun PostPlayPillButton(
                 shape = CircleShape,
             ),
         ),
-        scale = CardDefaults.scale(focusedScale = 1f),
-        modifier = modifier.focusRequester(focusRequester),
+        scale = CardDefaults.scale(focusedScale = if (tvBuild) 1.12f else 1f),
+        modifier = modifier.focusRequester(focusRequester).onFocusChanged { pillFocused = it.isFocused },
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -379,12 +384,12 @@ private fun PostPlayPillButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = iconTint,
+                tint = if (tvBuild && pillFocused) Color.Black else iconTint,
                 modifier = Modifier.size(14.dp),
             )
             Text(
                 text = label,
-                color = textColor,
+                color = if (tvBuild && pillFocused) Color.Black else textColor,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(start = 3.dp),
             )

@@ -3,6 +3,7 @@ package com.nuvio.tv.core.tmdb
 import android.util.Log
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.data.remote.api.TmdbApi
+import com.nuvio.tv.data.remote.api.TmdbDiscoverResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -244,6 +245,47 @@ class TmdbService @Inject constructor(
         // Unknown format
         Log.w(TAG, "Unknown video ID format: $videoId")
         return null
+    }
+
+    /**
+     * Resolve a TMDB id by title (+ optional year) search. This is
+     * independent of the /find external-id lookup and serves as a
+     * fallback when id conversion yields nothing (e.g. add-on metas
+     * without usable IMDb ids). Tries the preferred media type first,
+     * then the other; exact-title and year matches rank first.
+     */
+    suspend fun searchTmdbId(title: String, year: Int?, mediaType: String): Int? = withContext(Dispatchers.IO) {
+        val query = title.trim().takeIf { it.isNotBlank() } ?: return@withContext null
+        val preferTv = normalizeMediaType(mediaType) == "tv"
+
+        suspend fun searchOnce(tv: Boolean): Int? {
+            val results = try {
+                val response = if (tv) {
+                    tmdbApi.searchTvShows(TMDB_API_KEY, query)
+                } else {
+                    tmdbApi.searchMovies(TMDB_API_KEY, query)
+                }
+                response.body()?.results.orEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Title search failed for '$query' (${if (tv) "tv" else "movie"}): ${e.message}")
+                emptyList()
+            }
+            if (results.isEmpty()) return null
+            fun resultTitle(result: TmdbDiscoverResult): String =
+                (if (tv) result.name else result.title).orEmpty().trim()
+            fun resultYear(result: TmdbDiscoverResult): Int? =
+                (if (tv) result.firstAirDate else result.releaseDate)?.take(4)?.toIntOrNull()
+            val ranked = results.sortedWith(
+                compareByDescending<TmdbDiscoverResult> { resultTitle(it).equals(query, ignoreCase = true) }
+                    .thenByDescending { year != null && resultYear(it) == year }
+                    .thenByDescending { it.voteCount ?: 0 }
+            )
+            return ranked.firstOrNull()?.id
+        }
+
+        searchOnce(preferTv) ?: searchOnce(!preferTv)
     }
     
     /**

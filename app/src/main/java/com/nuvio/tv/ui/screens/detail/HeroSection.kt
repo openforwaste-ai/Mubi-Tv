@@ -58,6 +58,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -108,11 +109,50 @@ import com.nuvio.tv.ui.util.rememberLongPressKeyTracker
 import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.rememberRawSvgPainter
 import java.util.Locale
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 
 private const val MAX_VISIBLE_HERO_GENRES = 6
 
 /** Where Up goes from the hero buttons: nowhere, unless a synopsis above them can be opened. */
 internal val LocalHeroActionUp = staticCompositionLocalOf { FocusRequester.Cancel }
+
+/**
+ * Classic portrait hero geometry, shared by the hero content
+ * (heroRest in HeroContentSection) and the artwork layer
+ * (BackdropLayer) so the two never disagree about where the artwork
+ * ends and the content below it begins.
+ *
+ * Classic portrait hero: a full-width landscape strip at the very
+ * top of the screen, its height derived from the screen width (true
+ * 16:9, width-fit — never height-fit). Artwork and the confined
+ * trailer share this exact rect; content sits below it on the black
+ * page. The framed/inset card variants were dropped: the
+ * border/artwork layer and the trailer layer moved out of sync on
+ * scroll, and crop-to-fill inside the frame read as stretched.
+ */
+internal val ClassicHeroTopPadding: Dp = 0.dp
+
+internal fun classicHeroBannerHeightDp(screenWidthDp: Dp, sidePaddingDp: Dp): Dp =
+    (screenWidthDp - sidePaddingDp * 2) * 9f / 16f
+
+/**
+ * No inset: the classic strip spans the entire screen width, flush
+ * with both edges. Kept as a function so every call site (hero
+ * height, artwork layer, analytic trailer rect) derives the same
+ * full-width geometry and cannot drift apart.
+ */
+internal fun classicHeroSidePaddingDp(screenWidthDp: Dp, pageSidePaddingDp: Dp): Dp = 0.dp
+
+internal fun classicHeroImageHeightDp(
+    screenWidthDp: Dp,
+    sidePaddingDp: Dp,
+    hasArtwork: Boolean
+): Dp =
+    if (hasArtwork) {
+        ClassicHeroTopPadding + classicHeroBannerHeightDp(screenWidthDp, sidePaddingDp)
+    } else {
+        screenWidthDp * 9f / 16f
+    }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -123,6 +163,7 @@ fun HeroContentSection(
     onPlayClick: () -> Unit,
     isPlayEnabled: Boolean = true,
     onPlayLongPress: (() -> Unit)? = null,
+    onPlayFromBeginningClick: (() -> Unit)? = null,
     isInLibrary: Boolean,
     onToggleLibrary: () -> Unit,
     onLibraryLongPress: () -> Unit,
@@ -210,9 +251,60 @@ fun HeroContentSection(
     // on screens taller than the hero (lower-density TV boxes).
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val page = LocalCinemaPage.current
-    val heroRest = if (cinema) screenHeight - CinemaDetailSize.HeroShort else 540.dp
+    val heroRest = if (cinema) {
+        if (screenHeight > LocalConfiguration.current.screenWidthDp.dp) {
+            // Phone/tablet portrait: details sit right below the poster
+            // instead of being pinned to the bottom of a near-full-screen
+            // hero (the poster is only a 16:9 strip at the top).
+            val posterHeight = LocalConfiguration.current.screenWidthDp.dp * 9f / 16f
+            (posterHeight + 150.dp).coerceIn(300.dp, screenHeight - CinemaDetailSize.HeroShort)
+        } else {
+            screenHeight - CinemaDetailSize.HeroShort
+        }
+    } else if (screenHeight > LocalConfiguration.current.screenWidthDp.dp) {
+        // Classic portrait: inset banner card at the top (see BackdropLayer)
+        // on the black page, with the logo/buttons/info block below it
+        // instead of overlaying the artwork. Height = artwork height
+        // + allowance for the bottom-aligned content block. While a
+        // confined trailer plays in the 16:9 strip at the very top,
+        // the hero shrinks to just under that strip so the logo sits
+        // directly below the video instead of across a black gap.
+        val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+        val stripHeight = screenWidth * 9f / 16f
+        val hasArtwork = !(meta.backdropUrl ?: meta.poster).isNullOrBlank()
+        val sidePadding = classicHeroSidePaddingDp(screenWidth, NuvioTheme.spacing.xxxl)
+        val imageHeight = classicHeroImageHeightDp(
+            screenWidthDp = screenWidth,
+            sidePaddingDp = sidePadding,
+            hasArtwork = hasArtwork
+        )
+        val confinedTrailer = isTrailerPlaying && com.nuvio.tv.ui.mobile.isTouchDevice()
+        if (confinedTrailer) {
+            // Hero shrinks to just under the inset trailer banner so
+            // the logo sits directly below the video, no black gap.
+            val bannerHeight = if (hasArtwork) {
+                ClassicHeroTopPadding + classicHeroBannerHeightDp(screenWidth, sidePadding)
+            } else {
+                stripHeight
+            }
+            (bannerHeight + 170.dp).coerceIn(320.dp, 560.dp)
+        } else {
+            // Banner card has crisp edges (no fade zone for the logo
+            // to overlap), so its content allowance is larger.
+            val allowance = if (hasArtwork) 230.dp else 210.dp
+            val maxHeroHeight = (screenHeight - 48.dp).coerceAtLeast(imageHeight + 160.dp)
+            (imageHeight + allowance).coerceIn(320.dp, maxHeroHeight)
+        }
+    } else {
+        540.dp
+    }
+    // Phone/tablet portrait: the trailer plays inside the poster
+    // card at the top — the hero keeps its poster height instead of
+    // expanding over the whole screen.
+    val confinedTrailerHero = com.nuvio.tv.ui.mobile.isTouchDevice() &&
+        screenHeight > LocalConfiguration.current.screenWidthDp.dp
     val heroHeight by animateDpAsState(
-        targetValue = if (isTrailerPlaying) maxOf(540.dp, screenHeight) else heroRest,
+        targetValue = if (isTrailerPlaying && !confinedTrailerHero) maxOf(540.dp, screenHeight) else heroRest,
         animationSpec = tween(600),
         label = "heroHeight"
     )
@@ -324,6 +416,16 @@ fun HeroContentSection(
                                     onPlayFocusRestored()
                                 }
                             )
+
+                            if (onPlayFromBeginningClick != null) {
+                                PlayButton(
+                                    text = stringResource(R.string.cw_action_start_from_beginning),
+                                    enabled = isPlayEnabled,
+                                    onClick = onPlayFromBeginningClick,
+                                    onFocusRestored = onHeroActionFocused,
+                                    showIcon = false
+                                )
+                            }
 
                             if (cinema && trailerAvailable) {
                                 PlayButton(
@@ -615,7 +717,15 @@ internal fun PlayButton(
         shape = ButtonDefaults.shape(
             shape = RoundedCornerShape(NuvioTheme.spacing.xxl)
         ),
-        border = if (cinema) {
+        border = if (isTvFlavorBuild) {
+            ButtonDefaults.border(
+                border = if (cinema) cinemaGlassBorder(RoundedCornerShape(NuvioTheme.spacing.xxl)) else Border.None,
+                focusedBorder = Border(
+                    border = BorderStroke(3.dp, Color.White),
+                    shape = RoundedCornerShape(NuvioTheme.spacing.xxl)
+                )
+            )
+        } else if (cinema) {
             ButtonDefaults.border(
                 border = cinemaGlassBorder(RoundedCornerShape(NuvioTheme.spacing.xxl)),
                 focusedBorder = if (framed) cinemaGlassBorder(RoundedCornerShape(NuvioTheme.spacing.xxl)) else Border.None
@@ -626,7 +736,9 @@ internal fun PlayButton(
                 shape = RoundedCornerShape(NuvioTheme.spacing.xxl)
             )
         ),
-        scale = if (cinema) {
+        scale = if (isTvFlavorBuild) {
+            ButtonDefaults.scale(focusedScale = 1.1f, pressedScale = 0.96f)
+        } else if (cinema) {
             ButtonDefaults.scale(focusedScale = if (framed) 1f else CinemaTokens.BUTTON_FOCUS_SCALE, pressedScale = CinemaTokens.PRESSED_SCALE)
         } else {
             ButtonDefaults.scale()
@@ -688,11 +800,19 @@ private fun ActionIconButtonPainter(
             .focusProperties { up = upTarget },
         colors = IconButtonDefaults.colors(
             containerColor = if (cinema) CinemaTokens.GlassControl else NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary,
+            focusedContainerColor = if (isTvFlavorBuild) Color.White else if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary,
             contentColor = NuvioTheme.colors.TextPrimary,
-            focusedContentColor = if (cinema) CinemaTokens.TextOnLight else NuvioTheme.colors.OnSecondary
+            focusedContentColor = if (isTvFlavorBuild) Color.Black else if (cinema) CinemaTokens.TextOnLight else NuvioTheme.colors.OnSecondary
         ),
-        border = if (cinema) {
+        border = if (isTvFlavorBuild) {
+            IconButtonDefaults.border(
+                border = if (cinema) cinemaGlassBorder(CircleShape) else Border.None,
+                focusedBorder = Border(
+                    border = BorderStroke(3.dp, Color.White),
+                    shape = CircleShape
+                )
+            )
+        } else if (cinema) {
             IconButtonDefaults.border(border = cinemaGlassBorder(CircleShape), focusedBorder = Border.None)
         } else IconButtonDefaults.border(
             focusedBorder = Border(
@@ -700,7 +820,9 @@ private fun ActionIconButtonPainter(
                 shape = CircleShape
             )
         ),
-        scale = if (cinema) {
+        scale = if (isTvFlavorBuild) {
+            IconButtonDefaults.scale(focusedScale = 1.15f, pressedScale = 0.94f)
+        } else if (cinema) {
             IconButtonDefaults.scale(focusedScale = 1f + 4f / 33f, pressedScale = CinemaTokens.PRESSED_SCALE)
         } else {
             IconButtonDefaults.scale()
@@ -802,11 +924,19 @@ private fun ActionIconButton(
                 selected -> selectedContainerColor
                 else -> NuvioTheme.colors.BackgroundCard
             },
-            focusedContainerColor = if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary,
+            focusedContainerColor = if (isTvFlavorBuild) Color.White else if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary,
             contentColor = if (selected && !cinema) selectedContentColor else NuvioTheme.colors.TextPrimary,
-            focusedContentColor = if (cinema) CinemaTokens.TextOnLight else NuvioTheme.colors.OnSecondary
+            focusedContentColor = if (isTvFlavorBuild) Color.Black else if (cinema) CinemaTokens.TextOnLight else NuvioTheme.colors.OnSecondary
         ),
-        border = if (cinema) {
+        border = if (isTvFlavorBuild) {
+            IconButtonDefaults.border(
+                border = if (cinema) cinemaGlassBorder(CircleShape) else Border.None,
+                focusedBorder = Border(
+                    border = BorderStroke(3.dp, Color.White),
+                    shape = CircleShape
+                )
+            )
+        } else if (cinema) {
             IconButtonDefaults.border(border = cinemaGlassBorder(CircleShape), focusedBorder = Border.None)
         } else IconButtonDefaults.border(
             focusedBorder = Border(
@@ -814,7 +944,9 @@ private fun ActionIconButton(
                 shape = CircleShape
             )
         ),
-        scale = if (cinema) {
+        scale = if (isTvFlavorBuild) {
+            IconButtonDefaults.scale(focusedScale = 1.15f, pressedScale = 0.94f)
+        } else if (cinema) {
             IconButtonDefaults.scale(focusedScale = 1f + 4f / 33f, pressedScale = CinemaTokens.PRESSED_SCALE)
         } else {
             IconButtonDefaults.scale()

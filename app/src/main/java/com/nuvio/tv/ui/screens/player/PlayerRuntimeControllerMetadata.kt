@@ -5,6 +5,7 @@ import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.data.local.AutoSkipSegmentType
 import com.nuvio.tv.data.repository.SkipInterval
 import com.nuvio.tv.data.repository.segmentCategory
+import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.Stream
@@ -37,6 +38,7 @@ internal fun PlayerRuntimeController.fetchMetaDetails(id: String?, type: String?
     scope.launch {
         enrichDescriptionFromTmdb(id, type)
     }
+    enrichCastFromTmdbIfNeeded(id, type)
 }
 
 internal fun PlayerRuntimeController.initializeCloudPlaybackSequence() {
@@ -76,6 +78,13 @@ internal fun PlayerRuntimeController.applyMetaDetails(meta: Meta) {
             isNextEpisodeMetadataResolved = true
         )
     }
+    // Addon meta had no cast: retry TMDB enrichment with the meta's own id
+    // (the navigation id may be in a different id space, and the first
+    // parallel enrichment attempt may have failed transiently).
+    if (meta.castMembers.isEmpty() && _uiState.value.castMembers.isEmpty()) {
+        scope.launch { enrichDescriptionFromTmdb(meta.id, contentType) }
+        enrichCastFromTmdbIfNeeded(meta.id, contentType)
+    }
 }
 
 internal fun PlayerRuntimeController.resolveDescription(meta: Meta): String? {
@@ -105,6 +114,45 @@ internal fun PlayerRuntimeController.updateEpisodeDescription() {
     if (!contentType.equals("cloud", ignoreCase = true)) {
         scope.launch {
             enrichDescriptionFromTmdb(contentId, contentType)
+        }
+    }
+}
+
+/**
+ * Cast-only TMDB enrichment for the player panel. Runs even when the
+ * TMDB master toggle is off (the full enrichment in
+ * [enrichDescriptionFromTmdb] stays gated by it): addon meta usually
+ * carries names without photos/characters, and the movie panel cast
+ * strip must not depend on the settings master switch. Gated only by
+ * the Credits preference (default on).
+ */
+internal fun PlayerRuntimeController.enrichCastFromTmdbIfNeeded(id: String?, type: String?) {
+    if (id.isNullOrBlank() || type.isNullOrBlank()) return
+    // Names-only casts (synthesized from addon meta) still upgrade to
+    // TMDB members with photos/characters when available.
+    val currentCast = _uiState.value.castMembers
+    if (currentCast.isNotEmpty() && currentCast.any { !it.photo.isNullOrBlank() }) return
+    scope.launch {
+        val settings = tmdbSettingsDataStore.settings.first()
+        if (!settings.useCredits) return@launch
+        val tmdbId = runCatching { tmdbService.ensureTmdbId(id, type) }.getOrNull() ?: return@launch
+        val tmdbContentType = when (type.lowercase()) {
+            "series", "tv" -> ContentType.SERIES
+            else -> ContentType.MOVIE
+        }
+        val enrichment = runCatching {
+            tmdbMetadataService.fetchEnrichment(
+                tmdbId = tmdbId,
+                contentType = tmdbContentType,
+                language = settings.language
+            )
+        }.getOrNull() ?: return@launch
+        if (enrichment.castMembers.isNotEmpty()) {
+            _uiState.update { state ->
+                if (state.castMembers.isEmpty() || state.castMembers.all { it.photo.isNullOrBlank() }) {
+                    state.copy(castMembers = enrichment.castMembers)
+                } else state
+            }
         }
     }
 }
@@ -188,12 +236,15 @@ private suspend fun PlayerRuntimeController.enrichDescriptionFromTmdb(id: String
             val hasUserAudioSelection = persistedTrackPreference?.audio != null
             if (!hasUserAudioSelection) {
                 val playerSettings = playerSettingsDataStore.playerSettings.first()
-                if (playerSettings.preferredAudioLanguage == AudioLanguageOption.ORIGINAL) {
+                if (playerSettings.preferredAudioLanguage == AudioLanguageOption.ORIGINAL ||
+                    playerSettings.streamAutoPlayRankedAudioLanguages.isNotEmpty()
+                ) {
                     val resolved = resolvePreferredAudioLanguages(
                         preferredAudioLanguage = playerSettings.preferredAudioLanguage,
                         secondaryPreferredAudioLanguage = playerSettings.secondaryPreferredAudioLanguage,
                         deviceLanguages = resolveDeviceAudioLanguages(),
-                        contentOriginalLanguage = tmdbLang
+                        contentOriginalLanguage = tmdbLang,
+                        rankedAudioLabels = playerSettings.streamAutoPlayRankedAudioLanguages
                     )
                     if (resolved.isNotEmpty()) {
                         _exoPlayer?.let { player ->
@@ -300,6 +351,7 @@ private fun PlayerRuntimeController.clearNextEpisodeAndCancelPostPlay() {
     _uiState.update {
         it.copy(
             nextEpisode = null,
+            previousEpisode = null,
             postPlayDismissedForCurrentEpisode = false,
         )
     }
@@ -319,6 +371,25 @@ private fun PlayerRuntimeController.applyRecomputedNextEpisode(
         resetPostPlayOverlayState(clearEpisode = true)
         return
     }
+    // Mirror the previous episode for the transport row's prev button.
+    val prevInfo = run {
+        val sorted = metaVideos.sortedWith(compareBy<Video>({ it.season ?: 0 }, { it.episode ?: Int.MAX_VALUE }))
+        val idx = sorted.indexOfFirst { it.id == currentVideoId }
+        if (idx > 0) {
+            val v = sorted[idx - 1]
+            NextEpisodeInfo(
+                videoId = v.id,
+                season = v.season ?: 1,
+                episode = v.episode ?: 1,
+                title = v.title,
+                thumbnail = v.thumbnail,
+                overview = v.overview,
+                released = v.released,
+                hasAired = PlayerNextEpisodeRules.hasEpisodeAired(v.released),
+                unairedMessage = null
+            )
+        } else null
+    }
     _uiState.update { state ->
         val sameEpisode = state.nextEpisode?.videoId == nextInfo.videoId
         val shouldResetVisibility = resetVisibility || !sameEpisode
@@ -329,6 +400,7 @@ private fun PlayerRuntimeController.applyRecomputedNextEpisode(
         }
         state.copy(
             nextEpisode = nextInfo,
+            previousEpisode = prevInfo,
             postPlayMode = updatedMode,
             postPlayDismissedForCurrentEpisode =
                 if (shouldResetVisibility && !state.postPlayDismissedForCurrentEpisode) false
@@ -392,7 +464,7 @@ internal fun PlayerRuntimeController.evaluatePostPlayOverlayVisibility(positionM
     // Preload: start fetching sources for next episode before the button appears.
     if (preloadNextEpisodeSourcesSetting && !nextEpisodePreloadTriggered && state.nextEpisode != null) {
         val preloadLeadMs = maxOf(streamAutoPlayTimeoutSecondsSetting.toLong() * 1_000L, 10_000L)
-            .coerceAtMost(30_000L)
+            .coerceAtMost(60_000L)
         val shouldPreloadByCard = PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
             positionMs = positionMs + preloadLeadMs,
             durationMs = effectiveDuration,

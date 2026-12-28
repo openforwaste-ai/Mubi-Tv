@@ -1,7 +1,11 @@
 package com.nuvio.tv.core.player
 
+import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.core.build.AppFeaturePolicy
+import com.nuvio.tv.core.streams.StreamRankingFacts
+import com.nuvio.tv.core.streams.StreamReleaseQuality
 import com.nuvio.tv.core.usenet.BuiltInUsenetService
+import com.nuvio.tv.data.local.LastPlayedStream
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
 import com.nuvio.tv.domain.model.AddonStreams
@@ -9,6 +13,236 @@ import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.StreamDebridCacheState
 import com.nuvio.tv.domain.model.indexOfPluginBingeMatch
 import com.nuvio.tv.domain.model.scraperIdFromPluginBingeGroup
+
+
+/** Vertical-resolution estimate for a stream (2160/1080/720/480/360), or null when unknown. */
+internal fun Stream.streamQualityValueOrNull(): Int? {
+    if (qualityValue > 0) return qualityValue
+    fun valueIn(text: String): Int? = when {
+        "2160" in text || "4k" in text -> 2160
+        "1080" in text -> 1080
+        "720" in text -> 720
+        "480" in text -> 480
+        "360" in text -> 360
+        else -> null
+    }
+    // Declared fields win over the filename: a server stream labelled
+    // 1080p (its probed resolution) whose file name mislabels it 2160p
+    // must pass a 1080p cap — caps are about the real stream, while the
+    // filename still feeds the regex exclusion separately. Concatenating
+    // everything and taking the maximum made the filename's 2160p
+    // override the declared 1080p and defeated the caps fallback.
+    val declared = listOfNotNull(quality, name, title, description)
+        .joinToString(" ").lowercase()
+    valueIn(declared)?.let { return it }
+    // Server streams (Jellyfin/Emby/...) often carry their real quality
+    // only in the filename, with a plain display name.
+    val filename = listOfNotNull(behaviorHints?.filename, clientResolve?.filename)
+        .joinToString(" ").lowercase()
+    return valueIn(filename)
+}
+
+private val StreamConstraintSizeRegex = Regex("(?i)(\\d+(?:[.,]\\d+)?)\\s?(GB|GiB|MB|MiB)\\b")
+
+/** Declared/parsed file size in bytes, or null when the stream carries none. */
+internal fun Stream.streamSizeBytesOrNull(): Long? {
+    behaviorHints?.videoSize?.takeIf { it > 0 }?.let { return it }
+    val text = listOfNotNull(name, title, description).joinToString(" ")
+    val match = StreamConstraintSizeRegex.find(text) ?: return null
+    val amount = match.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+    val unit = if (match.groupValues[2].startsWith("G", ignoreCase = true)) 1_073_741_824.0 else 1_048_576.0
+    return (amount * unit).toLong().takeIf { it > 0 }
+}
+
+/**
+ * Quality/size caps from settings ("ANY"/0 = uncapped). Streams whose
+ * quality or size cannot be determined pass — only known oversized or
+ * over-quality releases are excluded.
+ */
+internal fun Stream.matchesStreamConstraints(maxQuality: String, maxSizeMb: Long): Boolean {
+    val capQuality = when (maxQuality.trim().uppercase()) {
+        "", "ANY" -> Int.MAX_VALUE
+        "4K", "2160P" -> 2160
+        "1080P" -> 1080
+        "720P" -> 720
+        "480P" -> 480
+        else -> maxQuality.filter { it.isDigit() }.toIntOrNull() ?: Int.MAX_VALUE
+    }
+    val quality = streamQualityValueOrNull()
+    if (quality != null && quality > capQuality) return false
+    if (maxSizeMb > 0) {
+        val size = streamSizeBytesOrNull()
+        if (size != null && size > maxSizeMb * 1024L * 1024L) return false
+    }
+    return true
+}
+
+/**
+ * Display-list variant for the Sources page: only streams within the
+ * quality/size limit are shown (unknown size/quality still passes).
+ * No fallback — when nothing fits, the list is simply empty.
+ */
+internal fun List<Stream>.filterByStreamConstraints(maxQuality: String, maxSizeMb: Long): List<Stream> {
+    if (maxQuality.equals("ANY", ignoreCase = true) && maxSizeMb <= 0L) return this
+    return filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
+}
+
+/**
+ * The searchable text for autoplay regex matching: everything the title
+ * page shows plus the underlying filename. The filename matters for
+ * server streams (Jellyfin/Emby/...), whose display name can be a plain
+ * resolution label or a friendly title while the real quality (2160p,
+ * 4K, ...) lives only in the file name — without it the default
+ * exclusion regex cannot see oversized server versions.
+ */
+internal fun Stream.autoPlaySearchableText(): String = buildString {
+    append(addonName).append(' ')
+    append(name.orEmpty()).append(' ')
+    append(title.orEmpty()).append(' ')
+    append(description.orEmpty()).append(' ')
+    append(getStreamUrl().orEmpty()).append(' ')
+    append(behaviorHints?.filename.orEmpty()).append(' ')
+    append(clientResolve?.filename.orEmpty())
+    if (isTorrent()) append(' ').append(infoHash.orEmpty())
+}
+
+/**
+ * Whether [stream] satisfies the user's autoplay regex, including the
+ * negative-lookahead exclusions some patterns carry (the default
+ * "everything except 4K/1440p" pattern). Shared by every auto-selection
+ * path — addons, plugins and media servers alike — so a server stream
+ * is filtered and ranked exactly like any other stream.
+ */
+internal fun matchesAutoPlayRegex(stream: Stream, regexPattern: String): Boolean {
+    val pattern = regexPattern.trim()
+
+    // Try to compile the user regex
+    val userRegex = runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.getOrNull() ?: return false
+
+    // Auto-extract exclusion patterns from negative lookaheads
+    val exclusionWords = Regex("\\(\\?![^)]*?\\(([^)]+)\\)").findAll(pattern)
+        .flatMap { match -> match.groupValues[1].split("|") }
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .toList()
+
+    val excludeRegex = if (exclusionWords.isNotEmpty()) {
+        runCatching {
+            Regex("\\b(${exclusionWords.joinToString("|")})\\b", RegexOption.IGNORE_CASE)
+        }.getOrNull()
+    } else null
+
+    val searchableText = stream.autoPlaySearchableText()
+
+    // Must match include pattern
+    if (!userRegex.containsMatchIn(searchableText)) return false
+
+    // Must NOT match exclusion pattern
+    if (excludeRegex != null && excludeRegex.containsMatchIn(searchableText)) return false
+
+    return true
+}
+
+/**
+ * Audio-language preference options for auto selection, stored in
+ * settings as display labels (multi-select; empty = all languages).
+ * Each label maps to the language codes [StreamRankingFacts.languages]
+ * produces from the stream text/facts. "Multi / Dual Audio" matches
+ * releases tagged multi/dual audio (or carrying two selected languages).
+ */
+internal val AUTO_PLAY_AUDIO_LANGUAGE_CODES: Map<String, String> = linkedMapOf(
+    "Hindi" to "hi",
+    "English" to "en",
+    "Tamil" to "ta",
+    "Telugu" to "te",
+    "Malayalam" to "ml",
+    "Kannada" to "kn",
+    "Bengali" to "bn",
+    "Marathi" to "mr",
+    "Punjabi" to "pa"
+)
+
+internal const val AUTO_PLAY_AUDIO_MULTI_LABEL = "Multi / Dual Audio"
+
+/** "Original" preference: boost streams in the content's original language. */
+internal const val AUTO_PLAY_AUDIO_ORIGINAL_LABEL = "Original"
+
+internal val AUTO_PLAY_AUDIO_LANGUAGE_LABELS: List<String> =
+    AUTO_PLAY_AUDIO_LANGUAGE_CODES.keys.toList() + AUTO_PLAY_AUDIO_MULTI_LABEL + AUTO_PLAY_AUDIO_ORIGINAL_LABEL
+
+private val ORIGINAL_LANGUAGE_CODES: Map<String, String> = mapOf(
+    "korean" to "ko", "kor" to "ko",
+    "japanese" to "ja", "jpn" to "ja",
+    "chinese" to "zh", "mandarin" to "zh", "zho" to "zh", "chi" to "zh",
+    "tamil" to "ta", "tam" to "ta",
+    "telugu" to "te", "tel" to "te",
+    "malayalam" to "ml", "mal" to "ml",
+    "kannada" to "kn", "kan" to "kn",
+    "bengali" to "bn", "ben" to "bn",
+    "hindi" to "hi", "hin" to "hi",
+    "english" to "en", "eng" to "en",
+    "marathi" to "mr", "mar" to "mr",
+    "punjabi" to "pa", "pan" to "pa",
+    "french" to "fr", "fra" to "fr", "fre" to "fr",
+    "german" to "de", "deu" to "de", "ger" to "de",
+    "spanish" to "es", "spa" to "es",
+    "italian" to "it", "ita" to "it",
+    "portuguese" to "pt", "por" to "pt",
+    "russian" to "ru", "rus" to "ru",
+    "arabic" to "ar", "ara" to "ar",
+    "indonesian" to "id", "ind" to "id",
+    "thai" to "th", "tha" to "th",
+    "vietnamese" to "vi", "vie" to "vi",
+    "turkish" to "tr", "tur" to "tr",
+    "polish" to "pl", "pol" to "pl",
+    "dutch" to "nl", "nld" to "nl",
+    "hebrew" to "he", "heb" to "he"
+)
+
+/**
+ * Normalizes a content original-language value (ISO code, region-tagged code,
+ * 3-letter code, or English name) to the 2-letter codes stream facts use.
+ * Null when unspecified — "Original" then simply does not boost anything and
+ * selection falls back to whatever loaded first.
+ */
+internal fun normalizeOriginalAudioLanguageCode(raw: String?): String? {
+    val value = raw?.trim()?.lowercase()?.replace('_', '-')?.substringBefore('-')
+        ?.takeIf { it.isNotBlank() } ?: return null
+    if (value.length == 2) return value
+    return ORIGINAL_LANGUAGE_CODES[value]
+}
+
+/**
+ * Ranked preference boost for [languages] against the manually ranked
+ * [rankedLabels] (#1 beats #2 beats #3); 0 = no ranked match. "Original"
+ * only counts when the user ranked it themselves.
+ */
+internal fun audioLanguageScore(
+    languages: Set<String>,
+    rankedLabels: List<String>,
+    originalLanguageCode: String? = null
+): Int {
+    if (rankedLabels.isEmpty() || languages.isEmpty()) return 0
+    val normalizedLanguages = languages.map { it.trim().lowercase() }.toSet()
+    var best = 0
+    rankedLabels.take(3).forEachIndexed { index, label ->
+        val rankScore = (3 - index) * 10
+        val matched = when {
+            label.equals(AUTO_PLAY_AUDIO_ORIGINAL_LABEL, ignoreCase = true) -> {
+                val code = normalizeOriginalAudioLanguageCode(originalLanguageCode)
+                code != null && code in normalizedLanguages
+            }
+            label.equals(AUTO_PLAY_AUDIO_MULTI_LABEL, ignoreCase = true) ->
+                "multi" in normalizedLanguages || "dual" in normalizedLanguages
+            else -> AUTO_PLAY_AUDIO_LANGUAGE_CODES[label]?.let { it in normalizedLanguages } == true
+        }
+        if (matched) {
+            val bonus = if (label.equals(AUTO_PLAY_AUDIO_MULTI_LABEL, ignoreCase = true)) languages.size else 0
+            best = maxOf(best, rankScore + bonus)
+        }
+    }
+    return best
+}
 
 object StreamAutoPlaySelector {
     fun orderAddonStreams(
@@ -44,8 +278,8 @@ object StreamAutoPlaySelector {
 
     private fun isPlayable(stream: Stream): Boolean {
         // External URL streams (e.g. error pages, web links) are not playable,
-        // except nuvio:// links, which open a page inside Nuvio.
-        if (stream.isExternal()) return stream.externalUrl?.startsWith("nuvio://", ignoreCase = true) == true
+        // except mubi:// links, which open a page inside Nuvio.
+        if (stream.isExternal()) return stream.externalUrl?.startsWith("mubi://", ignoreCase = true) == true
         if (stream.serverTarget != null) return true
         // Streams with a direct URL are always playable regardless of debrid cache status.
         if (stream.getStreamUrl() != null) return true
@@ -64,14 +298,364 @@ object StreamAutoPlaySelector {
             (AppFeaturePolicy.youTubeTrailerPlaybackEnabled && stream.youTubeIdToResolve() != null)
     }
 
+    private data class BestMatchCandidate(
+        val stream: Stream,
+        val originalIndex: Int,
+        val tier: Int,
+        val codecRank: Int,
+        val effectiveResolution: Int,
+        val releaseRank: Int,
+        val visualRank: Int,
+        val audioRank: Int,
+        val sizeBytes: Long,
+        val seeds: Int = -1,
+        val withinSizeLimit: Boolean = true,
+        val isHls: Boolean = false,
+        val languages: Set<String> = emptySet()
+    )
+
+    /**
+     * Best-match ordering for regex mode (the size/quality caps are
+     * applied earlier, when the selection pool is built — streams over
+     * the set limit are only ranked when nothing fits it):
+     * 1. quality tier — CAM-class releases (incl. claimed-1080p
+     *    theater rips) last, every HD (>= 720p) stream above every
+     *    sub-HD one;
+     * 2. effective resolution — a 1080p stream beats a 720p one
+     *    regardless of release prefix;
+     * 2b. fits the configured size limit (unknown sizes count as fitting);
+     * 2c. HLS delivery (adaptive, plays lag-free) above progressive
+     *     files at the same resolution;
+     * 3. release prefix (Remux > Blu-ray > WEB-DL > WEBRip > HDRip >
+     *    HDTV > DVD > Unknown) only inside the same resolution;
+     * 4. preferred audio language (see bestMatchComparatorFor);
+     * 5. audio format (lossless/immersive first);
+     * 6. codec — only the defined preferred codec (AVC) ranks first,
+     *    everything else the ranking does not define sits below it,
+     *    never excluded;
+     * then (test build only) advertised torrent seeders — more
+     * seeds fetch torrent metadata faster — then HDR/DV labelling,
+     * larger file (bitrate proxy at equal quality), and finally
+     * the presented server order.
+     */
+    private val bestMatchComparator: Comparator<BestMatchCandidate> =
+        compareByDescending<BestMatchCandidate> { it.tier }
+            .thenByDescending { it.effectiveResolution }
+            .thenByDescending { if (it.withinSizeLimit) 1 else 0 }
+            .thenByDescending { if (it.isHls) 1 else 0 }
+            .thenByDescending { it.releaseRank }
+            .thenByDescending { it.audioRank }
+            .thenByDescending { it.codecRank }
+            .thenByDescending { it.visualRank }
+            .thenByDescending { it.seeds }
+            .thenByDescending { it.sizeBytes }
+            .thenBy { it.originalIndex }
+
+    /**
+     * [bestMatchComparator] with the audio-language preference inserted
+     * after the prefix step (step 3): tier, resolution and delivery
+     * still dominate, but within those a stream in a preferred language
+     * beats a better-labelled one in a non-preferred language.
+     */
+    private fun bestMatchComparatorFor(
+        audioLanguages: List<String>,
+        originalAudioLanguage: String? = null,
+        warmedInfoHashes: Set<String> = emptySet(),
+        warmedBeforeSizeLimit: Boolean = false
+    ): Comparator<BestMatchCandidate> =
+        if (audioLanguages.isEmpty() && warmedInfoHashes.isEmpty()) {
+            bestMatchComparator
+        } else if (warmedBeforeSizeLimit) {
+            // Test build: a warmed torrent's metadata wait is already
+            // paid, so at the same tier/resolution it outranks even a
+            // within-size-limit direct stream -- the size limit is a
+            // download-quality preference, not worth a minute of
+            // failed direct attempts (manual warmed picks start in
+            // seconds). Resolution still dominates.
+            compareByDescending<BestMatchCandidate> { it.tier }
+                .thenByDescending { it.effectiveResolution }
+                .thenByDescending { if (it.stream.isWarmedTorrent(warmedInfoHashes)) 1 else 0 }
+                .thenByDescending { if (it.withinSizeLimit) 1 else 0 }
+                .thenByDescending { if (it.isHls) 1 else 0 }
+                .thenByDescending { it.releaseRank }
+                .thenByDescending { audioLanguageScore(it.languages, audioLanguages, originalAudioLanguage) }
+                .thenByDescending { it.audioRank }
+                .thenByDescending { it.codecRank }
+                .thenByDescending { it.visualRank }
+                .thenByDescending { it.seeds }
+                .thenByDescending { it.sizeBytes }
+                .thenBy { it.originalIndex }
+        } else {
+            compareByDescending<BestMatchCandidate> { it.tier }
+                .thenByDescending { it.effectiveResolution }
+                .thenByDescending { if (it.withinSizeLimit) 1 else 0 }
+                // Test build: at the same resolution a warmed torrent
+                // (metadata already fetched) beats a direct stream --
+                // its start wait is already paid, while a direct
+                // link can still be slow to first frame.
+                .thenByDescending { if (it.stream.isWarmedTorrent(warmedInfoHashes)) 1 else 0 }
+                .thenByDescending { if (it.isHls) 1 else 0 }
+                .thenByDescending { it.releaseRank }
+                .thenByDescending { audioLanguageScore(it.languages, audioLanguages, originalAudioLanguage) }
+                .thenByDescending { it.audioRank }
+                .thenByDescending { it.codecRank }
+                .thenByDescending { it.visualRank }
+                .thenByDescending { it.seeds }
+                .thenByDescending { it.sizeBytes }
+                .thenBy { it.originalIndex }
+        }
+
+    private fun Stream.toBestMatchCandidate(originalIndex: Int, maxSizeMb: Long = 0L): BestMatchCandidate {
+        val text = listOfNotNull(
+            behaviorHints?.filename,
+            clientResolve?.filename,
+            name,
+            title,
+            description,
+            quality
+        ).joinToString(" ")
+        val facts = StreamRankingFacts.parse(text)
+        val declaredResolution = maxOf(streamQualityValueOrNull() ?: 0, facts.resolution)
+        val effectiveResolution = when (facts.quality) {
+            StreamReleaseQuality.CAM -> 0
+            StreamReleaseQuality.DVD ->
+                if (declaredResolution == 0) 480 else minOf(declaredResolution, 480)
+            else -> declaredResolution
+        }
+        // Prefix-first ranking only applies at HD floor and above; CAM
+        // sits below even sub-HD unknowns (tier -1).
+        val tier = when {
+            facts.quality == StreamReleaseQuality.CAM -> -1
+            effectiveResolution >= 720 -> 1
+            else -> 0
+        }
+        val releaseRank = when (facts.quality) {
+            StreamReleaseQuality.REMUX -> 70
+            StreamReleaseQuality.BLURAY -> 60
+            StreamReleaseQuality.WEB_DL -> 50
+            StreamReleaseQuality.WEBRIP -> 40
+            StreamReleaseQuality.HDRIP -> 35
+            StreamReleaseQuality.HDTV -> 30
+            StreamReleaseQuality.DVD -> 20
+            StreamReleaseQuality.CAM -> 10
+            StreamReleaseQuality.UNKNOWN -> 0
+        }
+        val visualRank = when {
+            "HDR_DV" in facts.visual -> 5
+            "DV" in facts.visual -> 4
+            "HDR10_PLUS" in facts.visual -> 4
+            "HDR" in facts.visual -> 3
+            "SDR" in facts.visual -> 1
+            else -> 0
+        }
+        val audioRank = when {
+            facts.audio.any { it == "ATMOS" || it == "TRUEHD" || it == "DTS_HD" } -> 4
+            "DDP" in facts.audio -> 3
+            "AAC" in facts.audio -> 2
+            else -> 0
+        }
+        // Only the defined preferred codec (AVC) ranks first; everything
+        // else the ranking does not define sits below it.
+        val codecRank = if (facts.codec == "AVC") 1 else 0
+        val sizeBytes = streamSizeBytesOrNull() ?: -1L
+        return BestMatchCandidate(
+            stream = this,
+            originalIndex = originalIndex,
+            tier = tier,
+            codecRank = codecRank,
+            effectiveResolution = effectiveResolution,
+            releaseRank = releaseRank,
+            visualRank = visualRank,
+            audioRank = audioRank,
+            sizeBytes = sizeBytes,
+            seeds = if (BuildConfig.IS_TEST_BUILD) torrentSeedCountFromText(text) else -1,
+            withinSizeLimit = maxSizeMb <= 0L || sizeBytes < 0L ||
+                sizeBytes <= maxSizeMb * 1024L * 1024L,
+            isHls = isHlsStream(),
+            languages = facts.languages
+        )
+    }
+
+    /**
+     * Best-match pick from an already-filtered pool (caps + regex applied
+     * by the caller), using the same ranking as regex autoplay. Used when
+     * continuing playback on the current source (e.g. a media server), so
+     * the chosen version still goes through quality ranking instead of
+     * simply being the first version that source listed.
+     */
+    fun selectBestMatch(streams: List<Stream>): Stream? =
+        streams.mapIndexed { index, stream -> stream.toBestMatchCandidate(index) }
+            .minWithOrNull(bestMatchComparator)?.stream
+
+    /**
+     * The "good enough" bar for early play: an HD stream (720p floor,
+     * same tiering as best-match) with a top release prefix — Remux,
+     * Blu-ray or WEB-DL (releaseRank >= 50). When the best match found
+     * so far reaches this bar, direct autoplay locks it in immediately
+     * instead of waiting out the best-match grace window; anything
+     * below it still gets the full grace period to be beaten.
+     */
+    fun isGoodEnoughForEarlyPlay(stream: Stream): Boolean {
+        val candidate = stream.toBestMatchCandidate(0)
+        if (candidate.tier < 1) return false
+        // Resolution leads the ranking, so the early-play bar does
+        // too: Blu-ray-or-better locks at any HD resolution, and any
+        // 1080p+ HD stream with at least an HDRip-class prefix locks
+        // immediately instead of letting a 720p wait out the grace.
+        return candidate.releaseRank >= 60 ||
+            (candidate.effectiveResolution >= 1080 && candidate.releaseRank >= 35)
+    }
+
+    /**
+     * True when this torrent's metadata fetch was already started
+     * earlier (detail-page warming / a previous add), so the
+     * metadata wait is partly or fully paid and the stream starts
+     * like a direct link instead of after a cold fetch.
+     */
+    private fun Stream.isWarmedTorrent(warmedInfoHashes: Set<String>): Boolean =
+        warmedInfoHashes.isNotEmpty() && isTorrent() &&
+            getEffectiveInfoHash()?.lowercase() in warmedInfoHashes
+
+    /**
+     * Fast-path bar for the test build: locks a stream in on arrival
+     * when nothing better can arrive under the user's quality cap —
+     * Blu-ray/Remux at HD (any cap), a 1080p+ HDRip-or-better, or a
+     * WEB-DL-or-better stream already at the cap resolution. Below
+     * this bar the caller waits out the (short) grace window and
+     * takes the best that arrived, so quality is still preferred
+     * over the first arrival.
+     */
+    fun isTopQualityForEarlyPlay(
+        stream: Stream,
+        maxQuality: String,
+        preferDirectOverTorrentOnly: Boolean = BuildConfig.IS_TEST_BUILD,
+        warmedInfoHashes: Set<String> = emptySet()
+    ): Boolean {
+        // A torrent-only stream still has to fetch torrent metadata
+        // before its first frame, so it is never an instant-play lock
+        // when direct streams are preferred over it.
+        if (preferDirectOverTorrentOnly && stream.isTorrent() &&
+            !stream.isWarmedTorrent(warmedInfoHashes)
+        ) return false
+        val candidate = stream.toBestMatchCandidate(0)
+        if (candidate.tier < 1) return false
+        if (candidate.releaseRank >= 60) return true
+        if (candidate.effectiveResolution >= 1080 && candidate.releaseRank >= 35) return true
+        if (candidate.releaseRank < 50) return false
+        val capResolution = when (maxQuality.trim().uppercase()) {
+            "", "ANY" -> Int.MAX_VALUE
+            "4K", "2160P" -> 2160
+            "1080P" -> 1080
+            "720P" -> 720
+            "480P" -> 480
+            else -> maxQuality.filter { it.isDigit() }.toIntOrNull() ?: Int.MAX_VALUE
+        }
+        return candidate.effectiveResolution >= capResolution
+    }
+
+    /**
+     * InstaPlay bar for the test build (ClipBox-style): the first
+     * *good direct* stream plays straight away instead of waiting
+     * out the grace window for a possibly better one. "Good" means
+     * a real HD direct stream -- or a torrent whose metadata was
+     * already warmed on the detail page, so no cold fetch remains --
+     * not CAM --
+     * either at 1080p or above, or an HDRip-or-better labelled HD
+     * release. The caller probes the best stream of the partial
+     * pool, so quality is still ranked among everything that has
+     * already arrived; only slower sources are no longer waited on.
+     */
+    fun isInstantPlayStream(
+        stream: Stream,
+        maxQuality: String,
+        warmedInfoHashes: Set<String> = emptySet()
+    ): Boolean {
+        if (stream.isTorrent() && !stream.isWarmedTorrent(warmedInfoHashes)) return false
+        val candidate = stream.toBestMatchCandidate(0)
+        if (candidate.tier < 1) return false
+        if (candidate.effectiveResolution >= 1080) return true
+        val capResolution = when (maxQuality.trim().uppercase()) {
+            "", "ANY" -> Int.MAX_VALUE
+            "4K", "2160P" -> 2160
+            "1080P" -> 1080
+            "720P" -> 720
+            "480P" -> 480
+            else -> maxQuality.filter { it.isDigit() }.toIntOrNull() ?: Int.MAX_VALUE
+        }
+        return candidate.releaseRank >= 35 ||
+            candidate.effectiveResolution >= capResolution
+    }
+
+    private val torrentSeedCountRegex =
+        Regex("(?:👤|👥|🌱|(?i:seeds?:|seeders?:))\\s*(\\d{1,6})")
+
+    /**
+     * Advertised torrent seeders parsed from the stream's labels
+     * (Torrentio and similar addons print them), or -1 when the
+     * source gives none. More seeds means metadata arrives from
+     * more peers at once and playback has more upload capacity.
+     */
+    fun torrentSeedCount(stream: Stream): Int =
+        torrentSeedCountFromText(
+            listOfNotNull(
+                stream.behaviorHints?.filename,
+                stream.name,
+                stream.title,
+                stream.description
+            ).joinToString(" ")
+        )
+
+    private fun torrentSeedCountFromText(text: String): Int =
+        torrentSeedCountRegex.find(text)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+
+    /**
+     * Below the HD floor (sub-720p, or a CAM-class release) -- ClipBox
+     * does not start a below-HD picture while a server that can bring
+     * HD is still answering; callers defer it briefly instead.
+     */
+    fun isBelowHd(stream: Stream): Boolean =
+        stream.toBestMatchCandidate(0).tier < 1
+
+    /**
+     * HLS delivery: an .m3u8 URL/filename, or an explicit HLS label.
+     * Adaptive HLS plays lag-free and usually carries the best
+     * bitrate ladder, so it ranks above progressive files at the
+     * same resolution.
+     */
+    private fun Stream.isHlsStream(): Boolean {
+        val urlCandidates = listOfNotNull(
+            url,
+            runCatching { getStreamUrl() }.getOrNull(),
+            clientResolve?.stream?.raw?.filename,
+            behaviorHints?.filename,
+            clientResolve?.filename
+        )
+        if (urlCandidates.any { candidate ->
+                candidate.substringBefore('?').substringBefore('#')
+                    .lowercase().endsWith(".m3u8")
+            }
+        ) {
+            return true
+        }
+        val labelText = listOfNotNull(name, title, quality)
+            .joinToString(" ").lowercase()
+        return labelText.contains("hls")
+    }
+
     /**
      * Exact binge group for addons. For a local plugin, the stream whose identity tokens
      * still match after the next episode's own shared words are removed.
      * Only playable streams are considered, matching the autoplay selector.
      */
-    fun selectBingeGroupMatch(streams: List<Stream>, targetBingeGroup: String): Stream? {
+    fun selectBingeGroupMatch(
+        streams: List<Stream>,
+        targetBingeGroup: String,
+        maxQuality: String = "ANY",
+        maxSizeMb: Long = 0L
+    ): Stream? {
         if (targetBingeGroup.isBlank()) return null
         val playableStreams = streams.filter { !it.isExternal() && isPlayable(it) }
+            .filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
         if (playableStreams.isEmpty()) return null
 
         val exact = playableStreams.firstOrNull { it.behaviorHints?.bingeGroup == targetBingeGroup }
@@ -91,13 +675,124 @@ object StreamAutoPlaySelector {
      * required to be playable yet. Plugin groups fall back to identity tokens, and
      * that fallback only considers streams that are already playable.
      */
-    fun selectEarlyBingeGroupMatch(streams: List<Stream>, targetBingeGroup: String): Stream? {
+    fun selectEarlyBingeGroupMatch(
+        streams: List<Stream>,
+        targetBingeGroup: String,
+        maxQuality: String = "ANY",
+        maxSizeMb: Long = 0L
+    ): Stream? {
         if (targetBingeGroup.isBlank()) return null
-        val visible = streams.filter { !it.isExternal() }
+        val visible = streams.filter { !it.isExternal() && it.matchesStreamConstraints(maxQuality, maxSizeMb) }
         val exact = visible.firstOrNull { it.behaviorHints?.bingeGroup == targetBingeGroup }
         if (exact != null) return exact
         if (scraperIdFromPluginBingeGroup(targetBingeGroup) == null) return null
-        return selectBingeGroupMatch(visible, targetBingeGroup)
+        return selectBingeGroupMatch(visible, targetBingeGroup, maxQuality, maxSizeMb)
+    }
+
+    /**
+     * The exact stream the user last played for this video (see
+     * LastPlayedStreamStore), matched against a freshly fetched list by
+     * identity strength: infoHash+fileIdx, then URL, then addon + name /
+     * filename. Only playable streams qualify. Returning it keeps the
+     * same server + quality instead of re-running the regex ranking --
+     * used for next-episode autoplay, in-player episode autoplay, and
+     * next-episode prefetch so all three pick the stream that will
+     * actually play. Null when nothing matches.
+     */
+    fun selectRememberedStream(
+        streams: List<Stream>,
+        remembered: LastPlayedStream?,
+        maxQuality: String = "ANY",
+        maxSizeMb: Long = 0L
+    ): Stream? {
+        if (remembered == null) return null
+        val playable = streams.filter { !it.isExternal() && isPlayable(it) }
+            .filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
+        if (playable.isEmpty()) return null
+        val rememberedHash = remembered.infoHash?.takeIf { it.isNotBlank() }?.lowercase()
+        if (rememberedHash != null) {
+            val byHash = playable.firstOrNull { candidate ->
+                candidate.getEffectiveInfoHash()?.equals(rememberedHash, ignoreCase = true) == true &&
+                    (remembered.fileIdx == null ||
+                        candidate.getEffectiveFileIdx() == remembered.fileIdx)
+            }
+            if (byHash != null) return byHash
+        }
+        val rememberedUrl = remembered.streamUrl?.takeIf { it.isNotBlank() }
+        if (rememberedUrl != null) {
+            val byUrl = playable.firstOrNull { candidate ->
+                candidate.url == rememberedUrl ||
+                    runCatching { candidate.getStreamUrl() }.getOrNull() == rememberedUrl
+            }
+            if (byUrl != null) return byUrl
+        }
+        val rememberedName = remembered.streamName?.takeIf { it.isNotBlank() }
+        val rememberedFilename = remembered.filename?.takeIf { it.isNotBlank() }
+        if (rememberedName != null || rememberedFilename != null) {
+            return playable.firstOrNull { candidate ->
+                candidate.addonName.equals(remembered.addonName, ignoreCase = true) &&
+                    ((rememberedName != null && candidate.name == rememberedName) ||
+                        (rememberedFilename != null &&
+                            candidate.behaviorHints?.filename == rememberedFilename))
+            }
+        }
+        return null
+    }
+
+    /**
+     * Same-release match for the next episode when the addon does not
+     * provide a stable binge group (or it changed per episode): one
+     * release episode filenames differ only in the episode number and
+     * per-episode title, so candidates whose filename tokens (episode
+     * tokens removed) mostly match the current stream are the same
+     * release. Same addon preferred, then token score, then the normal
+     * best-match ranking (audio preference included). Returns null when
+     * nothing is close enough, leaving callers to fall through to the
+     * regex search.
+     */
+    fun selectSameReleaseForNextEpisode(
+        streams: List<Stream>,
+        currentFilename: String?,
+        preferredAddonName: String?,
+        audioLanguages: List<String> = emptyList(),
+        originalAudioLanguage: String? = null,
+        maxQuality: String = "ANY",
+        maxSizeMb: Long = 0L
+    ): Stream? {
+        val currentTokens = FilenameEpisodeMatcher.releaseTokens(currentFilename)
+        if (currentTokens.size < 4) return null
+        val ranking = bestMatchComparatorFor(audioLanguages, originalAudioLanguage)
+        class Scored(val stream: Stream, val index: Int, val score: Float)
+        val scored = streams
+            .filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
+            .mapIndexedNotNull { index, stream ->
+            if (stream.isExternal() || !isPlayable(stream)) {
+                null
+            } else {
+                val candidateFilename = FilenameEpisodeMatcher.streamFilename(stream)
+                if (candidateFilename.isNullOrBlank() ||
+                    candidateFilename.equals(currentFilename, ignoreCase = true)
+                ) {
+                    null
+                } else {
+                    val tokens = FilenameEpisodeMatcher.releaseTokens(candidateFilename)
+                    val score = FilenameEpisodeMatcher.releaseTokenScore(currentTokens, tokens)
+                    if (score >= 0.5f) Scored(stream, index, score) else null
+                }
+            }
+        }
+        if (scored.isEmpty()) return null
+        val byRank = Comparator<Scored> { left, right ->
+            ranking.compare(
+                left.stream.toBestMatchCandidate(left.index, maxSizeMb),
+                right.stream.toBestMatchCandidate(right.index, maxSizeMb)
+            )
+        }
+        return scored.minWithOrNull(
+            compareBy<Scored> { candidate ->
+                if (candidate.stream.addonName.equals(preferredAddonName, ignoreCase = true)) 0 else 1
+            }.thenByDescending { it.score }.thenComparator { left, right -> byRank.compare(left, right) }
+        )?.stream
     }
 
     fun selectAutoPlayStream(
@@ -110,7 +805,19 @@ object StreamAutoPlaySelector {
         selectedPlugins: Set<String>,
         preferredBingeGroup: String? = null,
         preferBingeGroupInSelection: Boolean = false,
-        bingeGroupOnly: Boolean = false
+        bingeGroupOnly: Boolean = false,
+        maxQuality: String = "ANY",
+        maxSizeMb: Long = 0L,
+        audioLanguages: List<String> = emptyList(),
+        originalAudioLanguage: String? = null,
+        warmedInfoHashes: Set<String> = emptySet(),
+        // Test build (default there): torrent-only P2P streams rank
+        // behind every direct stream at the same regex level and are
+        // picked only when no direct stream fits -- a torrent pick has
+        // to fetch torrent metadata before it can play, which dwarfs
+        // any quality-ranking advantage. Regular builds keep the
+        // quality-first ranking for torrents.
+        preferDirectOverTorrentOnly: Boolean = BuildConfig.IS_TEST_BUILD
     ): Stream? {
         if (streams.isEmpty()) return null
 
@@ -146,7 +853,7 @@ object StreamAutoPlaySelector {
         // filter would otherwise drop a plugin result set and open the sidebar.
         val targetBingeGroup = preferredBingeGroup?.trim().orEmpty()
         if (preferBingeGroupInSelection && targetBingeGroup.isNotEmpty()) {
-            val bingeGroupMatch = selectBingeGroupMatch(streams, targetBingeGroup)
+            val bingeGroupMatch = selectBingeGroupMatch(streams, targetBingeGroup, maxQuality, maxSizeMb)
             if (bingeGroupMatch != null) return bingeGroupMatch
             // When bingeGroupOnly is set (MANUAL mode with only binge-group
             // preference enabled), don't fall back to a non-matching stream —
@@ -160,57 +867,108 @@ object StreamAutoPlaySelector {
 
         if (mode == StreamAutoPlayMode.MANUAL) return null
 
+        // Quality/size caps are hard limits: when caps are set, only
+        // streams within them are selectable. If nothing fits, return
+        // null (the caller opens the picker) instead of silently playing
+        // an oversized stream the user explicitly capped out. Streams
+        // with unknown size/quality still pass the caps.
+        val selectionPool = if (maxQuality != "ANY" || maxSizeMb > 0L) {
+            candidateStreams.filter { stream ->
+                stream.matchesStreamConstraints(maxQuality, maxSizeMb) ||
+                    // Test build: a warmed torrent (metadata already
+                    // fetched on the detail page) is exempt from the
+                    // size cap -- the cap exists to skip oversized
+                    // releases that open slowly, but a warmed torrent
+                    // opens in seconds; filtering it out left autoplay
+                    // walking slow direct streams while the same
+                    // torrent tapped manually started right away.
+                    // The quality cap still applies.
+                    (preferDirectOverTorrentOnly &&
+                        stream.isWarmedTorrent(warmedInfoHashes) &&
+                        stream.matchesStreamConstraints(maxQuality, 0L))
+            }
+        } else {
+            candidateStreams
+        }
+
         return when (mode) {
             StreamAutoPlayMode.MANUAL -> null
-            StreamAutoPlayMode.FIRST_STREAM -> candidateStreams.firstOrNull { isPlayable(it) }
-            StreamAutoPlayMode.REGEX_MATCH -> {
-                val pattern = regexPattern.trim()
-
-                // Try to compile the user regex
-                val userRegex = runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.getOrNull()
-                if (userRegex == null) return null
-
-                // Auto-extract exclusion patterns from negative lookaheads
-                val exclusionMatches = Regex("\\(\\?![^)]*?\\(([^)]+)\\)").findAll(pattern)
-
-                val exclusionWords = exclusionMatches
-                    .flatMap { match -> match.groupValues[1].split("|") }
-                    .map { it.trim() }
-                    .filter { it.isNotBlank() }
-                    .toList()
-
-                val excludeRegex = if (exclusionWords.isNotEmpty()) {
-                    runCatching {
-                        Regex("\\b(${exclusionWords.joinToString("|")})\\b", RegexOption.IGNORE_CASE)
-                    }.getOrNull()
-                } else null
-
-                // 1. Build list of ALL regex‑matching streams
-                val matchingStreams = candidateStreams.filter { stream ->
-                    if (!isPlayable(stream)) return@filter false
-
-                    val searchableText = buildString {
-                        append(stream.addonName).append(' ')
-                        append(stream.name.orEmpty()).append(' ')
-                        append(stream.title.orEmpty()).append(' ')
-                        append(stream.description.orEmpty()).append(' ')
-                        append(stream.getStreamUrl().orEmpty())
-                        if (stream.isTorrent()) append(' ').append(stream.infoHash.orEmpty())
-                    }
-
-                    // Must match include pattern
-                    if (!userRegex.containsMatchIn(searchableText)) return@filter false
-
-                    // Must NOT match exclusion pattern
-                    if (excludeRegex != null && excludeRegex.containsMatchIn(searchableText)) {
-                        return@filter false
-                    }
-
-                    true
+            StreamAutoPlayMode.FIRST_STREAM -> {
+                if (preferDirectOverTorrentOnly) {
+                    selectionPool.firstOrNull { isPlayable(it) && it.isWarmedTorrent(warmedInfoHashes) }
+                        ?: selectionPool.firstOrNull { isPlayable(it) && !it.isTorrent() }
+                        ?: selectionPool.firstOrNull { isPlayable(it) }
+                } else {
+                    selectionPool.firstOrNull { isPlayable(it) }
                 }
-
-                if (matchingStreams.isEmpty()) return null
-                matchingStreams.firstOrNull { isPlayable(it) }
+            }
+            StreamAutoPlayMode.REGEX_MATCH -> {
+                // Regex compilation, lookahead-exclusion extraction and the
+                // searchable text (including filenames, so server streams
+                // are filtered by their real quality) live in
+                // matchesAutoPlayRegex, shared with the other
+                // auto-selection paths.
+                //
+                // The pattern (preset or custom) orders the pool instead
+                // of filtering it: preset-matching streams rank first,
+                // everything else stays behind them in the same best-match
+                // order — still ahead of opening the picker. Caps, source
+                // and playability remain the hard gates (selectionPool
+                // above); inside a group the ranking is tier, prefix,
+                // resolution, audio language, audio format, then codec
+                // — see bestMatchComparator.
+                val rankedMatches = selectionPool
+                    .filter { isPlayable(it) }
+                    .mapIndexed { index, stream ->
+                        stream.toBestMatchCandidate(index, maxSizeMb) to
+                            matchesAutoPlayRegex(stream, regexPattern)
+                    }
+                val ranking = bestMatchComparatorFor(
+                    audioLanguages,
+                    originalAudioLanguage,
+                    warmedInfoHashes,
+                    warmedBeforeSizeLimit = preferDirectOverTorrentOnly
+                )
+                val pairRanking = Comparator<Pair<BestMatchCandidate, Boolean>> { left, right ->
+                    ranking.compare(left.first, right.first)
+                }
+                // Direct-first (test build): within the regex-matching
+                // group -- and within the overall pool when nothing
+                // matches -- the best direct stream beats every
+                // torrent-only stream; torrents are the last resort.
+                fun pickBest(candidates: List<Pair<BestMatchCandidate, Boolean>>): Stream? {
+                    val pool = if (preferDirectOverTorrentOnly) {
+                        candidates.filter {
+                            !it.first.stream.isTorrent() || it.first.stream.isWarmedTorrent(warmedInfoHashes)
+                        }.ifEmpty { candidates }
+                    } else {
+                        candidates
+                    }
+                    return pool.minWithOrNull(pairRanking)?.first?.stream
+                }
+                // Test build: a warmed torrent competes in the regex
+                // group even when its sparse labels miss the pattern.
+                // Torrentio streams often carry little more than a
+                // quality tag -- no audio-language data, sometimes no
+                // release prefix a stricter pattern expects -- so the
+                // pattern alone used to bury them behind regex-matching
+                // direct streams that then took a minute to fail,
+                // while the same torrent tapped manually started in
+                // seconds. ClipBox has no filename-pattern gate on its
+                // fast path (it ranks by quality/speed and falls back
+                // on stall); the test build mirrors that for warmed
+                // torrents, whose metadata wait is already paid. Cold
+                // torrents stay behind the regex group as before, and
+                // regular builds keep the pattern grouping.
+                val regexMatches = rankedMatches.filter { it.second }
+                val regexGroup = if (preferDirectOverTorrentOnly && regexMatches.isNotEmpty()) {
+                    rankedMatches.filter {
+                        it.second || it.first.stream.isWarmedTorrent(warmedInfoHashes)
+                    }
+                } else {
+                    regexMatches
+                }
+                pickBest(regexGroup) ?: pickBest(rankedMatches)
             }
 
         }

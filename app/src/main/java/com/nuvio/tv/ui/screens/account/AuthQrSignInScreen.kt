@@ -210,7 +210,7 @@ fun AuthQrSignInScreen(
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .width(480.dp)
+                    .widthIn(max = 480.dp).fillMaxWidth()
                     .glass(RoundedCornerShape(CinemaTokens.PanelRadius))
             ) {
                 loginPane(Modifier.fillMaxWidth().padding(vertical = 20.dp))
@@ -232,7 +232,7 @@ fun AuthQrSignInScreen(
 
                 loginPane(
                     Modifier
-                        .width(460.dp)
+                        .widthIn(max = 460.dp)
                         .fillMaxHeight()
                         .background(AuthPaneBackground)
                         .drawBehind {

@@ -1,5 +1,8 @@
 package com.nuvio.tv.core.sync.androidtv
 
+import com.nuvio.tv.data.local.SettingsBackupCodec
+import com.nuvio.tv.data.local.applyImportedSettings
+
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -20,6 +23,14 @@ class TvChannelPreferences @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     private val channelIdKey = longPreferencesKey("continue_watching_channel_id")
+
+    suspend fun preferencesSnapshot(): Map<String, Any?> =
+        SettingsBackupCodec.preferencesToMap(context.tvChannelDataStore.data.first())
+
+    suspend fun restorePreferencesSnapshot(values: Map<String, Any?>) {
+        val current = preferencesSnapshot()
+        context.tvChannelDataStore.edit { prefs -> prefs.applyImportedSettings(values, current) }
+    }
 
     suspend fun getChannelId(): Long? =
         context.tvChannelDataStore.data.map { it[channelIdKey] }.first()

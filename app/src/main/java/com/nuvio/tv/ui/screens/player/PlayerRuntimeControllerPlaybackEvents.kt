@@ -20,12 +20,16 @@ import com.nuvio.tv.core.tracking.TrackingScrobbleEvent
 import com.nuvio.tv.core.tracking.buildTrackingMediaReference
 import com.nuvio.tv.core.tracking.scrobbleDiagnosticIdentity
 import com.nuvio.tv.data.local.InternalPlayerEngine
+import com.nuvio.tv.data.local.VodCacheKeyRegistry
 import com.nuvio.tv.data.local.NightMode
 import com.nuvio.tv.data.mediaserver.ServerItemRef
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
+import com.nuvio.tv.data.repository.StreamSourceHealth
 import com.nuvio.tv.data.repository.PlaybackIssueErrorInput
 import com.nuvio.tv.data.repository.PlaybackIssuePlaybackSettingsInput
 import com.nuvio.tv.data.repository.PlaybackIssueReportInput
 import com.nuvio.tv.data.repository.SkipInterval
+import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.WatchProgress
 import java.io.IOException
 import kotlinx.coroutines.delay
@@ -358,6 +362,7 @@ internal fun isShortPlaceholderDuration(duration: Long): Boolean = duration in 1
 internal fun PlayerRuntimeController.startProgressUpdates() {
     progressJob?.cancel()
     progressJob = scope.launch {
+        var playHealthRecorded = false
         while (isActive) {
             if (isUsingMpvEngine()) {
                 val view = mpvView
@@ -410,6 +415,19 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                                         "currentPositionMs=$pos durationMs=$playerDuration engine=MPV " +
                                         "host=${currentStreamUrl.safePlaybackEventsHost()}"
                                 )
+                                if (isMobileTestBuild && !playHealthRecorded) {
+                                    playHealthRecorded = true
+                                    StreamSourceHealth.initialize(context)
+                                    StreamSourceHealth.record(
+                                        currentAddonName.orEmpty(),
+                                        clickToFirstFrameMs.coerceAtLeast(0L),
+                                        true
+                                    )
+                                    StreamSourceHealth.recordPlaySuccess(
+                                        contentId?.takeIf { it.isNotBlank() } ?: currentVideoId,
+                                        currentAddonName.orEmpty()
+                                    )
+                                }
                                 finishLoadingDiagnostics("mpv_first_frame_ready")
                                 if (_uiState.value.postPlayDismissedForCurrentEpisode) {
                                     _uiState.update { it.copy(postPlayDismissedForCurrentEpisode = false) }
@@ -546,6 +564,26 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     )
                 }
                 checkExoPlaybackOverrun(player, pos, playerDuration)
+                // Test build: a source that actually reached playback
+                // earns a success in the shared health memory (with
+                // its real click-to-first-frame time), which orders
+                // future searches -- ClipBox's last-good-server memory.
+                if (isMobileTestBuild && !playHealthRecorded && hasRenderedFirstFrame) {
+                    playHealthRecorded = true
+                    val clickToFirstFrameMs = launchStartedAtElapsedMs
+                        ?.let { (android.os.SystemClock.elapsedRealtime() - it).coerceAtLeast(0L) }
+                        ?: 0L
+                    StreamSourceHealth.initialize(context)
+                    StreamSourceHealth.record(
+                        currentAddonName.orEmpty(),
+                        clickToFirstFrameMs,
+                        true
+                    )
+                    StreamSourceHealth.recordPlaySuccess(
+                        contentId?.takeIf { it.isNotBlank() } ?: currentVideoId,
+                        currentAddonName.orEmpty()
+                    )
+                }
 
                 if (player.isPlaying) {
                     val now = System.currentTimeMillis()
@@ -1037,6 +1075,21 @@ internal fun PlayerRuntimeController.saveWatchProgressInternal(
                     null
                 }
             )
+            // Tie this stream's disk-cache keys to the saved progress entry, so removing the
+            // entry from continue watching also deletes its cached segments.
+            if (mediaSourceFactory.isCurrentVodCacheActive()) {
+                val resolvedCacheKey = currentStreamCacheKey?.takeIf { it.isNotBlank() } ?: currentStreamUrl
+                if (resolvedCacheKey.isNotBlank()) {
+                    val progressSeason = normalizedProgress.season
+                    val progressEpisode = normalizedProgress.episode
+                    val registryKey = if (progressSeason != null && progressEpisode != null) {
+                        "${normalizedProgress.contentId}_s${progressSeason}e${progressEpisode}"
+                    } else {
+                        normalizedProgress.contentId
+                    }
+                    VodCacheKeyRegistry.record(context, registryKey, resolvedCacheKey)
+                }
+            }
             if (normalizedProgress.isCompleted()) {
                 if (!hasMarkedCurrentEpisodeCompleted) {
                     hasMarkedCurrentEpisodeCompleted = true
@@ -1663,6 +1716,38 @@ fun PlayerRuntimeController.hideControls() {
 internal fun Player.isBufferingWithPlayIntent(): Boolean =
     playbackState == Player.STATE_BUFFERING && playWhenReady
 
+fun PlayerRuntimeController.navigateToEpisode(video: Video) {
+    val info = NextEpisodeInfo(
+        videoId = video.id,
+        season = video.season ?: 1,
+        episode = video.episode ?: 1,
+        title = video.title,
+        thumbnail = video.thumbnail,
+        overview = video.overview,
+        released = video.released,
+        hasAired = PlayerNextEpisodeRules.hasEpisodeAired(video.released),
+        unairedMessage = null,
+    )
+    _uiState.update { it.copy(nextEpisodeNavTarget = info) }
+}
+
+fun PlayerRuntimeController.clearNextEpisodeNavTarget() {
+    _uiState.update { it.copy(nextEpisodeNavTarget = null) }
+}
+
+/** Convert a transport next/previous target into the [Video] the in-player
+ * same-server episode switch expects. */
+private fun NextEpisodeInfo.toVideo(): Video = Video(
+    id = videoId,
+    title = title,
+    released = released,
+    thumbnail = thumbnail,
+    season = season,
+    episode = episode,
+    overview = overview,
+    available = available
+)
+
 fun PlayerRuntimeController.onEvent(
     event: PlayerEvent,
     showPlaybackControls: Boolean = true,
@@ -1839,12 +1924,21 @@ fun PlayerRuntimeController.onEvent(
                 rememberAudioSelection(event.index)
                 selectAudioTrack(event.index)
             }
+            // Keep the audio panel open after a track change (same as
+            // subtitle selection): delay/boost/night-mode live in the same
+            // panel and must stay adjustable. Tap-outside/Back closes it.
             _uiState.update {
                 it.copy(
-                    showAudioOverlay = false,
                     showSubtitleDelayOverlay = false,
                     showSubtitleTimingDialog = false
                 )
+            }
+        }
+        is PlayerEvent.OnSelectDesiredAudioLanguage -> {
+            if (isMobileTestBuild) {
+                selectDesiredAudioLanguage(event.languageLabel)
+            } else {
+                _uiState.update { it.copy(showAudioOverlay = false) }
             }
         }
         is PlayerEvent.OnSetAudioDelayMs -> {
@@ -2116,6 +2210,7 @@ fun PlayerRuntimeController.onEvent(
                     isLoadingEpisodeStreams = false
                 )
             }
+            restoreStreamAfterCancelledSwitch()
         }
         is PlayerEvent.OnEpisodeSeasonSelected -> {
             selectEpisodesSeason(event.season)
@@ -2138,6 +2233,9 @@ fun PlayerRuntimeController.onEvent(
         }
         PlayerEvent.OnShowSourcesPanel -> {
             showSourcesPanel()
+        }
+        PlayerEvent.OnForgetRememberedStream -> {
+            skipCurrentSourceForSession()
         }
         PlayerEvent.OnDismissSourcesPanel -> {
             dismissSourcesPanel()
@@ -2350,6 +2448,20 @@ fun PlayerRuntimeController.onEvent(
                     playerSettingsDataStore.resetSubtitleAppearance(resetHdrText = editingHdr)
                 }
             }
+        }
+        is PlayerEvent.OnSetControlsLocked -> {
+            _uiState.update { it.copy(controlsLocked = event.locked, lockedOverlayVisible = event.locked) }
+        }
+        PlayerEvent.OnNextEpisode -> {
+            // Switch in-player on the current server (same path as the
+            // below-player panel): no host exit / player restart, so the
+            // panel stays put and only the video box shows loading states.
+            val next = _uiState.value.nextEpisode
+            if (next != null) playEpisodeWithCurrentServer(next.toVideo())
+        }
+        PlayerEvent.OnPreviousEpisode -> {
+            val prev = _uiState.value.previousEpisode
+            if (prev != null) playEpisodeWithCurrentServer(prev.toVideo())
         }
         PlayerEvent.OnToggleAspectRatio -> {
             val state = _uiState.value

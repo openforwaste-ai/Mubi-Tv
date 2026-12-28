@@ -90,6 +90,7 @@ fun StreamInfoOverlay(
             runCatching { hudFocusRequester.requestFocus() }.isSuccess
         },
         dismissOnCenter = !hudButtonShown,
+        dismissOnBackgroundClick = true,
         contentPadding = PaddingValues(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, top = 36.dp, bottom = 36.dp)
     ) {
         // Someone who never turned the overlay on has no use for a control they cannot interpret.

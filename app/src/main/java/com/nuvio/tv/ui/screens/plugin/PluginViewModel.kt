@@ -39,10 +39,21 @@ class PluginViewModel @Inject constructor(
         }
 
     private var repoServer: RepositoryConfigServer? = null
+    private var lastColorAssignedRepoIds: List<String> = emptyList()
     private val logoBytes: ByteArray? by lazy { context.readAppLogoBytes() }
 
     init {
         observePluginData()
+        viewModelScope.launch {
+            pluginManager.repositoryColorIndices.collect { indices ->
+                _uiState.update { it.copy(repositoryColorIndices = indices) }
+            }
+        }
+        viewModelScope.launch {
+            pluginManager.showDisabledRepositoryIds.collect { ids ->
+                _uiState.update { it.copy(showDisabledRepositoryIds = ids) }
+            }
+        }
     }
 
     private fun observePluginData() {
@@ -65,6 +76,13 @@ class PluginViewModel @Inject constructor(
                 } else {
                     nextState.scrapers
                 }
+                val displayedRepoIds = nextState.repositories
+                    .sortedBy { if (it.type.name == "EXTERNAL_DEX") 1 else 0 }
+                    .map { it.id }
+                if (displayedRepoIds != lastColorAssignedRepoIds) {
+                    lastColorAssignedRepoIds = displayedRepoIds
+                    pluginManager.assignRepositoryColorIndices(displayedRepoIds)
+                }
                 _uiState.update {
                     it.copy(
                         pluginsEnabled = nextState.pluginsEnabled,
@@ -85,6 +103,7 @@ class PluginViewModel @Inject constructor(
             is PluginUiEvent.ToggleScraper -> toggleScraper(event.scraperId, event.enabled)
             is PluginUiEvent.ToggleAllScrapersForRepo -> toggleAllScrapersForRepo(event.repoId, event.enabled)
             is PluginUiEvent.TestScraper -> testScraper(event.scraperId)
+            is PluginUiEvent.SetRepositoryShowDisabled -> setRepositoryShowDisabled(event.repoId, event.showDisabled)
             is PluginUiEvent.SetPluginsEnabled -> setPluginsEnabled(event.enabled)
             is PluginUiEvent.SetGroupStreamsByRepository -> setGroupStreamsByRepository(event.enabled)
             PluginUiEvent.ClearTestResults -> _uiState.update { it.copy(testResults = null, testDiagnostics = null, testScraperId = null) }
@@ -97,6 +116,10 @@ class PluginViewModel @Inject constructor(
             PluginUiEvent.ConfirmPendingScraperEnable -> confirmPendingScraperEnable()
             PluginUiEvent.DismissPendingScraperEnable -> dismissPendingScraperEnable()
         }
+    }
+
+    private fun setRepositoryShowDisabled(repoId: String, showDisabled: Boolean) {
+        viewModelScope.launch { pluginManager.setRepositoryShowDisabled(repoId, showDisabled) }
     }
 
     private fun addRepository(url: String) {

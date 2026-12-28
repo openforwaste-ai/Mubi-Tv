@@ -214,6 +214,15 @@ interface TmdbApi {
         @Query("without_watch_providers") withoutWatchProviders: String? = null
     ): Response<TmdbDiscoverResponse>
 
+    @GET("trending/{media_type}/{time_window}")
+    suspend fun getTrending(
+        @Path("media_type") mediaType: String,
+        @Path("time_window") timeWindow: String,
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String? = null,
+        @Query("page") page: Int = 1
+    ): Response<TmdbDiscoverResponse>
+
     @GET("list/{list_id}")
     suspend fun getListDetails(
         @Path("list_id") listId: Int,
@@ -282,6 +291,26 @@ interface TmdbApi {
         @Query("api_key") apiKey: String,
         @Query("query") query: String
     ): Response<TmdbTvSearchResponse>
+
+    /** Movie search used to resolve a TMDB id from a title when the
+     * external-id lookup yields nothing. Results reuse the discover
+     * model (it carries the same fields). */
+    @GET("search/movie")
+    suspend fun searchMovies(
+        @Query("api_key") apiKey: String,
+        @Query("query") query: String,
+        @Query("page") page: Int = 1,
+        @Query("include_adult") includeAdult: Boolean = false
+    ): Response<TmdbDiscoverResponse>
+
+    /** TV search counterpart of [searchMovies]. */
+    @GET("search/tv")
+    suspend fun searchTvShows(
+        @Query("api_key") apiKey: String,
+        @Query("query") query: String,
+        @Query("page") page: Int = 1,
+        @Query("include_adult") includeAdult: Boolean = false
+    ): Response<TmdbDiscoverResponse>
 }
 
 @JsonClass(generateAdapter = true)
@@ -677,7 +706,10 @@ data class TmdbDiscoverResult(
     @Json(name = "first_air_date") val firstAirDate: String? = null,
     @Json(name = "vote_average") val voteAverage: Double? = null,
     @Json(name = "vote_count") val voteCount: Int? = null,
-    @Json(name = "popularity") val popularity: Double? = null
+    @Json(name = "popularity") val popularity: Double? = null,
+    @Json(name = "genre_ids") val genreIds: List<Int>? = null,
+    @Json(name = "origin_country") val originCountry: List<String>? = null,
+    @Json(name = "original_language") val originalLanguage: String? = null
 )
 
 @JsonClass(generateAdapter = true)

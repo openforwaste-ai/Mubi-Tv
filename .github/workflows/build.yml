@@ -7,14 +7,18 @@ jobs:
     name: ${{ matrix.title }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    continue-on-error: ${{ matrix.title != 'Build APK' }}
+    continue-on-error: ${{ !startsWith(matrix.title, 'Build APK') }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { title: Build APK, task: ':app:assembleFullRelease' }
-          - { title: Unit tests, task: ':app:testFullDebugUnitTest' }
-          - { title: Lint, task: ':app:lintFullDebug' }
+          - { title: Build APK, task: ':app:assembleFullRelease', flavor: full, apk: '*universal*', artifact: 'mubi tv u-apk' }
+          - { title: Build APK Mobile, task: ':app:assembleMobileRelease', flavor: mobile, apk: '*arm64-v8a*', artifact: 'mubi tv mobile-apk' }
+          - { title: Build APK Mobile Test, task: ':app:assembleMobiletestRelease', flavor: mobiletest, apk: '*arm64-v8a*', artifact: 'mubi tv mobile test-apk' }
+          - { title: Build APK TV, task: ':app:assembleTvRelease', flavor: tv, apk: '*arm64-v8a*', artifact: 'mubi tv bs-apk' }
+          - { title: Build APK TV 32, task: ':app:assembleTv32Release', flavor: tv32, apk: '*armeabi-v7a*', artifact: 'mubi tv bs32-apk' }
+          - { title: Unit tests, task: ':app:testFullDebugUnitTest', flavor: full, apk: '' }
+          - { title: Lint, task: ':app:lintFullDebug', flavor: full, apk: '' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -51,6 +55,16 @@ jobs:
           PROPS
           chmod +x gradlew
           ./gradlew ${{ matrix.task }} --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"; exit ${PIPESTATUS[0]}
+      - name: Verify PiP in merged manifest
+        if: matrix.title == 'Build APK Mobile Test'
+        run: |
+          MANIFEST=$(find . -path '*merged*' -name 'AndroidManifest.xml' | grep -i mobiletest | head -n1)
+          echo "merged manifest: $MANIFEST"
+          test -n "$MANIFEST"
+          grep -o 'supportsPictureInPicture="[^"]*"' "$MANIFEST" || true
+          grep -q 'supportsPictureInPicture="true"' "$MANIFEST"
+          grep -o 'resizeableActivity="[^"]*"' "$MANIFEST" || true
+          grep -q 'resizeableActivity="true"' "$MANIFEST"
       - name: List the problems found
         if: always()
         run: |
@@ -97,17 +111,25 @@ jobs:
           if not (bad or lint or m or cerr):
               print("No problems found.")
           PY
+      - run: |
+          set +e
+          APK=$(ls app/build/outputs/apk/${{ matrix.flavor }}/release/*universal*.apk | head -1)
+          echo "APK: $APK ($(stat -c%s "$APK") bytes)"
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            n=$(unzip -l "$APK" | grep -c "lib/$abi/")
+            sz=$(unzip -l "$APK" | grep "lib/$abi/" | awk '{t+=$1} END {print t+0}')
+            echo "::warning title=APK-ABI::$abi files=$n bytes=$sz"
+          done
+          unzip -l "$APK" | sort -rn | head -12 | while read -r line; do
+            echo "::warning title=APK-TOP::$line"
+          done
+        if: startsWith(matrix.title, 'Build APK')
+      # Exactly one APK per artifact: full ships the universal APK,
+      # mobile/tv the arm64-v8a split, tv32 the armeabi-v7a split for
+      # old 32-bit TV units. No report artifacts — one output per app.
       - uses: actions/upload-artifact@v4
-        if: matrix.title == 'Build APK'
+        if: startsWith(matrix.title, 'Build APK')
         with:
-          name: nuvio-universal-apk
-          path: app/build/outputs/apk/full/release/*universal*.apk
+          name: ${{ matrix.artifact }}
+          path: app/build/outputs/apk/${{ matrix.flavor }}/release/${{ matrix.apk }}.apk
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.title != 'Build APK'
-        with:
-          name: ${{ matrix.title }} report
-          path: |
-            app/build/reports/tests/
-            app/build/reports/lint-results-fullDebug.html
-          if-no-files-found: ignore

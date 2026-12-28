@@ -75,9 +75,18 @@ fun MobileFit(root: Boolean, content: @Composable () -> Unit) {
         view.post { node.config.getOrNull(key)?.action?.invoke() }
     }
 
-    val sides = if (TouchUiBridge.fullBleedTop.value) WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
-        else WindowInsetsSides.Horizontal + WindowInsetsSides.Vertical
-    val base = if (root) Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(sides)) else Modifier
+    // Top is never padded at the root: screen backgrounds and hero artwork
+    // bleed behind the status bar (no black strip), while foreground
+    // content pads itself (NavHost wrapper for inner screens, in-list
+    // padding for Home/Detail). The player gets no root padding at all so
+    // the video stays centered edge-to-edge (equal letterbox margins and
+    // no cutout-top offset in fullscreen).
+    val base = if (root) {
+        if (TouchUiBridge.playerRoute.value) Modifier.fillMaxSize()
+        else Modifier.fillMaxSize().windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        )
+    } else Modifier
     CompositionLocalProvider(LocalDensity provides density, LocalConfiguration provides scaled) {
         Box(
             base.onGloballyPositioned { origin = it.positionInWindow() }

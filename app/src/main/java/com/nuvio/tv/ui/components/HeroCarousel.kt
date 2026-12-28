@@ -13,9 +13,22 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.graphics.ColorSpace
 import android.os.Build
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.nuvio.tv.R
+import com.nuvio.tv.ui.theme.CinemaGlyphs
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import androidx.tv.material3.Icon
 import com.nuvio.tv.ui.util.StableList
 import com.nuvio.tv.ui.util.recompositionHighlighter
 import coil3.compose.AsyncImage
@@ -107,6 +121,9 @@ fun HeroCarousel(
     onItemClick: (MetaPreview) -> Unit,
     onItemFocus: (MetaPreview) -> Unit = {},
     onActiveItemChanged: (MetaPreview) -> Unit = {},
+    onPlay: ((MetaPreview) -> Unit)? = null,
+    onToggleLibrary: ((MetaPreview) -> Unit)? = null,
+    isInLibrary: ((MetaPreview) -> Boolean)? = null,
     focusRequester: FocusRequester? = null,
     showImdbRatings: Boolean = true,
     showBackdrop: Boolean = true,
@@ -125,9 +142,33 @@ fun HeroCarousel(
     var activeIndex by remember { mutableIntStateOf(resolveHeroActiveIndex(initialActiveIndex, items.size)) }
     val safeActiveIndex = resolveHeroActiveIndex(activeIndex, items.size)
     var isFocused by remember { mutableStateOf(false) }
+    // TV builds with play/library actions get the reference hero buttons
+    // (Play / + / i) with internal stepping, like the cinema hero.
+    val tvMode = com.nuvio.tv.ui.mobile.isTvFlavorBuild && onPlay != null
+    var tvSelectedButton by remember { mutableIntStateOf(0) }
     // Slide whose description is still on its first scroll pass, or -1.
     var descriptionScrollHoldIndex by remember { mutableIntStateOf(-1) }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+
+    if (tvMode && focusRequester != null) {
+        androidx.compose.runtime.DisposableEffect(focusRequester) {
+            com.nuvio.tv.TvNavFocusHub.heroRequester = focusRequester
+            onDispose {
+                if (com.nuvio.tv.TvNavFocusHub.heroRequester === focusRequester) {
+                    com.nuvio.tv.TvNavFocusHub.heroRequester = null
+                }
+            }
+        }
+    }
+    fun tvMoveHero(delta: Int) {
+        val d = if (isRtl) -delta else delta
+        val next = tvSelectedButton + d
+        when {
+            next in 0..2 -> tvSelectedButton = next
+            d > 0 -> resolveHeroNextIndex(activeIndex, items.size, 1)?.let { activeIndex = it }
+            else -> resolveHeroNextIndex(activeIndex, items.size, -1)?.let { activeIndex = it }
+        }
+    }
 
     LaunchedEffect(items.size) {
         val coerced = resolveHeroActiveIndex(activeIndex, items.size)
@@ -176,6 +217,7 @@ fun HeroCarousel(
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged {
                 isFocused = it.hasFocus || it.isFocused
+                if (tvMode && !it.hasFocus && !it.isFocused) tvSelectedButton = 0
             }
             .focusable()
             .semantics {
@@ -188,7 +230,30 @@ fun HeroCarousel(
                 }
             }
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown) {
+                if (tvMode) {
+                    // TV hero buttons: Left/Right step Play -> + -> (i), then
+                    // page the hero (focus stays on the same button); both
+                    // ends are dead ends. Up returns to the top bar Home tab.
+                    when {
+                        event.type == KeyEventType.KeyDown && event.key == Key.DirectionLeft -> { tvMoveHero(-1); true }
+                        event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight -> { tvMoveHero(1); true }
+                        event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp -> {
+                            val home = com.nuvio.tv.TvNavFocusHub.topHomeRequester
+                            if (home != null && runCatching { home.requestFocus() }.isSuccess) true else false
+                        }
+                        event.type == KeyEventType.KeyUp &&
+                            (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
+                            val item = items.getOrNull(safeActiveIndex) ?: return@onPreviewKeyEvent false
+                            when (tvSelectedButton) {
+                                0 -> onPlay?.invoke(item)
+                                1 -> onToggleLibrary?.invoke(item)
+                                else -> currentOnItemClick(item)
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                } else if (event.type == KeyEventType.KeyDown) {
                     when (event.key) {
                         Key.DirectionLeft -> {
                             val next = resolveHeroNextIndex(activeIndex, items.size, delta = if (isRtl) 1 else -1)
@@ -212,15 +277,26 @@ fun HeroCarousel(
                 }
             }
     ) {
-        // Crossfade between slides
-        Crossfade(
-            targetState = safeActiveIndex,
-            animationSpec = tween(300),
+        // Crossfade between slides. Keyed by the ITEM snapshot, not the
+        // index: catalog reloads replace the items list in place, and an
+        // index-keyed Crossfade then blends the outgoing item with a
+        // different incoming item at the same index — the ghost-text bug.
+        // AnimatedContent captures the outgoing item value, so a reload
+        // mid-transition can never resurrect the previous slide's text.
+        val currentHeroItem = items.getOrNull(safeActiveIndex)
+        AnimatedContent(
+            targetState = currentHeroItem,
+            transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) },
+            contentKey = { it?.id },
             label = "heroSlide"
-        ) { index ->
-            val item = items.getOrNull(index) ?: return@Crossfade
+        ) { item ->
+            if (item == null) return@AnimatedContent
+            val index = items.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
             HeroCarouselSlide(
                 item = item,
+                tvActionSelected = if (tvMode) tvSelectedButton else -1,
+                tvFocused = isFocused,
+                tvInLibrary = isInLibrary?.invoke(item) ?: false,
                 showImdbRatings = showImdbRatings,
                 showBackdrop = showBackdrop,
                 mdbListShowOnHero = mdbListShowOnHero,
@@ -239,7 +315,7 @@ fun HeroCarousel(
         }
 
         // Phones and tablets: the next poster peeks in from the right edge.
-        if (com.nuvio.tv.ui.mobile.isTouchDevice() && items.size > 1) {
+        if ((com.nuvio.tv.ui.mobile.isTouchDevice() || com.nuvio.tv.ui.mobile.isTvFlavorBuild) && items.size > 1) {
             val next = items[(safeActiveIndex + 1) % items.size]
             Box(
                 Modifier.align(Alignment.CenterEnd).fillMaxHeight(0.8f).width(30.dp)
@@ -294,6 +370,9 @@ fun HeroCarousel(
 @Composable
 private fun HeroCarouselSlide(
     item: MetaPreview,
+    tvActionSelected: Int = -1,
+    tvFocused: Boolean = false,
+    tvInLibrary: Boolean = false,
     showImdbRatings: Boolean,
     showBackdrop: Boolean,
     mdbListShowOnHero: Boolean = false,
@@ -476,6 +555,86 @@ private fun HeroCarouselSlide(
                     maxLines = 4,
                     autoScrollEnabled = descriptionAutoScrollEnabled,
                     onScrollHoldChanged = onDescriptionScrollHoldChanged
+                )
+            }
+
+            if (tvActionSelected >= 0) {
+                Spacer(Modifier.height(NuvioTheme.spacing.sm))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HeroCarouselTvPlayButton(highlighted = tvFocused && tvActionSelected == 0)
+                    HeroCarouselTvComboPill(
+                        inLibrary = tvInLibrary,
+                        highlightedIndex = if (tvFocused) tvActionSelected - 1 else -1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun HeroCarouselTvPlayButton(highlighted: Boolean) {
+    val scale by animateFloatAsState(if (highlighted) 1.08f else 1f, tween(140), label = "heroTvPlayScale")
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .background(if (highlighted) Color.White else Color.White.copy(alpha = 0.16f), shape)
+            .border(1.dp, if (highlighted) Color.White else Color.White.copy(alpha = 0.35f), shape)
+            .padding(horizontal = 26.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            Icons.Filled.PlayArrow,
+            contentDescription = null,
+            tint = if (highlighted) Color.Black else Color.White,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.hero_play),
+            color = if (highlighted) Color.Black else Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun HeroCarouselTvComboPill(inLibrary: Boolean, highlightedIndex: Int) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.14f), shape)
+            .border(1.dp, Color.White.copy(alpha = 0.35f), shape)
+            .height(40.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        listOf(if (inLibrary) CinemaGlyphs.Tick else CinemaGlyphs.Plus, CinemaGlyphs.Info).forEachIndexed { segment, icon ->
+            val hot = segment == highlightedIndex
+            val scale by animateFloatAsState(if (hot) 1.14f else 1f, tween(140), label = "heroTvComboSegScale")
+            Box(
+                Modifier
+                    .width(54.dp)
+                    .fillMaxHeight()
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
+                    .background(if (hot) Color.White else Color.Transparent, RoundedCornerShape(50)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = if (hot) Color.Black else Color.White, modifier = Modifier.size(19.dp))
+            }
+            if (segment == 0) {
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .fillMaxHeight(0.55f)
+                        .background(Color.White.copy(alpha = 0.3f))
                 )
             }
         }

@@ -67,6 +67,11 @@ data class PlayerUiState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = true,
     val isExoBufferingWithPlayIntent: Boolean = false,
+    // True from the moment a seek is issued until playback is READY again
+    // (or a timeout fires): drives the frozen centre glyph and hides the
+    // centre buffering spinner for seek-caused buffering only.
+    val isSeekBuffering: Boolean = false,
+    val playerControlsScale: Float = 1f,
     val playbackEnded: Boolean = false,
     val pendingExitReason: PlayerExitReason? = null,
     val title: String = "",
@@ -84,6 +89,8 @@ data class PlayerUiState(
     val description: String? = null,
     val castMembers: List<MetaCastMember> = emptyList(),
     val showControls: Boolean = true,
+    val controlsLocked: Boolean = false,
+    val lockedOverlayVisible: Boolean = false,
     val showSeekOverlay: Boolean = false,
     val pendingPreviewSeekPosition: Long? = null,
     val playbackSpeed: Float = 1f,
@@ -97,11 +104,16 @@ data class PlayerUiState(
     val loadingIssueElapsedMs: Long = 0L,
     val pauseOverlayEnabled: Boolean = true,
     val osdClockEnabled: Boolean = true,
+    val skipButtonEnabled: Boolean = true,
+    val skipButtonSeconds: Int = 30,
     val transparentLetterbox: Boolean = false,
     val playerStatsHudEnabled: Boolean = false,
     val playerStatsHudButtonAvailable: Boolean = false,
     val showPauseOverlay: Boolean = false,
     val audioTracks: List<TrackInfo> = emptyList(),
+    // Test-build desired-audio preference (mirror of the ranked
+    // autoplay audio languages setting) for the audio menu checkmark.
+    val desiredAudioLanguages: List<String> = emptyList(),
     val serverAudioTracks: List<TrackInfo> = emptyList(),
     val serverSubtitleTracks: List<TrackInfo> = emptyList(),
     val isServerStream: Boolean = false,
@@ -165,6 +177,7 @@ data class PlayerUiState(
     val currentEpisode: Int? = null,
     val currentVideoId: String? = null,
     val currentEpisodeTitle: String? = null,
+    val previousEpisode: NextEpisodeInfo? = null,
     val blurUnwatchedEpisodes: Boolean = false,
     val episodeOptionsOverlayStyle: EpisodeOptionsOverlayStyle = EpisodeOptionsOverlayStyle.BLUR,
     val episodeWatchProgressMap: Map<Pair<Int, Int>, WatchProgress> = emptyMap(),
@@ -192,6 +205,7 @@ data class PlayerUiState(
     val sourceAllStreams: List<Stream> = emptyList(),
     val sourceSelectedAddonFilter: String? = null, // null means "All"
     val sourceFilteredStreams: List<Stream> = emptyList(),
+    val sourceMaxSizeMb: Long = 2560L,
     val sourceAvailableAddons: List<String> = emptyList(),
     val sourceChips: List<SourceChipItem> = emptyList(),
     val showFileSizeBadges: Boolean = true,
@@ -211,10 +225,15 @@ data class PlayerUiState(
     val parentalGuideHasShown: Boolean = false,
     // Skip intro
     val activeSkipInterval: SkipInterval? = null,
+    // Full merged segment list (intro/outro/recap/credits...) so the
+    // touch seekbar can draw AniLife-style segment bands; the TV
+    // skip button only needs the active segment above.
+    val skipIntervals: List<SkipInterval> = emptyList(),
     val activeSkipTargetsPostCredits: Boolean = false,
     val skipIntervalDismissed: Boolean = false,
     // Next episode card
     val nextEpisode: NextEpisodeInfo? = null,
+    val nextEpisodeNavTarget: NextEpisodeInfo? = null, // Legacy host-exit target (navigateToEpisode); transport next/prev switches in-player
     val isNextEpisodeMetadataResolved: Boolean = false,
     val postPlayMode: PostPlayMode? = null,
     val postPlayDismissedForCurrentEpisode: Boolean = false,
@@ -371,6 +390,8 @@ sealed class PlayerEvent {
     data object OnDismissChaptersPanel : PlayerEvent()
     data class OnSelectChapter(val index: Int) : PlayerEvent()
     data class OnSelectAudioTrack(val index: Int) : PlayerEvent()
+    /** Test build: desired audio language label (e.g. "Hindi"). */
+    data class OnSelectDesiredAudioLanguage(val languageLabel: String) : PlayerEvent()
     data class OnSetAudioDelayMs(val delayMs: Int) : PlayerEvent()
     data class OnSetAudioAmplificationDb(val db: Int) : PlayerEvent()
     data class OnSetPersistAudioAmplification(val enabled: Boolean) : PlayerEvent()
@@ -412,6 +433,7 @@ sealed class PlayerEvent {
     data class OnEpisodeAddonFilterSelected(val addonName: String?) : PlayerEvent()
     data class OnEpisodeStreamSelected(val stream: Stream) : PlayerEvent()
     data object OnShowSourcesPanel : PlayerEvent()
+    data object OnForgetRememberedStream : PlayerEvent()
     data object OnDismissSourcesPanel : PlayerEvent()
     data object OnShowPartyPanel : PlayerEvent()
     data object OnDismissPartyPanel : PlayerEvent()
@@ -448,6 +470,9 @@ sealed class PlayerEvent {
     data class OnSetSubtitleShadowSize(val size: Int) : PlayerEvent()
     data class OnSetSubtitleCustomizeAss(val enabled: Boolean) : PlayerEvent()
     data object OnResetSubtitleDefaults : PlayerEvent()
+    data class OnSetControlsLocked(val locked: Boolean) : PlayerEvent()
+    data object OnNextEpisode : PlayerEvent()
+    data object OnPreviousEpisode : PlayerEvent()
     data object OnToggleAspectRatio : PlayerEvent()
     data object OnSwitchInternalPlayerEngine : PlayerEvent()
     data object OnSwitchToMpvPlayer : PlayerEvent()

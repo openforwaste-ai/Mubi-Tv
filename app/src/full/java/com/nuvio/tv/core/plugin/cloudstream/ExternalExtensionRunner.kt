@@ -40,11 +40,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "ExtExtensionRunner"
-private const val EXECUTION_TIMEOUT_MS = 120_000L
+private const val EXECUTION_TIMEOUT_MS = 180_000L
 // Per-provider loadLinks cap. Mega-aggregators (Phisher StreamPlay, Ultima,
 // TorraStream) scrape many source sites in parallel and happily burn through
 // minutes — cap them at 60s and return the partial link set collected so far.
-private const val LOADLINKS_TIMEOUT_MS = 60_000L
+private const val LOADLINKS_TIMEOUT_MS = 150_000L
 private const val MIN_TITLE_SIMILARITY = 0.5
 private const val MAX_ALT_TITLES = 8
 
@@ -107,6 +107,7 @@ class ExternalExtensionRunner @Inject constructor(
             diagnostics.addStep("Provider has no homepage sections; using TMDB test")
             return null
         }
+        var basicPick: SearchResponse? = null
         for (section in sections.take(2)) {
             diagnostics.addStep("Homepage section: \"${section.name}\"")
             val response = try {
@@ -119,11 +120,18 @@ class ExternalExtensionRunner @Inject constructor(
             }
             val items = response?.items?.flatMap { it.list }.orEmpty()
             diagnostics.addStep("Homepage items: ${items.size}")
+            if (basicPick == null) {
+                basicPick = items.firstOrNull { it.url.isNotBlank() && it.name.isNotBlank() }
+            }
             val pick = items.firstOrNull { item ->
                 item.url.isNotBlank() && item.name.isNotBlank() &&
                     (item.type == null || api.supportedTypes.isEmpty() || item.type in api.supportedTypes)
             }
             if (pick != null) return pick
+        }
+        if (basicPick != null) {
+            diagnostics.addStep("Using homepage item outside supportedTypes: \"${basicPick.name}\" (${basicPick.type})")
+            return basicPick
         }
         diagnostics.addStep("No usable homepage item; using TMDB test")
         return null
@@ -152,8 +160,26 @@ class ExternalExtensionRunner @Inject constructor(
             diagnostics.addStep("No playable data (episode) for sample")
             return emptyList()
         }
-        val links = mutableListOf<ExtractorLink>()
-        val subtitles = mutableListOf<SubtitleFile>()
+        val links = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
+        val subtitles = java.util.Collections.synchronizedList(mutableListOf<SubtitleFile>())
+        // Trace HTTP made by loadLinks (page fetches + extractor calls) so a
+        // provider returning success=true with 0 links can be diagnosed.
+        val httpLog = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val originalClient = app.baseClient
+        app.baseClient = originalClient.newBuilder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                httpLog.add("→ ${req.method} ${req.url}")
+                try {
+                    val resp = chain.proceed(req)
+                    httpLog.add("← ${resp.code} (${resp.body?.contentLength() ?: "?"} bytes)")
+                    resp
+                } catch (e: Exception) {
+                    httpLog.add("← FAILED: ${e.javaClass.simpleName}: ${e.message?.take(80)}")
+                    throw e
+                }
+            }
+            .build()
         val ok = try {
             withTimeoutOrNull(LOADLINKS_TIMEOUT_MS) {
                 api.loadLinks(
@@ -166,8 +192,19 @@ class ExternalExtensionRunner @Inject constructor(
         } catch (e: Throwable) {
             diagnostics.addStep("loadLinks threw: ${e.javaClass.simpleName}: ${e.message?.take(120)}")
             false
+        } finally {
+            app.baseClient = originalClient
         }
         diagnostics.addStep("loadLinks: success=$ok, ${links.size} links, ${subtitles.size} subs")
+        if (httpLog.isEmpty()) {
+            diagnostics.addStep("loadLinks HTTP: no requests")
+        } else {
+            diagnostics.addStep("loadLinks HTTP: ${httpLog.size / 2} request(s)")
+            httpLog.take(8).forEach { diagnostics.addStep("  $it") }
+            if (httpLog.size > 8) diagnostics.addStep("  ... and ${httpLog.size - 8} more")
+        }
+        com.lagradost.cloudstream3.network.CloudflareKiller.recentEvents().takeLast(3)
+            .forEach { diagnostics.addStep("Cloudflare: $it") }
         val domainSubtitles = subtitles.toDomainSubtitles(api.name)
         return links.filterValid().map { it.toLocalScraperResult(api.name, domainSubtitles) }
     }
@@ -259,8 +296,8 @@ class ExternalExtensionRunner @Inject constructor(
         diagnostics.addStep("TmdbLink JSON: ${data.take(120)}")
 
         diagnostics.addStep("Calling loadLinks()...")
-        val links = mutableListOf<ExtractorLink>()
-        val subtitles = mutableListOf<SubtitleFile>()
+        val links = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
+        val subtitles = java.util.Collections.synchronizedList(mutableListOf<SubtitleFile>())
 
         // Instrument loadExtractor to log each call's result
         data class ExtractorCall(val url: String, var matched: Boolean = false, var linkCount: Int = 0, var error: String? = null)
@@ -453,8 +490,8 @@ class ExternalExtensionRunner @Inject constructor(
         }
 
         diagnostics.addStep("Calling loadLinks()...")
-        val links = mutableListOf<ExtractorLink>()
-        val subtitles = mutableListOf<SubtitleFile>()
+        val links = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
+        val subtitles = java.util.Collections.synchronizedList(mutableListOf<SubtitleFile>())
 
         val success = api.loadLinks(
             data = data,
@@ -892,6 +929,7 @@ class ExternalExtensionRunner @Inject constructor(
     }
 
     private fun findEpisode(episodes: List<Episode>, season: Int?, episode: Int?): Episode? {
+        if (season == null && episode == null) return episodes.firstOrNull()
         val index = matchPluginEpisodeIndex(
             entries = episodes.map { it.season to it.episode },
             season = season,

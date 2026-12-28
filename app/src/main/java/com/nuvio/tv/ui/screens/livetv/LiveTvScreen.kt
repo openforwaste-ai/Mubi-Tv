@@ -62,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.data.local.LiveChannel
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.screens.library.LibraryTop
 import com.nuvio.tv.ui.screens.stream.SourcePill
 import com.nuvio.tv.ui.theme.CinemaTokens
@@ -72,8 +73,16 @@ private const val COLUMNS = 6
 @Composable
 fun LiveTvScreen(
     viewModel: LiveTvViewModel = hiltViewModel(),
-    onPlay: (LiveChannel) -> Unit
+    onPlay: (LiveChannel) -> Unit,
+    onPlayDirectUrl: ((streamUrl: String, title: String, logo: String?) -> Unit)? = null
 ) {
+    // Experimental mobiletest build: redesigned Live TV (CloudStream
+    // providers + addon catalogs, search/refresh/filters). Other
+    // builds keep the screen below unchanged.
+    if (isMobileTestBuild) {
+        LiveTestTvScreen(onPlay = onPlay, onPlayDirectUrl = onPlayDirectUrl)
+        return
+    }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val filter = state.filter

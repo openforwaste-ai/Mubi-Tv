@@ -102,6 +102,7 @@ internal object PlayerPlaybackNetworking {
         OkHttpClient.Builder()
             .dispatcher(dispatcher)
             .dns(IPv4FirstDns())
+            .cookieJar(com.nuvio.tv.NuvioApplication.extensionCookieJar)
             .socketFactory(PlaybackSocketFactory)
             .eventListenerFactory(PlaybackConnectionEvents)
             .protocols(listOf(okhttp3.Protocol.HTTP_1_1))

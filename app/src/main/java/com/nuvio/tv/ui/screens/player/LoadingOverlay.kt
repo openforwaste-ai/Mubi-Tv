@@ -60,6 +60,7 @@ fun LoadingOverlay(
     title: String? = null,
     message: String? = null,
     progress: Float? = null,
+    spinner: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var logoLoadFailed by remember(logoUrl) { mutableStateOf(false) }
@@ -142,6 +143,13 @@ fun LoadingOverlay(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    // Callers opt in via spinner=true: always show it, even
+                    // when no logo/title resolved (episode-switch backdrop
+                    // can be missing) — otherwise the overlay is bare black.
+                    if (spinner) {
+                        LoadingIndicator(Modifier.size(52.dp))
+                        Spacer(Modifier.height(14.dp))
+                    }
                     if (showLogo) {
                         val isLogoFillActive = progress != null
                         val targetFill = (progress ?: 0f).coerceIn(0f, 1f)

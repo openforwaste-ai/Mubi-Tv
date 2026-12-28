@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.home
 
+
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.theme.CinemaTokens
@@ -21,6 +22,7 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyListState
@@ -92,8 +94,6 @@ private class FocusSnapshot(
     var rowKey: String? = null
 )
 
-private const val CLASSIC_CATALOG_POSTER_SCALE = 1.35f
-private const val CLASSIC_SECONDARY_ROW_POSTER_SCALE = 1.2f
 private val CLASSIC_ROW_HEADER_FOCUS_INSET = 85.dp
 private val CLASSIC_IMMERSIVE_FADE_DISTANCE = 180.dp
 /** How much of the screen below the hero shows the first row. */
@@ -137,23 +137,17 @@ fun ClassicHomeContent(
     onOpenAddon: (addonBaseUrl: String, name: String) -> Unit = { _, _ -> },
     onOpenAddons: () -> Unit = {},
     onOpenCollection: (String, String, String, Int) -> Unit = { _, _, _, _ -> },
-    onOpenMovies: () -> Unit = {}
+    onOpenMovies: () -> Unit = {},
+    onOpenTmdbBrowse: (com.nuvio.tv.domain.model.TmdbCollectionSource) -> Unit = {}
 ) {
     val leanHome = cinema && com.nuvio.tv.ui.theme.CinemaDevice.isLowEnd(androidx.compose.ui.platform.LocalContext.current)
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
     val density = LocalDensity.current
-    val classicCatalogPosterCardStyle = remember(posterCardStyle, cinema) {
-        if (cinema) posterCardStyle else posterCardStyle.copy(
-            width = posterCardStyle.width * CLASSIC_CATALOG_POSTER_SCALE,
-            height = posterCardStyle.height * CLASSIC_CATALOG_POSTER_SCALE
-        )
-    }
-    val classicSecondaryPosterCardStyle = remember(posterCardStyle) {
-        posterCardStyle.copy(
-            width = posterCardStyle.width * CLASSIC_SECONDARY_ROW_POSTER_SCALE,
-            height = posterCardStyle.height * CLASSIC_SECONDARY_ROW_POSTER_SCALE
-        )
-    }
+    // Classic uses the shared poster size exactly as-is (settings-driven,
+    // same as Modern/Grid) — no layout-specific upscaling.
+    val classicCatalogPosterCardStyle = posterCardStyle
+    val tmdbBrowseTitle = stringResource(com.nuvio.tv.R.string.app_name)
+    val classicSecondaryPosterCardStyle = posterCardStyle
     val classicLandscapeCatalogWidth = classicCatalogPosterCardStyle.height
     val classicLandscapeCatalogHeight = classicLandscapeCatalogWidth / (16f / 9f)
     val globalLandscape = LocalLandscapePosterMode.current
@@ -366,6 +360,11 @@ fun ClassicHomeContent(
     }
 
     val heroVisible = uiState.heroSectionEnabled && uiState.heroItems.isNotEmpty()
+    // Non-cinema Classic uses the Grid-style hero card: its own backdrop
+    // inside the card (TMDB-enriched like Grid), scrolling away with
+    // the page. The pinned immersive/focus-gradient full-screen
+    // backdrops stay off while that card is shown.
+    val classicHeroCard = !cinema && heroVisible
 
     val heroExpected = uiState.heroSectionEnabled
     val heroResolved = !heroExpected || heroVisible
@@ -653,6 +652,10 @@ fun ClassicHomeContent(
                         modifier = if (cinema) Modifier.padding(bottom = CinemaRowGap) else Modifier,
                         showSeeAll = if (cinema) catalogRow.hasMore || catalogRow.items.size > shownRow.items.size
                         else catalogRow.hasMore || catalogRow.items.size >= 15,
+                        // See-all lives on the trailing poster card (like
+                        // Grid), not a heading pill: the pill was
+                        // unreachable/broken and stole a focus stop.
+                        seeAllInHeading = false,
                         catalogRow = shownRow,
                         posterCardStyle = classicCatalogPosterCardStyle,
                         showPosterLabels = uiState.posterLabelsEnabled,
@@ -834,7 +837,7 @@ fun ClassicHomeContent(
             },
             scrollFraction = cinemaHeroFraction
         )
-    } else if (heroVisible) {
+    } else if (heroVisible && !classicHeroCard) {
         ClassicImmersiveHeroBackdrop(
             activeHeroItemProvider = { activeHeroItem },
             immersiveBackdropVisible = immersiveBackdropVisible
@@ -852,7 +855,7 @@ fun ClassicHomeContent(
     )
     ClassicFocusGradientBackdrop(
         artworkProvider = { focusedArtwork },
-        enabled = !leanHome && uiState.classicFocusGradientEnabled,
+        enabled = !leanHome && uiState.classicFocusGradientEnabled && !classicHeroCard,
         visibleProvider = { catalogFocusBackdropVisible.value },
         updatesPausedProvider = { isVerticalScrollingState.value },
         modifier = Modifier.fillMaxSize()
@@ -861,6 +864,7 @@ fun ClassicHomeContent(
         state = columnListState,
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .onFocusChanged { contentHasFocus.value = it.hasFocus }
             .focusRequester(contentFocusRequester)
             .focusRestorer()
@@ -924,7 +928,7 @@ fun ClassicHomeContent(
             )),
         contentPadding = PaddingValues(
             top = if (heroVisible) NuvioTheme.spacing.none else if (cinema) 80.dp else NuvioTheme.spacing.xl,
-            bottom = if (cinema) 5.dp else NuvioTheme.spacing.xl
+            bottom = if (cinema) 5.dp else if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) NuvioTheme.spacing.xl + 88.dp else NuvioTheme.spacing.xl
         ),
         // Cinema rows end with their own gap.
         verticalArrangement = Arrangement.spacedBy(if (cinema) NuvioTheme.spacing.none else NuvioTheme.spacing.xxl)
@@ -957,7 +961,9 @@ fun ClassicHomeContent(
                         focusRequester = heroFocusRequester
                     )
                     }
-                } else HeroCarousel(
+                } else {
+                    val libraryLookup = LocalLibraryMembershipLookup.current
+                    HeroCarousel(
                     items = uiState.heroItems.asStable(),
                     focusRequester = if (shouldRequestInitialFocus || shouldRestoreHeroFocus) heroFocusRequester else null,
                     showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
@@ -969,9 +975,16 @@ fun ClassicHomeContent(
                         val idx = uiState.heroItems.indexOfFirst { it.id == item.id }
                         if (idx >= 0) savedHeroIndex.intValue = idx
                     },
-                    showBackdrop = false,
+                    fullWidth = heroConfig.screenWidthDp.dp,
+                    modifier = Modifier.fillMaxWidth(),
                     onItemFocus = handleHeroFocus,
                     initialActiveIndex = savedHeroIndex.intValue,
+                    onPlay = onHeroPlay,
+                    onToggleLibrary = onHeroToggleLibrary,
+                    isInLibrary = { item ->
+                        uiState.posterLibraryMembership[homeItemStatusKey(item.id, item.apiType)]
+                            ?: libraryLookup.value.contains(item.id, item.apiType)
+                    },
                     onItemClick = { item ->
                         onNavigateToDetail(
                             item.id,
@@ -979,7 +992,8 @@ fun ClassicHomeContent(
                             ""
                         )
                     }
-                )
+                    )
+                }
             }
         }
 
@@ -1067,7 +1081,17 @@ fun ClassicHomeContent(
                     cardStyle = uiState.continueWatchingCardStyle,
                     cornerRadius = posterCardStyle.cornerRadius,
                     posterTitleOverride = classicPosterTitleStyle,
-                    listState = cwListState
+                    listState = cwListState,
+                    showBrowseCard = false,
+                    browsePosterStyle = posterCardStyle,
+                    onBrowseClick = {
+                        onOpenTmdbBrowse(
+                            com.nuvio.tv.domain.model.TmdbCollectionSource(
+                                com.nuvio.tv.domain.model.TmdbCollectionSourceType.DISCOVER,
+                                tmdbBrowseTitle
+                            )
+                        )
+                    }
                 )
             }
         }

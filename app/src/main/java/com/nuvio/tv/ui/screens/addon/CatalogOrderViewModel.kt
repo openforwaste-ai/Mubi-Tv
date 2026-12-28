@@ -460,9 +460,39 @@ class CatalogOrderViewModel @Inject constructor(
         val unpinnedCollectionEntries = collectionEntries.filterNot { it.isPinnedToTop }
         val pinnedKeys = pinnedEntries.map { it.key }
         val pinnedKeySet = pinnedKeys.toSet()
-        val allEntries = pinnedEntries + defaultEntries + unpinnedCollectionEntries
+        // Individual Discover row headings for every TMDB source any
+        // collection actually uses, so they can be arranged/disabled in
+        // Reorder. Synthesized from the collections' OWN sources (preset
+        // order preferred): matching only against today's presets hid
+        // the headings whenever a pack created by an older build drifted
+        // from the current presets (the row key embeds a filters hash),
+        // forcing manual re-activation before headings appeared.
+        val presetRowKeysInOrder = com.nuvio.tv.domain.model.tmdbDiscoverPresetSources
+            .map { (_, source) -> com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey(source) }
+        val tmdbEntries = collections
+            .flatMap { it.folders }
+            .flatMap { it.sources }
+            .filterIsInstance<com.nuvio.tv.domain.model.TmdbCollectionSource>()
+            .distinctBy { com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey(it) }
+            .sortedBy { source ->
+                presetRowKeysInOrder.indexOf(com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey(source))
+                    .takeIf { it >= 0 } ?: Int.MAX_VALUE
+            }
+            .map { source ->
+                val rowKey = com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey(source)
+                CatalogOrderEntry(
+                    key = rowKey,
+                    disableKey = rowKey,
+                    catalogName = source.title.takeIf { it.isNotBlank() } ?: "TMDB Discover",
+                    addonName = "TMDB Discover",
+                    addonId = "tmdb",
+                    typeLabel = source.mediaType.value
+                )
+            }
+        val tmdbEntryKeys = tmdbEntries.map { it.key }.toSet()
+        val allEntries = pinnedEntries + defaultEntries + tmdbEntries + unpinnedCollectionEntries
         val availableMap = allEntries.associateBy { it.key }
-        val unpinnedDefaultOrderKeys = (defaultEntries + unpinnedCollectionEntries).map { it.key }
+        val unpinnedDefaultOrderKeys = (defaultEntries + tmdbEntries + unpinnedCollectionEntries).map { it.key }
         val unpinnedKeySet = unpinnedDefaultOrderKeys.toSet()
         lastManifestAddonKeys = defaultEntries.map { it.key }
 
@@ -477,7 +507,7 @@ class CatalogOrderViewModel @Inject constructor(
                 .toList()
             unpinnedEffectiveOrder = computeFollowAddonsOrderKeys(
                 addonKeys = addonKeys,
-                collectionKeys = unpinnedCollectionKeys,
+                collectionKeys = unpinnedCollectionKeys + tmdbEntryKeys,
                 referenceOrderKeys = savedValidUnpinned,
                 addonIdForKey = { key -> availableMap[key]?.addonId },
             )
@@ -495,10 +525,10 @@ class CatalogOrderViewModel @Inject constructor(
         val effectiveOrder = pinnedKeys + unpinnedEffectiveOrder
         val firstUnpinnedIndex = pinnedKeySet.size
 
-        return effectiveOrder.mapIndexedNotNull { index, key ->
+        val orderedItems = effectiveOrder.mapIndexedNotNull { index, key ->
             val entry = availableMap[key] ?: return@mapIndexedNotNull null
             val displayName = customTitles[key]?.takeIf { it.isNotBlank() } ?: entry.catalogName
-            val isCollection = key.startsWith("collection_")
+            val isCollection = key.startsWith("collection_") || key.startsWith("tmdbdiscover_")
 
             val canMoveUp: Boolean
             val canMoveDown: Boolean
@@ -533,6 +563,15 @@ class CatalogOrderViewModel @Inject constructor(
                 canMove = canMoveUp || canMoveDown
             )
         }
+        // Disabled headers sink to the bottom of the reorder list
+        // (pinned entries stay put): they are toggled back on from
+        // there instead of cluttering the top. Display only —
+        // persisted order keys are untouched until a move confirms,
+        // at which point the confirmed order includes this layout.
+        val unpinnedItems = orderedItems.drop(firstUnpinnedIndex)
+        return orderedItems.take(firstUnpinnedIndex) +
+            unpinnedItems.filter { !it.isDisabled } +
+            unpinnedItems.filter { it.isDisabled }
     }
 
     private fun computeFollowAddonsOrderKeys(

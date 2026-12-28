@@ -1,10 +1,12 @@
 package com.nuvio.tv.data.local
 
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -48,6 +50,11 @@ class AddonPreferences @Inject constructor(
     private val legacyUrlsKey = stringSetPreferencesKey("installed_addon_urls")
     private val userSetNamesKey = stringPreferencesKey("addon_user_set_names")
     private val addonEnabledStatesKey = stringPreferencesKey("installed_addon_enabled_states")
+    private val customStreamRemovedKey = booleanPreferencesKey("custom_stream_addons_removed_v1")
+    private val penguPlaySeededKey = booleanPreferencesKey("penguplay_addon_seeded_v1")
+    private val penguPlayRemovedKey = booleanPreferencesKey("penguplay_addon_removed_v1")
+    private val mobileTestFastSeededKey = booleanPreferencesKey("mobiletest_fast_addons_seeded_v1")
+    private val mobileTestFastRemovedKey = stringPreferencesKey("mobiletest_fast_addons_removed_v1")
     private val manifestSuffix = "/manifest.json"
 
     private fun canonicalizeUrl(url: String): String {
@@ -95,6 +102,131 @@ class AddonPreferences @Inject constructor(
         }
     }
 
+    /**
+     * One-time removal of the custom MovieBox/NetMirror stream addons
+     * that earlier builds seeded into installs (see [removedCustomStreamAddonUrls]).
+     * Runs once per profile store; anyone who installs them again by URL
+     * afterwards keeps them.
+     */
+    suspend fun removeCustomStreamAddonsIfNeeded() {
+        val ds = store()
+        if (ds.data.first()[customStreamRemovedKey] == true) return
+        ds.edit { preferences ->
+            val current = getCurrentList(preferences).toMutableList()
+            val states = getCurrentEnabledStates(preferences).toMutableMap()
+            var changed = false
+            for (url in removedCustomStreamAddonUrls) {
+                val normalizedUrl = canonicalizeUrl(url)
+                val index = current.indexOfFirst {
+                    canonicalizeUrl(it).equals(normalizedUrl, ignoreCase = true)
+                }
+                if (index != -1) {
+                    current.removeAt(index)
+                    changed = true
+                }
+                if (states.remove(normalizedUrl) != null) changed = true
+            }
+            if (changed) {
+                preferences[orderedUrlsKey] = gson.toJson(current)
+                preferences[addonEnabledStatesKey] = gson.toJson(states)
+                preferences.remove(legacyUrlsKey)
+            }
+            preferences[customStreamRemovedKey] = true
+        }
+    }
+
+    private val penguPlayAddonUrl =
+        "https://pengu.uk/%7B%22auth_token%22%3A%22pW7UZaJ6PP6eliHwKdTR4SsiRmN-yHdmM_B5gGl0vGY%22%7D/manifest.json"
+
+    /**
+     * One-time seeding of the PenguPlay addon (stable stream URLs, which
+     * also lets the disk cache hit across sessions). Runs once per
+     * profile store; removing the addon afterwards is respected.
+     */
+    suspend fun seedPenguPlayAddonIfNeeded() {
+        val ds = store()
+        val snapshot = ds.data.first()
+        // An explicit in-app removal is respected forever; anything else
+        // (fresh install, a profile that never seeded, a legacy-list
+        // cleanup that dropped the URL) self-heals by re-adding it.
+        if (snapshot[penguPlayRemovedKey] == true) return
+        val normalizedUrl = canonicalizeUrl(penguPlayAddonUrl)
+        val alreadyPresent = getCurrentList(snapshot)
+            .any { canonicalizeUrl(it).equals(normalizedUrl, ignoreCase = true) }
+        if (alreadyPresent && snapshot[penguPlaySeededKey] == true) return
+        ds.edit { preferences ->
+            val current = getCurrentList(preferences)
+            if (current.none { canonicalizeUrl(it).equals(normalizedUrl, ignoreCase = true) }) {
+                preferences[orderedUrlsKey] = gson.toJson(current + normalizedUrl)
+                val states = getCurrentEnabledStates(preferences).toMutableMap()
+                states[normalizedUrl] = true
+                preferences[addonEnabledStatesKey] = gson.toJson(states)
+            }
+            preferences.remove(legacyUrlsKey)
+            preferences[penguPlaySeededKey] = true
+        }
+    }
+
+    /**
+     * Fast torrent-source addons seeded only in the experimental test
+     * build (mobiletest flavour; see seedMobileTestFastAddonsIfNeeded).
+     * Torrentio, the ElfHosted Comet and the Midnight MediaFusion all serve streams from their
+     * root manifest without any per-user configuration. For
+     * MediaFusion the Midnight public instance is seeded instead
+     * of ElfHosted's: ElfHosted's root manifest returns no streams
+     * (its public instance also has P2P off), while Midnight's
+     * root manifest serves P2P streams (Zilean/DMM) with no config.
+     * AIOStreams is seeded from a generated personal config on
+     * Viren070's public instance (its root manifest declares no
+     * resources; the generated direct manifest serves streams).
+     */
+    private val mobileTestFastAddonUrls = listOf(
+        "https://torrentio.strem.fun",
+        "https://comet.elfhosted.com",
+        "https://mediafusionfortheweebs.midnightignite.me",
+        "https://aiostreams.viren070.me/stremio/b57f236c-f3ac-4ecd-97f7-7f86b877d534/eyJpIjoiejY3c0ljbXl6dFUzWG1xOG4wWHpBUT09IiwiZSI6IlUzdWlMVWthNmliYzE0dHpkYkxvR1RYcTc3ZjAzbXNwd1NiUWthQ0MxN1E9IiwidCI6ImEifQ/manifest.json"
+    )
+
+    /**
+     * One-time seeding of the fast torrent addons in the test build
+     * only. Runs once per profile store; an explicit in-app removal
+     * is respected forever (see [removeAddon]). Seeded addons go to
+     * the front of the list so the fastest sources are
+     * queried/presented first.
+     */
+    suspend fun seedMobileTestFastAddonsIfNeeded() {
+        if (!isMobileTestBuild) return
+        val ds = store()
+        val snapshot = ds.data.first()
+        val removedUrls = parseUrlList(snapshot[mobileTestFastRemovedKey] ?: "[]")
+            .map(::canonicalizeUrl)
+        val wantedUrls = mobileTestFastAddonUrls
+            .map(::canonicalizeUrl)
+            .filter { wanted -> removedUrls.none { it.equals(wanted, ignoreCase = true) } }
+        val current = getCurrentList(snapshot)
+        val missingUrls = wantedUrls.filter { wanted ->
+            current.none { canonicalizeUrl(it).equals(wanted, ignoreCase = true) }
+        }
+        if (missingUrls.isEmpty() && snapshot[mobileTestFastSeededKey] == true) return
+        ds.edit { preferences ->
+            val editCurrent = getCurrentList(preferences)
+            val stillMissing = wantedUrls.filter { wanted ->
+                editCurrent.none { canonicalizeUrl(it).equals(wanted, ignoreCase = true) }
+            }
+            if (stillMissing.isNotEmpty()) {
+                val kept = editCurrent.filter { existing ->
+                    stillMissing.none { canonicalizeUrl(existing).equals(it, ignoreCase = true) }
+                }
+                preferences[orderedUrlsKey] = gson.toJson(stillMissing + kept)
+                val states = getCurrentEnabledStates(preferences).toMutableMap()
+                stillMissing.forEach { states[it] = true }
+                preferences[addonEnabledStatesKey] = gson.toJson(states)
+            }
+            preferences.remove(legacyUrlsKey)
+            preferences[mobileTestFastSeededKey] = true
+        }
+    }
+
     suspend fun addAddon(url: String): Boolean {
            val active = profileManager.activeProfile
            if (active != null && !active.isPrimary && active.usesPrimaryAddons) return false
@@ -107,6 +239,17 @@ class AddonPreferences @Inject constructor(
             val states = getCurrentEnabledStates(preferences).toMutableMap()
             states[normalizedUrl] = true
             preferences[addonEnabledStatesKey] = gson.toJson(states)
+            if (normalizedUrl.equals(canonicalizeUrl(penguPlayAddonUrl), ignoreCase = true)) {
+                preferences.remove(penguPlayRemovedKey)
+            }
+            if (mobileTestFastAddonUrls.map(::canonicalizeUrl)
+                    .any { it.equals(normalizedUrl, ignoreCase = true) }
+            ) {
+                val removed = parseUrlList(preferences[mobileTestFastRemovedKey] ?: "[]")
+                    .map(::canonicalizeUrl)
+                    .filter { !it.equals(normalizedUrl, ignoreCase = true) }
+                preferences[mobileTestFastRemovedKey] = gson.toJson(removed)
+            }
             changed = true
         }
         return changed
@@ -131,6 +274,20 @@ class AddonPreferences @Inject constructor(
             val states = getCurrentEnabledStates(preferences).toMutableMap()
             states.remove(normalizedUrl)
             preferences[addonEnabledStatesKey] = gson.toJson(states)
+            if (normalizedUrl.equals(canonicalizeUrl(penguPlayAddonUrl), ignoreCase = true)) {
+                preferences[penguPlayRemovedKey] = true
+            }
+            if (mobileTestFastAddonUrls.map(::canonicalizeUrl)
+                    .any { it.equals(normalizedUrl, ignoreCase = true) }
+            ) {
+                val removed = parseUrlList(preferences[mobileTestFastRemovedKey] ?: "[]")
+                    .map(::canonicalizeUrl)
+                    .toMutableList()
+                if (removed.none { it.equals(normalizedUrl, ignoreCase = true) }) {
+                    removed += normalizedUrl
+                }
+                preferences[mobileTestFastRemovedKey] = gson.toJson(removed)
+            }
             changed = true
         }
         return changed
@@ -237,6 +394,17 @@ class AddonPreferences @Inject constructor(
             emptyMap()
         }
     }
+
+    /**
+     * Custom stream-only addons (see addons/ in repo) that earlier builds
+     * seeded/preinstalled. No longer bundled: fresh installs never get
+     * them, and [removeCustomStreamAddonsIfNeeded] strips them from
+     * existing installs.
+     */
+    private val removedCustomStreamAddonUrls = listOf(
+        "https://nuvio-moviebox-mqxq.onrender.com",
+        "https://nuvio-netmirror.onrender.com"
+    )
 
     private fun getDefaultAddons(): Set<String> = setOf(
         "https://v3-cinemeta.strem.io",

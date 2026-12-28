@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import android.util.Log
 import com.nuvio.tv.core.player.OpenSubtitlesHasher
 import androidx.media3.common.C
@@ -279,6 +280,14 @@ internal fun PlayerRuntimeController.observeBlurUnwatchedEpisodes() {
     }
 }
 
+internal fun PlayerRuntimeController.observePlayerControlsScale() {
+    scope.launch {
+        layoutPreferenceDataStore.playerControlsScale.collectLatest { scale ->
+            _uiState.update { it.copy(playerControlsScale = scale) }
+        }
+    }
+}
+
 internal fun PlayerRuntimeController.observeEpisodeOptionsOverlayStyle() {
     scope.launch {
         layoutPreferenceDataStore.episodeOptionsOverlayStyle.collectLatest { style ->
@@ -305,6 +314,13 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
         playerSettingsDataStore.playerSettings.collect { settings ->
             currentPlayerSettingsForReport = settings
             hasObservedPlayerSettings = true
+            _uiState.update {
+                it.copy(
+                    skipButtonEnabled = settings.skipButtonEnabled,
+                    skipButtonSeconds = settings.skipButtonLengthSeconds,
+                    desiredAudioLanguages = settings.streamAutoPlayRankedAudioLanguages
+                )
+            }
             val currentState = _uiState.value
             val showOnlyPreferredLanguagesChanged =
                 currentState.subtitleStyle.filtersToPreferredLanguages != settings.subtitleStyle.filtersToPreferredLanguages
@@ -428,11 +444,24 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             currentInternalPlayerEngine = resolvedInternalPlayerEngine
             streamAutoPlayModeSetting = settings.streamAutoPlayMode
             streamAutoPlayFallbackActive = settings.streamAutoPlayFallbackActive
-            streamAutoPlayFallbackMaxSources = settings.streamAutoPlayFallbackMaxSources
-            streamAutoPlayFallbackStartupTimeoutSeconds = settings.streamAutoPlayFallbackStartupTimeoutSeconds
+            // Test build: try more sources before failing, and give
+            // each source less time to produce a first frame -- a dead
+            // source should hand over to the next one in seconds,
+            // not sit at the 20s default.
+            streamAutoPlayFallbackMaxSources = if (isMobileTestBuild) {
+                maxOf(settings.streamAutoPlayFallbackMaxSources, 10)
+            } else {
+                settings.streamAutoPlayFallbackMaxSources
+            }
+            streamAutoPlayFallbackStartupTimeoutSeconds = if (isMobileTestBuild) {
+                minOf(settings.streamAutoPlayFallbackStartupTimeoutSeconds, 8)
+            } else {
+                settings.streamAutoPlayFallbackStartupTimeoutSeconds
+            }
             streamAutoPlayNextEpisodeEnabledSetting = settings.streamAutoPlayNextEpisodeEnabled
             streamAutoPlayTimeoutSecondsSetting = settings.streamAutoPlayTimeoutSeconds
             preloadNextEpisodeSourcesSetting = settings.preloadNextEpisodeSources
+            openExternalStreamsInBrowserSetting = settings.openExternalStreamsInBrowser
             _uiState.update {
                 it.copy(
                     streamAutoPlayMode = settings.streamAutoPlayMode,
@@ -467,7 +496,8 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                 preferredAudioLanguage = settings.preferredAudioLanguage,
                 secondaryPreferredAudioLanguage = settings.secondaryPreferredAudioLanguage,
                 deviceLanguages = resolveDeviceAudioLanguages(),
-                contentOriginalLanguage = contentLanguage
+                contentOriginalLanguage = contentLanguage,
+                rankedAudioLabels = settings.streamAutoPlayRankedAudioLanguages
             )
             if (resolvedAudioLanguages != mpvPreferredAudioLanguages) {
                 mpvPreferredAudioLanguages = resolvedAudioLanguages
@@ -735,8 +765,9 @@ private fun PlayerRuntimeController.setApiSkipIntervals(api: List<SkipInterval>)
 internal fun PlayerRuntimeController.recomputeMergedSkipIntervals() {
     val isMovie = contentType.equals("movie", ignoreCase = true)
     val merged = mergeSkipIntervals(apiSkipIntervals, chapterSkipIntervals, isMovie = isMovie)
-    if (merged == skipIntervals) return
+    if (merged == skipIntervals && _uiState.value.skipIntervals == merged) return
     skipIntervals = merged
+    _uiState.update { it.copy(skipIntervals = merged) }
 }
 
 internal fun PlayerRuntimeController.tryApplyPendingResumeProgress(player: Player) {
@@ -850,6 +881,22 @@ internal fun PlayerRuntimeController.cancelStallWatchdog() {
 /** Tiny skip past the buffered edge to force Media3 to cancel the in-flight Range request. */
 private val STALL_WATCHDOG_SKIP_PAST_BUFFERED_MS = PlayerStallWatchdogPolicy.SKIP_PAST_BUFFERED_MS
 
+/**
+     * Test-build after-playback failover (ClipBox-style): a source that
+     * stalls after its first frame hands over to the next source at
+     * the same position instead of buffering forever. Gated to the
+     * test build; regular builds keep the seek/restart remedies only.
+     */
+private fun PlayerRuntimeController.tryStallSourceFallback(): Boolean {
+    if (!isMobileTestBuild || !hasRenderedFirstFrame || userPausedManually || isInBackground) {
+        return false
+    }
+    return tryFallbackToNextSourceAfterError(
+        context.getString(com.nuvio.tv.R.string.player_error_source_stalled),
+        force = true
+    )
+}
+
 /** Re-seeks past the buffered edge when bufferedPosition stops advancing during buffering. */
 internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
     if (stallWatchdogJob?.isActive == true) return
@@ -886,6 +933,11 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                         durationMs = livePlayer.duration,
                         stalledForMs = stalledForMs,
                         isInBackground = isInBackground,
+                        thresholdMs = if (isMobileTestBuild) {
+                            8_000L
+                        } else {
+                            PlayerRuntimeController.STALL_WATCHDOG_THRESHOLD_MS
+                        },
                     )
                 )
             ) {
@@ -903,6 +955,7 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                             "during STATE_BUFFERING (playhead=${livePlayer.currentPosition.coerceAtLeast(0L)}); " +
                             "skipping self-seek because duration is unknown"
                     )
+                    if (tryStallSourceFallback()) return@launch
                     return@launch
                 }
                 PlayerStallWatchdogPolicy.Decision.SkipBufferedNotAhead -> {
@@ -912,6 +965,24 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                             "during STATE_BUFFERING (playhead=${livePlayer.currentPosition.coerceAtLeast(0L)}); " +
                             "skipping self-seek because buffered position is not ahead"
                     )
+                    // A far seek whose fetch never arrives (no bytes, so the
+                    // buffered edge never passes the playhead) stalls here
+                    // forever; restart the stream at the seek target once.
+                    val seekTarget = lastSeekTargetMs
+                    val seekAgeMs = android.os.SystemClock.elapsedRealtime() - lastSeekAtElapsedMs
+                    val seekRestarted = seekTarget > 0L && seekAgeMs in 0L..120_000L &&
+                        seekRestartAttemptedTargetMs != seekTarget && currentStreamUrl.isNotBlank()
+                    if (seekRestarted) {
+                        seekRestartAttemptedTargetMs = seekTarget
+                        val startPaused = !livePlayer.playWhenReady
+                        Log.w(
+                            PlayerRuntimeController.TAG,
+                            "STALL_WATCHDOG: restarting stream at seek target $seekTarget"
+                        )
+                        _uiState.update { it.copy(pendingSeekPosition = seekTarget) }
+                        reinitializeCurrentStream(startPaused = startPaused)
+                    }
+                    if (!seekRestarted && tryStallSourceFallback()) return@launch
                     return@launch
                 }
                 PlayerStallWatchdogPolicy.Decision.SkipTargetNotForward -> {
@@ -921,6 +992,7 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                             "during STATE_BUFFERING (playhead=${livePlayer.currentPosition.coerceAtLeast(0L)}); " +
                             "skipping self-seek because target is not forward"
                     )
+                    if (tryStallSourceFallback()) return@launch
                     return@launch
                 }
                 is PlayerStallWatchdogPolicy.Decision.SeekPastBufferedEdge -> {
@@ -1005,6 +1077,9 @@ internal fun PlayerRuntimeController.handleVc1PlaybackFailure(errorMessage: Stri
     releasePlayer(flushPlaybackState = false)
     // An auto-selected source tries the next matching one before showing the VC-1 error.
     if (tryFallbackToNextSourceAfterError(displayMessage)) return
+    // Last resort for any other pick origin: automatic source selection
+    // first; the VC-1 error screen is only for when nothing else can play.
+    if (tryFallbackToNextSourceAfterError(displayMessage, force = true)) return
     cancelNextEpisodeAutoPlayOnFatalError()
     _uiState.update {
         it.copy(

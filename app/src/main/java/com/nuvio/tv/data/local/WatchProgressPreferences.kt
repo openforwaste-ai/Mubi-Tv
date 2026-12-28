@@ -38,6 +38,23 @@ class WatchProgressPreferences @Inject constructor(
     private val factory: ProfileDataStoreFactory,
     private val profileManager: ProfileManager
 ) {
+    // Same underlying preferences file as the injected singleton (the
+    // DataStore delegate is shared per context), so completion below can
+    // forget the episode's remembered stream source without widening
+    // this class's constructor.
+    private val lastStreamSourceStore: LastPlayedStreamStore by lazy {
+        LastPlayedStreamStore(factory.context)
+    }
+
+    private suspend fun forgetRememberedStreamOnCompletion(progress: WatchProgress) {
+        if (!progress.isCompleted()) return
+        // Episode finished (Continue Watching moves to the next): drop
+        // its remembered source so a later replay searches fresh, and
+        // drop stays aligned with the cached-segments eviction above.
+        runCatching {
+            lastStreamSourceStore.clear(progress.contentId, progress.videoId)
+        }
+    }
     companion object {
         private const val TAG = "WatchProgressPrefs"
     }
@@ -287,6 +304,13 @@ class WatchProgressPreferences @Inject constructor(
                 )
             }
         }
+        // A completed entry leaves continue watching, so its cached segments go too.
+        if (progress.isCompleted()) {
+            runCatching {
+                VodCacheKeyRegistry.queueEvictionForContent(factory.context, progress.contentId, progress.season, progress.episode)
+            }
+            forgetRememberedStreamOnCompletion(progress)
+        }
     }
 
     suspend fun saveProgressBatch(
@@ -300,6 +324,13 @@ class WatchProgressPreferences @Inject constructor(
             val entries = mergeWatchProgressBuckets(current.recent, current.archive)
             upsertProgressEntries(entries, progressList)
             writeBucketsLocked(profileId, current, splitWatchProgressEntries(entries))
+        }
+        // Completed entries leave continue watching; drop their cached segments too.
+        progressList.filter { it.isCompleted() }.forEach { completed ->
+            runCatching {
+                VodCacheKeyRegistry.queueEvictionForContent(factory.context, completed.contentId, completed.season, completed.episode)
+            }
+            forgetRememberedStreamOnCompletion(completed)
         }
     }
 
@@ -347,6 +378,9 @@ class WatchProgressPreferences @Inject constructor(
             val updated = WatchProgressBuckets(recent, archive)
             Log.d(TAG, "removeProgress complete contentId=$contentId entriesAfter=${recent.size + archive.size}")
             writeBucketsLocked(profileId, current, updated)
+            // Removing the entry also drops its downloaded cache segments (applied by the
+            // player next time it opens the cache).
+            runCatching { VodCacheKeyRegistry.queueEvictionForContent(factory.context, contentId, season, episode) }
         }
     }
 
@@ -373,6 +407,7 @@ class WatchProgressPreferences @Inject constructor(
             archive.remove(contentId)
             Log.d(TAG, "removeProgressBatch contentId=$contentId removed=${episodes.size} episodes entriesAfter=${recent.size + archive.size}")
             writeBucketsLocked(profileId, current, WatchProgressBuckets(recent, archive))
+            runCatching { VodCacheKeyRegistry.queueEvictionForEpisodes(factory.context, contentId, episodes) }
         }
     }
 

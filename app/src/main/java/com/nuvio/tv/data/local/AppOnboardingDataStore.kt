@@ -1,5 +1,7 @@
 package com.nuvio.tv.data.local
 
+import kotlinx.coroutines.flow.first
+
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
@@ -24,6 +26,14 @@ class AppOnboardingDataStore @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     private val dataStore = context.appOnboardingDataStore
+
+    suspend fun preferencesSnapshot(): Map<String, Any?> =
+        SettingsBackupCodec.preferencesToMap(dataStore.data.first())
+
+    suspend fun restorePreferencesSnapshot(values: Map<String, Any?>) {
+        val current = preferencesSnapshot()
+        dataStore.edit { prefs -> prefs.applyImportedSettings(values, current) }
+    }
     private val hasSeenAuthQrOnFirstLaunchKey = booleanPreferencesKey("has_seen_auth_qr_on_first_launch")
 
     val hasSeenAuthQrOnFirstLaunch: Flow<Boolean> = dataStore.data.map { prefs ->

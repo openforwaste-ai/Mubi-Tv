@@ -1,10 +1,17 @@
 package com.nuvio.tv
 
+import android.view.MotionEvent
+
+import androidx.compose.material3.TextButton
+
+import androidx.compose.material3.AlertDialog
+
 import androidx.compose.ui.zIndex
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.screens.home.cinema.LocalCinemaPlace
 import com.nuvio.tv.ui.screens.home.cinema.CinemaPlace
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import com.nuvio.tv.ui.screens.home.cinema.LocalCinemaProfile
 import com.nuvio.tv.ui.screens.home.cinema.CinemaProfile
 import com.nuvio.tv.ui.util.isRtlLayout
@@ -18,6 +25,7 @@ import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.core.view.WindowCompat
 import com.nuvio.tv.ui.mobile.setMobileContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -48,6 +56,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -83,6 +92,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.widthIn
+import com.nuvio.tv.ui.components.tvKeyClick
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -118,6 +134,7 @@ import com.nuvio.tv.ui.screens.ambient.AmbientIdleController
 import com.nuvio.tv.ui.screens.ambient.AmbientModeHost
 import com.nuvio.tv.ui.screens.ambient.LocalAmbientIdleController
 import com.nuvio.tv.ui.components.LocalStartupLoadingState
+import com.nuvio.tv.ui.components.tvKeyClick
 import com.nuvio.tv.ui.components.LocalStartupSplashEnabled
 import com.nuvio.tv.ui.components.StartupLoadingState
 import com.nuvio.tv.ui.components.StartupDestination
@@ -226,6 +243,7 @@ import dev.chrisbanes.haze.hazeSource
 import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -233,6 +251,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.BoxWithConstraints
 
 val LocalSidebarExpanded = compositionLocalOf { false }
 val LocalRootContentInset = compositionLocalOf { 0.dp }
@@ -428,6 +447,23 @@ open class MainActivity : ComponentActivity() {
         val launchEpisode = intent?.getIntExtra("episode", -1)?.takeIf { it >= 0 }
         val launchEpisodeTitle = intent?.getStringExtra("episodeTitle")
         captureDeepLinkIntent(intent)
+
+        // App-wide edge-to-edge: draw behind transparent system bars everywhere
+        // (no opaque black strip). Screens that need it apply WindowInsets
+        // padding in Compose; the player toggles its own immersive flags.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        // Always-dark UI: keep system icons light (white) over the transparent bars,
+        // regardless of the DayNight app theme variant.
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
 
         setMobileContent {
             var hasSelectedProfileThisSession by rememberSaveable { mutableStateOf(false) }
@@ -683,10 +719,26 @@ open class MainActivity : ComponentActivity() {
                     defaultBringIntoViewSpec
                 }
                 val systemDensity = LocalDensity.current
-                val clampedFontScaleDensity = remember(systemDensity) {
+                val phoneFontScale by layoutPreferenceDataStore.phoneFontScale.collectAsState(1f)
+                val pipEnabledPref by layoutPreferenceDataStore.pipEnabled.collectAsState(true)
+                val pipOnBackPref by layoutPreferenceDataStore.pipOnBack.collectAsState(false)
+                val pipOnHomePref by layoutPreferenceDataStore.pipOnHome.collectAsState(false)
+                // Phone/tablet text scaling: the user's in‑app font size
+                // multiplies the (already clamped) system font scale so
+                // text grows everywhere — home, settings, player. TV
+                // builds keep exactly the previous behaviour.
+                val phoneFontUserScale = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+                    1f
+                } else {
+                    phoneFontScale.coerceIn(0.70f, 2.00f)
+                }
+                // Symbols/pills follow at a damped rate (about half the
+                // text delta) so doubling the font never doubles chrome.
+                val phoneUiScale = (1f + (phoneFontUserScale - 1f) * 0.55f).coerceIn(0.88f, 1.45f)
+                val clampedFontScaleDensity = remember(systemDensity, phoneFontUserScale) {
                     Density(
                         density = systemDensity.density,
-                        fontScale = systemDensity.fontScale.coerceAtMost(MAX_SUPPORTED_FONT_SCALE)
+                        fontScale = systemDensity.fontScale.coerceAtMost(MAX_SUPPORTED_FONT_SCALE) * phoneFontUserScale
                     )
                 }
                 val highlighterEnabled = BuildConfig.IS_DEBUG_BUILD && mainUiPrefs.composeHighlighterEnabled
@@ -704,6 +756,7 @@ open class MainActivity : ComponentActivity() {
                     com.nuvio.tv.ui.components.LocalLibraryMembershipLookup provides libraryMembershipLookup,
                     com.nuvio.tv.ui.theme.LocalCinemaStyle provides mainUiPrefs.cinemaLayout,
                     LocalDensity provides clampedFontScaleDensity,
+                    com.nuvio.tv.ui.mobile.LocalPhoneUiScale provides phoneUiScale,
                     LocalBringIntoViewSpec provides bringIntoViewSpec,
                     LocalFastHorizontalNavigationEnabled provides mainUiPrefs.fastHorizontalNavigationEnabled,
                     LocalRecompositionHighlighterEnabled provides highlighterEnabled,
@@ -1065,18 +1118,6 @@ open class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    LaunchedEffect(discoverLocation, currentRoute) {
-                        if (discoverLocation == null) return@LaunchedEffect
-                        val onDiscoverRoute = currentRoute == Screen.Discover.route ||
-                            currentRoute?.startsWith("${Screen.Discover.route}/") == true
-                        if (discoverLocation == DiscoverLocation.OFF && onDiscoverRoute) {
-                            navController.navigate(Screen.Home.route) {
-                                popUpTo(navController.graph.startDestinationId) { saveState = false }
-                                launchSingleTop = true
-                            }
-                        }
-                    }
-
                     LaunchedEffect(hideCalendar, currentRoute) {
                         if (hideCalendar && currentRoute == Screen.Calendar.route) {
                             navController.navigate(Screen.Home.route) {
@@ -1092,13 +1133,12 @@ open class MainActivity : ComponentActivity() {
                             add(Screen.Search.route)
                             add(Screen.LiveTv.route)
                             add(Screen.Library.route)
+                            add(Screen.History.route)
                             if (!hideCalendar) {
                                 add(Screen.Calendar.route)
                             }
                             add(Screen.Settings.route)
-                            if (discoverLocation == DiscoverLocation.IN_SIDEBAR) {
-                                add(Screen.Discover.route)
-                            }
+                            add(Screen.Discover.route)
                         }
                     }
 
@@ -1107,14 +1147,18 @@ open class MainActivity : ComponentActivity() {
                     val strNavSearch = stringResource(R.string.nav_search)
                     val strNavLibrary = stringResource(R.string.nav_library)
                     val strNavLiveTv = stringResource(R.string.nav_live_tv)
+                    val strNavHistory = stringResource(R.string.nav_history)
                     val strNavCalendar = stringResource(R.string.nav_calendar)
                     val strNavSettings = stringResource(R.string.nav_settings)
+                    val hiddenSidebarRoutes by layoutPreferenceDataStore.hiddenSidebarRoutes.collectAsState(emptySet())
+                    val sidebarTabOrder by layoutPreferenceDataStore.sidebarTabOrder.collectAsState(emptyList())
                     val drawerItems = remember(
                         strNavHome,
                         strNavDiscover,
                         strNavSearch,
                         strNavLibrary,
                         strNavLiveTv,
+                        strNavHistory,
                         strNavCalendar,
                         strNavSettings,
                         discoverLocation,
@@ -1128,7 +1172,7 @@ open class MainActivity : ComponentActivity() {
                         )
                         buildList {
                             // Search leads in the Cinema sidebar.
-                            if (mainUiPrefs.cinemaLayout) add(search)
+                            if (mainUiPrefs.cinemaLayout && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) add(search)
                             add(
                                 DrawerItem(
                                     route = Screen.Home.route,
@@ -1136,16 +1180,14 @@ open class MainActivity : ComponentActivity() {
                                     icon = CinemaGlyphs.House
                                 )
                             )
-                            if (discoverLocation == DiscoverLocation.IN_SIDEBAR) {
-                                add(
-                                    DrawerItem(
-                                        route = Screen.Discover.route,
-                                        label = strNavDiscover,
-                                        icon = CinemaGlyphs.Compass
-                                    )
+                            add(
+                                DrawerItem(
+                                    route = Screen.Discover.route,
+                                    label = strNavDiscover,
+                                    icon = CinemaGlyphs.Compass
                                 )
-                            }
-                            if (!mainUiPrefs.cinemaLayout) add(search)
+                            )
+                            if (!mainUiPrefs.cinemaLayout || com.nuvio.tv.ui.mobile.isTvFlavorBuild) add(search)
                             add(
                                 DrawerItem(
                                     route = Screen.LiveTv.route,
@@ -1158,6 +1200,13 @@ open class MainActivity : ComponentActivity() {
                                     route = Screen.Library.route,
                                     label = strNavLibrary,
                                     iconRes = R.raw.sidebar_library
+                                )
+                            )
+                            add(
+                                DrawerItem(
+                                    route = Screen.History.route,
+                                    label = strNavHistory,
+                                    icon = CinemaGlyphs.History
                                 )
                             )
                             if (!hideCalendar) {
@@ -1178,10 +1227,24 @@ open class MainActivity : ComponentActivity() {
                             )
                         }
                     }
-                    val selectedDrawerRoute = drawerItems.firstOrNull { item ->
+                    val orderedDrawerItems = remember(drawerItems, sidebarTabOrder) {
+                        if (sidebarTabOrder.isEmpty()) {
+                            drawerItems
+                        } else {
+                            drawerItems.sortedBy { item ->
+                                val orderIndex = sidebarTabOrder.indexOf(item.route)
+                                if (orderIndex < 0) Int.MAX_VALUE else orderIndex
+                            }
+                        }
+                    }
+                    val visibleDrawerItems = remember(orderedDrawerItems, hiddenSidebarRoutes) {
+                        val filtered = orderedDrawerItems.filterNot { it.route in hiddenSidebarRoutes }
+                        if (filtered.isEmpty()) orderedDrawerItems else filtered
+                    }
+                    val selectedDrawerRoute = visibleDrawerItems.firstOrNull { item ->
                         currentRoute == item.route || currentRoute?.startsWith("${item.route}/") == true
                     }?.route
-                    val selectedDrawerItem = drawerItems.firstOrNull { it.route == selectedDrawerRoute } ?: drawerItems.first()
+                    val selectedDrawerItem = visibleDrawerItems.firstOrNull { it.route == selectedDrawerRoute } ?: visibleDrawerItems.first()
 
                     val confirmExitEnabled by profileManager.confirmExitEnabled.collectAsState()
                     var backPressedOnce by remember { mutableStateOf(false) }
@@ -1235,9 +1298,24 @@ open class MainActivity : ComponentActivity() {
                                 sidebarPrefs.edit().putString(avatarKey, id).apply()
                             }
                         }
-                        val touch = com.nuvio.tv.ui.mobile.isTouchDevice()
+                        // Touch-capable includes leanback TVs with a
+                        // touchscreen: they get the phone bottom bar
+                        // and player instead of the wide TV sidebar.
+                        val touch = com.nuvio.tv.ui.mobile.isTouchCapableDevice()
+                        val isTvDevice = com.nuvio.tv.ui.mobile.isTelevisionDevice()
+                        // Dedicated TV builds get the bottom-bar/sidebar choice too.
+                        val navTouch = touch || com.nuvio.tv.ui.mobile.isTvFlavorBuild
                         var pillNav by remember { mutableStateOf(sidebarPrefs.getBoolean("pill_nav", true)) }
-                        val pillOn = pillNav || mainUiPrefs.cinemaLayout
+                        // Bottom bar <-> sidebar toggle: the pill bar's last
+                        // button switches to the sidebar, and the sidebar's
+                        // last item ("Bottom bar") switches back. The only
+                        // lock is cinema style on phones/tablets, which
+                        // keeps the bottom bar with no sidebar button;
+                        // TVs (including touchscreen TVs) get the cinema
+                        // sidebar button too, opening the cinema sidebar.
+                        val cinemaPillLocked = mainUiPrefs.cinemaLayout && touch && !isTvDevice
+                        val pillOn = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) false else pillNav || cinemaPillLocked
+                        val showPillToggle = !cinemaPillLocked
                         val switchRequest = com.nuvio.tv.ui.mobile.TouchUiBridge.switchRequest.intValue
                         LaunchedEffect(switchRequest) {
                             if (switchRequest > 0) {
@@ -1246,29 +1324,70 @@ open class MainActivity : ComponentActivity() {
                             }
                         }
                         androidx.compose.runtime.SideEffect {
-                            com.nuvio.tv.ui.mobile.TouchUiBridge.pillActive.value = touch && pillOn
-                            com.nuvio.tv.ui.mobile.TouchUiBridge.fullBleedTop.value = currentRoute == Screen.Home.route || currentRoute == Screen.Detail.route
+                            com.nuvio.tv.ui.mobile.TouchUiBridge.pillActive.value = navTouch && pillOn
+                            com.nuvio.tv.ui.mobile.TouchUiBridge.playerRoute.value = currentRoute?.startsWith("player/") == true
+                            com.nuvio.tv.ui.mobile.TouchUiBridge.pipEnabled.value =
+                                com.nuvio.tv.ui.mobile.isPipFlavorBuild && pipEnabledPref
+                            com.nuvio.tv.ui.mobile.TouchUiBridge.pipOnBack.value =
+                                com.nuvio.tv.ui.mobile.isPipFlavorBuild && pipOnBackPref
+                            com.nuvio.tv.ui.mobile.TouchUiBridge.pipOnHome.value =
+                                com.nuvio.tv.ui.mobile.isPipFlavorBuild && pipOnHomePref
                         }
                         Box(modifier = Modifier.fillMaxSize()) {
-                            if (touch && (currentRoute in rootRoutes && currentRoute != Screen.Settings.route || currentRoute == Screen.Detail.route)) {
+                            val bottomBarWidthScale by layoutPreferenceDataStore.bottomBarWidthScale.collectAsState(1f)
+                            val bottomBarHeightScale by layoutPreferenceDataStore.bottomBarHeightScale.collectAsState(1f)
+                            val sidebarWidthScale by layoutPreferenceDataStore.sidebarWidthScale.collectAsState(1f)
+                            val sidebarHeightScale by layoutPreferenceDataStore.sidebarHeightScale.collectAsState(1f)
+                            val topBarWidthScale by layoutPreferenceDataStore.topBarWidthScale.collectAsState(1f)
+                            val topBarHeightScale by layoutPreferenceDataStore.topBarHeightScale.collectAsState(1f)
+                            // Sidebar width follows how many nav symbols are
+                            // shown: hiding tabs narrows the panel a touch
+                            // (factor is exactly 1 when everything is shown).
+                            val navVisibleFraction = remember(visibleDrawerItems.size, hiddenSidebarRoutes) {
+                                val total = visibleDrawerItems.size + hiddenSidebarRoutes.size
+                                if (total <= 0) 1f else (visibleDrawerItems.size.toFloat() / total).coerceIn(0f, 1f)
+                            }
+                            val effectiveSidebarWidthScale = sidebarWidthScale * (0.92f + 0.08f * navVisibleFraction)
+                            val pillItems = if (showPillToggle) {
+                                com.nuvio.tv.ui.mobile.withBarToggle(
+                                    visibleDrawerItems,
+                                    sidebarTabOrder,
+                                    hiddenSidebarRoutes,
+                                    "Sidebar",
+                                    com.nuvio.tv.ui.mobile.SidebarGlyph
+                                )
+                            } else {
+                                visibleDrawerItems
+                            }
+                            if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild && navTouch && (currentRoute in rootRoutes && currentRoute != Screen.Settings.route || currentRoute == Screen.Detail.route)) {
                                 com.nuvio.tv.ui.mobile.IconPillNav(
-                                    items = drawerItems,
+                                    items = pillItems,
                                     selected = selectedDrawerRoute,
                                     expanded = pillOn,
-                                    showToggle = !mainUiPrefs.cinemaLayout,
+                                    showToggle = false,
+                                    widthScale = bottomBarWidthScale,
+                                    heightScale = bottomBarHeightScale,
                                     onToggle = {
                                         pillNav = !pillNav
                                         sidebarPrefs.edit().putBoolean("pill_nav", pillNav).apply()
                                     },
                                     onClick = { route ->
-                                        navController.navigate(route) {
-                                            popUpTo(navController.graph.startDestinationId) { inclusive = route == Screen.Home.route }
-                                            launchSingleTop = true
+                                        if (route == com.nuvio.tv.ui.mobile.BAR_TOGGLE_ROUTE) {
+                                            pillNav = !pillNav
+                                            sidebarPrefs.edit().putBoolean("pill_nav", pillNav).apply()
+                                        } else {
+                                            navController.navigate(route) {
+                                                popUpTo(navController.graph.startDestinationId) { inclusive = route == Screen.Home.route }
+                                                launchSingleTop = true
+                                            }
                                         }
                                     },
-                                    modifier = Modifier.align(if (pillOn) androidx.compose.ui.Alignment.BottomCenter else androidx.compose.ui.Alignment.BottomStart).zIndex(10f)
+                                    modifier = Modifier
+                                        .align(if (pillOn) androidx.compose.ui.Alignment.BottomCenter else androidx.compose.ui.Alignment.BottomStart)
+                                        .zIndex(10f)
                                 )
                             }
+
                             CompositionLocalProvider(
                                 LocalNavViewModelStoreOwner provides navViewModelStoreOwner,
                                 LocalCinemaAvatarChoice provides avatarChoice
@@ -1279,8 +1398,8 @@ open class MainActivity : ComponentActivity() {
                                         navController = navController,
                                         startDestination = startDestination,
                                         currentRoute = currentRoute,
-                                        rootRoutes = if (touch && pillOn) emptySet() else rootRoutes,
-                                        drawerItems = if (touch && !pillOn) com.nuvio.tv.ui.mobile.withBottomBarToggle(drawerItems) else drawerItems,
+                                        rootRoutes = if (navTouch && pillOn) emptySet() else rootRoutes,
+                                        drawerItems = if (navTouch && !pillOn && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) com.nuvio.tv.ui.mobile.withBarToggle(visibleDrawerItems, sidebarTabOrder, hiddenSidebarRoutes, "Bottom bar", com.nuvio.tv.ui.mobile.BottomBarGlyph) else visibleDrawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         selectedDrawerItem = selectedDrawerItem,
                                         sidebarCollapsed = sidebarCollapsed,
@@ -1291,6 +1410,11 @@ open class MainActivity : ComponentActivity() {
                                         activeProfileAvatarImageUrl = activeProfileAvatarImageUrl,
                                         showProfileSelector = profiles.size > 1,
                                         onSwitchProfile = handleSwitchProfile,
+                                        sidebarWidthScale = effectiveSidebarWidthScale,
+                                        sidebarHeightScale = sidebarHeightScale,
+                                        topBarWidthScale = topBarWidthScale,
+                                        topBarHeightScale = topBarHeightScale,
+                                        startExpanded = touch && isTvDevice && mainUiPrefs.cinemaLayout && !pillOn,
                                         onNavigate = { if (!it.startsWith("action:")) optimisticRoute = it },
                                         onExitApp = handleExitApp
                                     )
@@ -1300,10 +1424,14 @@ open class MainActivity : ComponentActivity() {
                                         navController = navController,
                                         startDestination = startDestination,
                                         currentRoute = currentRoute,
-                                        rootRoutes = if (touch && pillOn) emptySet() else rootRoutes,
-                                        drawerItems = if (touch && !pillOn) com.nuvio.tv.ui.mobile.withBottomBarToggle(drawerItems) else drawerItems,
+                                        rootRoutes = if (navTouch && pillOn) emptySet() else rootRoutes,
+                                        drawerItems = if (navTouch && !pillOn && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) com.nuvio.tv.ui.mobile.withBarToggle(visibleDrawerItems, sidebarTabOrder, hiddenSidebarRoutes, "Bottom bar", com.nuvio.tv.ui.mobile.BottomBarGlyph) else visibleDrawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         sidebarCollapsed = sidebarCollapsed,
+                                        sidebarWidthScale = effectiveSidebarWidthScale,
+                                        sidebarHeightScale = sidebarHeightScale,
+                                        topBarWidthScale = topBarWidthScale,
+                                        topBarHeightScale = topBarHeightScale,
                                         hideBuiltInHeaders = false,
                                         activeProfileName = activeProfile?.name ?: "",
                                         activeProfileColorHex = activeProfile?.avatarColorHex ?: "#1E88E5",
@@ -1397,8 +1525,50 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Home-button PiP (mobiletest flavor): pressing Home in the player
+        // floats the video instead of backgrounding the app.
+        if (com.nuvio.tv.ui.mobile.isPipFlavorBuild &&
+            com.nuvio.tv.ui.mobile.TouchUiBridge.pipEnabled.value &&
+            com.nuvio.tv.ui.mobile.TouchUiBridge.pipOnHome.value &&
+            com.nuvio.tv.ui.mobile.TouchUiBridge.playerRoute.value
+        ) {
+            // Direct entry first (the classic path); if the system
+            // refuses it, publish auto-enter params so this very Home
+            // transition can still convert to PiP. The user is leaving
+            // anyway, so a refusal here costs nothing -- unlike
+            // moveTaskToBack, which must never be used to force PiP.
+            if (com.nuvio.tv.ui.mobile.enterPipMode(this) !=
+                com.nuvio.tv.ui.mobile.PipEntryResult.ENTERED
+            ) {
+                com.nuvio.tv.ui.mobile.publishAutoEnterPipParams(this)
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode)
+        if (com.nuvio.tv.ui.mobile.isPipFlavorBuild) {
+            val wasInPip = com.nuvio.tv.ui.mobile.TouchUiBridge.pipMode.value
+            com.nuvio.tv.ui.mobile.TouchUiBridge.pipMode.value = isInPictureInPictureMode
+            // Clear auto-enter params published for a Home-press PiP
+            // attempt -- but only when actually exiting PiP. Clearing
+            // on every false event can race a pending auto-enter
+            // transition and cancel the PiP entry it was meant for.
+            if (wasInPip && !isInPictureInPictureMode) {
+                com.nuvio.tv.ui.mobile.clearAutoEnterPipParams(this)
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        // Drop any stale auto-enter PiP params from a previous
+        // user-leave attempt so ordinary navigation stays ordinary.
+        if (com.nuvio.tv.ui.mobile.isPipFlavorBuild && !isInPictureInPictureMode) {
+            com.nuvio.tv.ui.mobile.clearAutoEnterPipParams(this)
+        }
         // Re-evaluate after attachment and on foreground returns, including HDMI mode changes.
         // The player owns the display while video frame-rate matching is active.
         window.decorView.post { com.nuvio.tv.core.player.FrameRateUtils.applyUiRefreshRate(this) }
@@ -1492,6 +1662,18 @@ open class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    // TV builds are remote-driven: D-pad and mouse only. Finger/stylus touches
+    // are swallowed here so no tap or swipe can reach the UI; mouse pointer
+    // events (tool type MOUSE) pass through normally. Phone/tablet unaffected.
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
+            ev.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE
+        ) {
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onStart() {
         // Returning from an external player: raise the auto-next loader before the player's
         // result is dispatched and before the window repaints, so the transition shows the
@@ -1539,6 +1721,89 @@ private fun SidebarFocusRecoveryEffect(
     }
 }
 
+/**
+ * TV Home shortcut: holding the remote's Left key for 2.5 seconds at a
+ * left dead end (e.g. the first poster of a row, where a Left tap goes
+ * nowhere) moves focus up to the top navigation bar without scrolling
+ * the page. The shortcut only arms when the press *starts* at a dead
+ * end — detected by probing Left focus movement and immediately
+ * restoring it — so holding Left mid-row (10th poster) keeps walking
+ * left through the row exactly as before and never jumps to the bar.
+ * Hero stepping (Play / + / i and hero paging) is untouched because the
+ * probe returns the event unconsumed in every non-armed case. Once the
+ * jump fires, Left repeats are swallowed until key-up so the still-held
+ * button cannot walk focus off the bar. TV builds, Home route only.
+ */
+@Composable
+private fun Modifier.tvLongLeftFocusToTopBar(
+    enabled: Boolean,
+    isRtl: Boolean,
+    topBarRequester: () -> FocusRequester?
+): Modifier {
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val enabledState = rememberUpdatedState(enabled)
+    val requesterState = rememberUpdatedState(topBarRequester)
+    val isRtlState = rememberUpdatedState(isRtl)
+    var holdJob by remember { mutableStateOf<Job?>(null) }
+    var triggered by remember { mutableStateOf(false) }
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            holdJob?.cancel()
+            holdJob = null
+            triggered = false
+        }
+    }
+    return this.onPreviewKeyEvent { event ->
+        if (!enabledState.value) return@onPreviewKeyEvent false
+        val edgeKey = if (isRtlState.value) Key.DirectionRight else Key.DirectionLeft
+        if (event.key != edgeKey) return@onPreviewKeyEvent false
+        if (triggered) {
+            if (event.type == KeyEventType.KeyUp) triggered = false
+            return@onPreviewKeyEvent true
+        }
+        when (event.type) {
+            KeyEventType.KeyUp -> {
+                holdJob?.cancel()
+                holdJob = null
+                false
+            }
+            KeyEventType.KeyDown -> {
+                if (event.nativeKeyEvent.repeatCount > 0 || TvNavFocusHub.topBarHasFocus) {
+                    // Auto-repeat traversal (mid-row hold) and presses
+                    // inside the bar itself are never the shortcut.
+                    false
+                } else {
+                    val probeDirection = if (isRtlState.value) FocusDirection.Right else FocusDirection.Left
+                    val restoreDirection = if (isRtlState.value) FocusDirection.Left else FocusDirection.Right
+                    val canMoveLeft = focusManager.moveFocus(probeDirection)
+                    if (canMoveLeft) {
+                        // Not at a dead end: put focus back and let the
+                        // press behave exactly as a normal Left tap/hold.
+                        focusManager.moveFocus(restoreDirection)
+                        false
+                    } else {
+                        // Left dead end: arm the 2.5s hold. The press
+                        // itself still flows to the content (which stays
+                        // put), and key-up before the delay cancels.
+                        holdJob?.cancel()
+                        holdJob = scope.launch {
+                            delay(2500)
+                            val target = requesterState.value()
+                            if (target != null && runCatching { target.requestFocus() }.isSuccess) {
+                                triggered = true
+                            }
+                            holdJob = null
+                        }
+                        false
+                    }
+                }
+            }
+            else -> false
+        }
+    }
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun LegacySidebarScaffold(
@@ -1557,12 +1822,25 @@ private fun LegacySidebarScaffold(
     showProfileSelector: Boolean,
     onSwitchProfile: () -> Unit,
     onNavigate: (String) -> Unit,
+    sidebarWidthScale: Float = 1f,
+    sidebarHeightScale: Float = 1f,
+    topBarWidthScale: Float = 1f,
+    topBarHeightScale: Float = 1f,
     onExitApp: () -> Unit
 ) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val showSidebar = currentRoute in rootRoutes
+    val topBarHazeState = remember {
+        if (com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+        ) {
+            HazeState()
+        } else {
+            null
+        }
+    }
 
     LaunchedEffect(currentRoute) {
         longPressBackHeld.value = false
@@ -1570,8 +1848,9 @@ private fun LegacySidebarScaffold(
     }
 
     val sidebarTokens = NuvioComponents.tokens.sidebar
-    val closedDrawerWidth = if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.legacyCollapsedWidth
-    val openDrawerWidth = sidebarTokens.legacyExpandedWidth
+    val legacyWidthScale = sidebarWidthScale
+    val closedDrawerWidth = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 0.dp else if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.legacyCollapsedWidth * legacyWidthScale
+    val openDrawerWidth = sidebarTokens.legacyExpandedWidth * legacyWidthScale
     val openDrawerItemWidth = sidebarTokens.itemWidth
 
     val focusManager = LocalFocusManager.current
@@ -1583,16 +1862,36 @@ private fun LegacySidebarScaffold(
     // Bumped on every key event the drawer sees so the auto-collapse timer
     // resets while the user navigates between drawer items.
     var legacyDrawerInteractionVersion by remember { mutableStateOf(0) }
+    var showExitConfirmDialog by remember { mutableStateOf(false) }
 
 
-    BackHandler(enabled = currentRoute in rootRoutes && drawerState.currentValue == DrawerValue.Closed) {
+    BackHandler(enabled = currentRoute in rootRoutes && drawerState.currentValue == DrawerValue.Closed && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
         pendingSidebarFocusRequest = true
-        drawerState.setValue(DrawerValue.Open)
+        if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) drawerState.setValue(DrawerValue.Open)
     }
 
-    BackHandler(enabled = currentRoute in rootRoutes && drawerState.currentValue == DrawerValue.Open) {
+    BackHandler(enabled = currentRoute in rootRoutes && drawerState.currentValue == DrawerValue.Open && !showExitConfirmDialog) {
         if (longPressBackHeld.value) return@BackHandler
-        onExitApp()
+        if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+            showExitConfirmDialog = true
+        } else {
+            onExitApp()
+        }
+    }
+
+    // TV: the drawer never opens, so Back on a root route asks before exiting.
+    BackHandler(enabled = com.nuvio.tv.ui.mobile.isTvFlavorBuild && currentRoute in rootRoutes && !showExitConfirmDialog) {
+        showExitConfirmDialog = true
+    }
+
+    if (showExitConfirmDialog && com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+        TvExitConfirmDialog(
+            onDismiss = { showExitConfirmDialog = false },
+            onConfirmExit = {
+                showExitConfirmDialog = false
+                onExitApp()
+            }
+        )
     }
 
     LaunchedEffect(drawerState.currentValue, pendingContentFocusTransfer) {
@@ -1638,7 +1937,7 @@ private fun LegacySidebarScaffold(
                     modifier = Modifier
                         .fillMaxHeight()
                         .width(drawerWidth)
-                        .background(NuvioTheme.colors.Background)
+                        .background(if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && drawerValue == DrawerValue.Closed) Color.Transparent else NuvioTheme.colors.Background)
                         .padding(NuvioTheme.spacing.card.outer)
                         .selectableGroup()
                         .onFocusChanged { drawerHasFocus = it.hasFocus }
@@ -1647,6 +1946,9 @@ private fun LegacySidebarScaffold(
                                 legacyDrawerInteractionVersion++
                             }
                             val closeKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
+                            // On TV the pill rail is the only sidebar: further
+                            // Left never opens the legacy drawer. The key falls
+                            // through so content focus lands on the Home item.
                             if (keyEvent.key == closeKey && keyEvent.type == KeyEventType.KeyDown) {
                                 drawerState.setValue(DrawerValue.Closed)
                                 pendingContentFocusTransfer = false
@@ -1716,16 +2018,30 @@ private fun LegacySidebarScaffold(
                                     }
                                 }
                             } else {
-                                BrandWordmark(
-                                    contentDescription = stringResource(R.string.app_name),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(42.dp)
-                                )
+                                if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+    BrandWordmark(
+                                        contentDescription = stringResource(R.string.app_name),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(42.dp)
+                                    )
+                                }
                             }
                         }
                     }
 
+                    val onLegacyItemClick: (String) -> Unit = { route ->
+                        keyboardController?.hide()
+                        onNavigate(route)
+                        navigateToDrawerRoute(
+                            navController = navController,
+                            currentRoute = currentRoute,
+                            targetRoute = route
+                        )
+                        drawerState.setValue(DrawerValue.Closed)
+                        pendingContentFocusTransfer = currentRoute == route
+                    }
+                    if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
@@ -1742,23 +2058,15 @@ private fun LegacySidebarScaffold(
                                     icon = item.icon,
                                     selected = selectedDrawerRoute == item.route,
                                     expanded = isExpanded,
-                                    onClick = {
-                                        keyboardController?.hide()
-                                        onNavigate(item.route)
-                                        navigateToDrawerRoute(
-                                            navController = navController,
-                                            currentRoute = currentRoute,
-                                            targetRoute = item.route
-                                        )
-                                        drawerState.setValue(DrawerValue.Closed)
-                                        pendingContentFocusTransfer = currentRoute == item.route
-                                    },
+                                    onClick = { onLegacyItemClick(item.route) },
+                                    heightScale = sidebarHeightScale,
                                     modifier = Modifier.focusRequester(
                                         drawerItemFocusRequesters.getValue(item.route)
                                     )
                                         .width(itemWidth)
                                         .offset(x = NuvioTheme.spacing.md)
                                 )
+                    }
                         }
                     }
                 }
@@ -1769,7 +2077,7 @@ private fun LegacySidebarScaffold(
         // Applied per root destination (not on the NavHost container) so it only changes
         // with the collapse setting, never during a navigation transition.
         val rootContentInset by animateDpAsState(
-            targetValue = if (sidebarCollapsed || !showSidebar) {
+            targetValue = if (!showSidebar || com.nuvio.tv.ui.mobile.isTvFlavorBuild || (sidebarCollapsed && !com.nuvio.tv.ui.mobile.isTvFlavorBuild)) {
                 NuvioTheme.spacing.none
             } else {
                 NuvioLayout.tokens.sidebarContentOffset
@@ -1780,6 +2088,21 @@ private fun LegacySidebarScaffold(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(
+                    if (topBarHazeState != null) Modifier.hazeSource(topBarHazeState) else Modifier
+                )
+                .then(
+                    Modifier.tvLongLeftFocusToTopBar(
+                        enabled = com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
+                            showSidebar &&
+                            currentRoute == Screen.Home.route,
+                        isRtl = isRtl,
+                        topBarRequester = {
+                            drawerItemFocusRequesters[selectedDrawerRoute]
+                                ?: drawerItemFocusRequesters[Screen.Home.route]
+                        }
+                    )
+                )
                 .onPreviewKeyEvent { keyEvent ->
                     // Long-press Back on a root route directly opens the sidebar,
                     // bypassing the "scroll row to start" BackHandler in home content.
@@ -1789,6 +2112,7 @@ private fun LegacySidebarScaffold(
                             showSidebar &&
                             drawerState.currentValue == DrawerValue.Closed &&
                             currentRoute in rootRoutes &&
+                            !com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
                             keyEvent.nativeKeyEvent.isLongPress
                         ) {
                             if (!longPressBackHeld.value) {
@@ -1816,8 +2140,13 @@ private fun LegacySidebarScaffold(
                         if (focusManager.moveFocus(if (isRtl) FocusDirection.Right else FocusDirection.Left)) {
                             true
                         } else {
-                            pendingSidebarFocusRequest = true
-                            drawerState.setValue(DrawerValue.Open)
+                            if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+                                pendingSidebarFocusRequest = true
+                                drawerState.setValue(DrawerValue.Open)
+                            } else {
+                                // TV: navigation is the top bar; Left at the
+                                // content edge is a dead end (focus stays put).
+                            }
                             true
                         }
                     } else {
@@ -1837,6 +2166,28 @@ private fun LegacySidebarScaffold(
                     discoverIsRoot = Screen.Discover.route in rootRoutes
                 )
             }
+            if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && showSidebar) {
+                // TV navigation is the top bar; there is no sidebar.
+                TvTopNavBar(
+                    drawerItems = drawerItems,
+                    selectedDrawerRoute = selectedDrawerRoute,
+                    drawerItemFocusRequesters = drawerItemFocusRequesters,
+                    onItemClick = { item ->
+                        navigateToDrawerRoute(
+                            navController = navController,
+                            currentRoute = currentRoute,
+                            targetRoute = item.route
+                        )
+                        pendingContentFocusTransfer = currentRoute == item.route
+                    },
+                    hazeState = topBarHazeState,
+                    widthScale = topBarWidthScale,
+                    heightScale = topBarHeightScale,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 20.dp, top = 14.dp)
+                )
+            }
         }
     }
 }
@@ -1848,6 +2199,7 @@ private fun LegacySidebarButton(
     icon: ImageVector?,
     selected: Boolean,
     expanded: Boolean,
+    heightScale: Float = 1f,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -1856,7 +2208,7 @@ private fun LegacySidebarButton(
     val backgroundColor by animateColorAsState(
         targetValue = when {
             isFocused -> NuvioTheme.colors.FocusBackground
-            expanded && selected -> NuvioTheme.colors.Secondary
+            expanded && selected -> Color.White
             else -> Color.Transparent
         },
         label = "legacySidebarItemBackground"
@@ -1864,7 +2216,7 @@ private fun LegacySidebarButton(
     val contentColor by animateColorAsState(
         targetValue = when {
             isFocused -> NuvioTheme.colors.TextPrimary
-            expanded && selected -> NuvioTheme.colors.OnSecondary
+            expanded && selected -> Color.Black
             else -> NuvioTheme.colors.TextSecondary
         },
         label = "legacySidebarItemContent"
@@ -1872,7 +2224,7 @@ private fun LegacySidebarButton(
     val iconTint by animateColorAsState(
         targetValue = when {
             isFocused -> NuvioTheme.colors.TextPrimary
-            expanded && selected -> NuvioTheme.colors.OnSecondary
+            expanded && selected -> Color.Black
             selected -> NuvioTheme.colors.Secondary
             !expanded -> NuvioTheme.colors.TextTertiary
             else -> NuvioTheme.colors.TextSecondary
@@ -1893,13 +2245,13 @@ private fun LegacySidebarButton(
     Card(
         onClick = onClick,
         modifier = modifier
-            .height(NuvioComponents.tokens.sidebar.itemHeight)
+            .height(NuvioComponents.tokens.sidebar.itemHeight * (1f + (heightScale.coerceIn(0.7f, 1.75f) - 1f) * 0.6f))
             .graphicsLayer {
                 scaleX = itemScale
                 scaleY = itemScale
                 transformOrigin = TransformOrigin.Center
             }
-            .focusProperties { canFocus = expanded }
+            .focusProperties { canFocus = expanded || com.nuvio.tv.ui.mobile.isTvFlavorBuild }
             .onFocusChanged { isFocused = it.hasFocus },
         colors = CardDefaults.colors(
             containerColor = backgroundColor,
@@ -1990,12 +2342,27 @@ private fun ModernSidebarScaffold(
     showProfileSelector: Boolean,
     onSwitchProfile: () -> Unit,
     onNavigate: (String) -> Unit,
+    startExpanded: Boolean = false,
+    sidebarWidthScale: Float = 1f,
+    sidebarHeightScale: Float = 1f,
+    topBarWidthScale: Float = 1f,
+    topBarHeightScale: Float = 1f,
     onExitApp: () -> Unit
 ) {
     val showSidebar = currentRoute in rootRoutes
+    val topBarHazeState = remember {
+        if (com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+        ) {
+            HazeState()
+        } else {
+            null
+        }
+    }
     val sidebarTokens = NuvioComponents.tokens.sidebar
-    val collapsedSidebarWidth = if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.collapsedWidth
-    val openSidebarWidth = sidebarTokens.expandedWidth
+    val navWidthScale = sidebarWidthScale
+    val collapsedSidebarWidth = if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.collapsedWidth * navWidthScale
+    val openSidebarWidth = sidebarTokens.expandedWidth * navWidthScale
 
     val focusManager = LocalFocusManager.current
     val isRtl = isRtlLayout()
@@ -2003,7 +2370,7 @@ private fun ModernSidebarScaffold(
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
-    var isSidebarExpanded by remember { mutableStateOf(false) }
+    var isSidebarExpanded by remember(startExpanded) { mutableStateOf(startExpanded && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) }
     var sidebarCollapsePending by remember { mutableStateOf(false) }
     var pendingContentFocusTransfer by remember { mutableStateOf(false) }
     var pendingSidebarFocusRequest by remember { mutableStateOf(false) }
@@ -2038,7 +2405,7 @@ private fun ModernSidebarScaffold(
                 onOpenSidebar = {
                     if (!isSidebarExpanded) {
                         sidebarFromProfile = true
-                        isSidebarExpanded = true
+                        if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) isSidebarExpanded = true
                         sidebarCollapsePending = false
                         pendingSidebarFocusRequest = true
                     }
@@ -2081,8 +2448,8 @@ private fun ModernSidebarScaffold(
         }
     }
 
-    BackHandler(enabled = currentRoute in rootRoutes && !isSidebarExpanded && !sidebarCollapsePending && !switcherOpen) {
-        isSidebarExpanded = true
+    BackHandler(enabled = currentRoute in rootRoutes && !isSidebarExpanded && !sidebarCollapsePending && !switcherOpen && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+        if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) isSidebarExpanded = true
         sidebarCollapsePending = false
         pendingSidebarFocusRequest = true
     }
@@ -2124,7 +2491,7 @@ private fun ModernSidebarScaffold(
     // Panel is always laid out at full expanded width; open/close is
     // purely a graphicsLayer transform (scale + alpha) so Compose never
     // re-layouts and haze doesn't re-render blur every frame.
-    val sidebarWidth = if (!showSidebar) NuvioTheme.spacing.none else if (sidebarVisible) openSidebarWidth else collapsedSidebarWidth
+    val sidebarWidth = if (!showSidebar) NuvioTheme.spacing.none else if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) collapsedSidebarWidth else if (sidebarVisible) openSidebarWidth else collapsedSidebarWidth
     val animationDuration = if (sidebarVisible) 400 else 300
     val animationEasing = if (sidebarVisible) FastOutSlowInEasing else FastOutLinearInEasing
 
@@ -2134,7 +2501,7 @@ private fun ModernSidebarScaffold(
         animationSpec = tween(durationMillis = if (isSidebarExpanded) 280 else 200, easing = animationEasing),
         label = "sidebarSurfaceAlpha"
     )
-    val shouldApplySidebarHaze = showSidebar && modernSidebarBlurEnabled
+    val shouldApplySidebarHaze = showSidebar && modernSidebarBlurEnabled && !com.nuvio.tv.ui.mobile.isTvFlavorBuild
     val sidebarTransition = updateTransition(
         targetState = isSidebarExpanded,
         label = "sidebarTransition"
@@ -2208,6 +2575,18 @@ private fun ModernSidebarScaffold(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .then(
+                Modifier.tvLongLeftFocusToTopBar(
+                    enabled = com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
+                        showSidebar &&
+                        currentRoute == Screen.Home.route,
+                    isRtl = isRtl,
+                    topBarRequester = {
+                        drawerItemFocusRequesters[selectedDrawerRoute]
+                            ?: drawerItemFocusRequesters[Screen.Home.route]
+                    }
+                )
+            )
             .onPreviewKeyEvent { keyEvent ->
                 // Consume all Back key events after long-press until released,
                 // preventing the exit-app BackHandler from firing during the hold.
@@ -2227,6 +2606,9 @@ private fun ModernSidebarScaffold(
                         else -> Modifier
                     }
                 )
+                .then(
+                    if (topBarHazeState != null) Modifier.hazeSource(topBarHazeState) else Modifier
+                )
                 .onPreviewKeyEvent { keyEvent ->
                     // Long-press Back on a root route directly opens the sidebar,
                     // bypassing the "scroll row to start" BackHandler in home content.
@@ -2237,6 +2619,7 @@ private fun ModernSidebarScaffold(
                             !isSidebarExpanded &&
                             !sidebarCollapsePending &&
                             currentRoute in rootRoutes &&
+                            !com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
                             keyEvent.nativeKeyEvent.isLongPress
                         ) {
                             if (!longPressBackHeld.value) {
@@ -2281,9 +2664,14 @@ private fun ModernSidebarScaffold(
                             if (focusManager.moveFocus(if (isRtl) FocusDirection.Right else FocusDirection.Left)) {
                                 true
                             } else {
-                                isSidebarExpanded = true
-                                sidebarCollapsePending = false
-                                pendingSidebarFocusRequest = true
+                                if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+                                    isSidebarExpanded = true
+                                    sidebarCollapsePending = false
+                                    pendingSidebarFocusRequest = true
+                                } else {
+                                    // TV: navigation is the top bar; Left at the
+                                    // content edge is a dead end (focus stays put).
+                                }
                                 true
                             }
                         } else {
@@ -2309,7 +2697,7 @@ private fun ModernSidebarScaffold(
             }
         }
 
-        if (showSidebar && (cinema || sidebarVisible || sidebarShowExpandedPanel)) {
+        if (showSidebar && (cinema || sidebarVisible || sidebarShowExpandedPanel || com.nuvio.tv.ui.mobile.isTvFlavorBuild)) {
             val panelShape = RoundedCornerShape(sidebarTokens.panelRadius)
             val showExpandedPanel = isSidebarExpanded || sidebarShowExpandedPanel
 
@@ -2429,6 +2817,14 @@ private fun ModernSidebarScaffold(
                         onCloseSwitcher = {
                             switcherOpen = false
                             pendingContentFocusTransfer = true
+                        },
+                        onRequestExpand = {
+                            // TV: the pill rail is the only sidebar — never expand.
+                            if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild && !isSidebarExpanded) {
+                                isSidebarExpanded = true
+                                sidebarCollapsePending = false
+                                pendingSidebarFocusRequest = true
+                            }
                         }
                     ) else ModernSidebarBlurPanel(
                         drawerItems = drawerItems,
@@ -2437,6 +2833,7 @@ private fun ModernSidebarScaffold(
                         sidebarLabelAlpha = sidebarLabelAlpha,
                         sidebarIconScale = sidebarIconScale,
                         sidebarExpandProgress = sidebarExpandProgress,
+                        heightScale = sidebarHeightScale,
                         blurEnabled = modernSidebarBlurEnabled,
                         sidebarHazeState = sidebarHazeState,
                         panelShape = panelShape,
@@ -2452,7 +2849,31 @@ private fun ModernSidebarScaffold(
                 }
             }
 
-            if (
+            if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && showSidebar) {
+                // TV navigation is the top bar (phone bottom-bar analog);
+                // there is no sidebar on TV in any layout.
+                TvTopNavBar(
+                    drawerItems = drawerItems,
+                    selectedDrawerRoute = selectedDrawerRoute,
+                    drawerItemFocusRequesters = drawerItemFocusRequesters,
+                    onItemClick = { item ->
+                        onNavigate(item.route)
+                        navigateToDrawerRoute(
+                            navController = navController,
+                            currentRoute = currentRoute,
+                            targetRoute = item.route
+                        )
+                        pendingContentFocusTransfer = currentRoute == item.route
+                    },
+                    onItemFocused = { focusedDrawerIndex = it },
+                    hazeState = topBarHazeState,
+                    widthScale = topBarWidthScale,
+                    heightScale = topBarHeightScale,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 20.dp, top = 14.dp)
+                )
+            } else if (
                 !sidebarCollapsed &&
                 sidebarShowCollapsedPill &&
                 selectedDrawerRoute != Screen.Search.route
@@ -2461,9 +2882,9 @@ private fun ModernSidebarScaffold(
                     label = selectedDrawerItem.label,
                     iconRes = selectedDrawerItem.iconRes,
                     icon = selectedDrawerItem.icon,
-                    iconOnly = isFloatingPillIconOnly && !keepFloatingPillExpanded,
+                    iconOnly = com.nuvio.tv.ui.mobile.isTvFlavorBuild || (isFloatingPillIconOnly && !keepFloatingPillExpanded),
                     blurEnabled = modernSidebarBlurEnabled,
-                    hazeState = if (modernSidebarBlurEnabled) sidebarHazeState else null,
+                    hazeState = if (modernSidebarBlurEnabled && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) sidebarHazeState else null,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .offset {
@@ -2481,7 +2902,7 @@ private fun ModernSidebarScaffold(
                             transformOrigin = TransformOrigin(0f, 0f)
                         },
                     onExpand = {
-                        isSidebarExpanded = true
+                        if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) isSidebarExpanded = true
                         sidebarCollapsePending = false
                         pendingSidebarFocusRequest = true
                     }
@@ -2499,9 +2920,11 @@ private fun CollapsedSidebarPill(
     iconOnly: Boolean,
     blurEnabled: Boolean,
     hazeState: HazeState? = null,
+    tvRail: Boolean = false,
     modifier: Modifier = Modifier,
     onExpand: () -> Unit
 ) {
+    var tvFocused by remember { mutableStateOf(false) }
     val pillShape = RoundedCornerShape(NuvioRadii.tokens.full)
     val colors = NuvioTheme.colors
     val bgElevated = colors.BackgroundElevated
@@ -2518,7 +2941,9 @@ private fun CollapsedSidebarPill(
 
     Row(
         modifier = modifier
-            .focusProperties { canFocus = false }
+            .focusProperties { canFocus = tvRail }
+            .onFocusChanged { if (tvRail) tvFocused = it.isFocused }
+            .then(if (tvRail) Modifier.tvKeyClick { onExpand() } else Modifier)
             .clickable(onClick = onExpand)
             .semantics {
                 role = Role.Button
@@ -2541,7 +2966,10 @@ private fun CollapsedSidebarPill(
                         Modifier
                     }
                 )
-                .background(brush = pillBackgroundBrush, shape = pillShape)
+                .then(
+                    if (tvRail && tvFocused) Modifier.background(Color.White, pillShape)
+                    else Modifier.background(brush = pillBackgroundBrush, shape = pillShape)
+                )
         ) {
             Row(
                 modifier = Modifier
@@ -2558,7 +2986,7 @@ private fun CollapsedSidebarPill(
                     DrawerItemIcon(
                         iconRes = iconRes,
                         icon = icon,
-                        tint = NuvioTheme.colors.text.onOverlay,
+                        tint = if (tvRail && tvFocused) Color.Black else NuvioTheme.colors.text.onOverlay,
                         modifier = Modifier
                             .size(NuvioTheme.sizes.sidebar.leadingVisual - NuvioTheme.spacing.md)
                             .offset(y = (-0.5).dp)
@@ -2580,7 +3008,7 @@ private fun CollapsedSidebarPill(
                 ) {
                     Text(
                         text = label,
-                        color = NuvioTheme.colors.text.onOverlay,
+                        color = if (tvRail && tvFocused) Color.Black else NuvioTheme.colors.text.onOverlay,
                         style = androidx.tv.material3.MaterialTheme.typography.titleLarge.copy(
                             lineHeight = 30.sp
                         ),
@@ -2641,7 +3069,7 @@ private fun isBlockedContentKey(key: Key): Boolean {
 }
 
 @Composable
-private fun DrawerItemIcon(
+internal fun DrawerItemIcon(
     iconRes: Int?,
     icon: ImageVector?,
     modifier: Modifier = Modifier,
@@ -2683,4 +3111,70 @@ object LocaleCache {
 
     @Volatile
     var localeTag: String = UNSET
+}
+
+@Composable
+private fun TvExitPill(label: String, requester: FocusRequester, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.12f else 1f, tween(140), label = "exitPillScale")
+    val shape = RoundedCornerShape(50)
+    Box(
+        Modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.14f), shape)
+            .border(1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.4f), shape)
+            .focusRequester(requester)
+            .onFocusChanged { focused = it.isFocused }
+            .tvKeyClick { onClick() }
+            .clickable { onClick() }
+            .padding(horizontal = 34.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (focused) Color.Black else Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun TvExitConfirmDialog(onDismiss: () -> Unit, onConfirmExit: () -> Unit) {
+    val noRequester = remember { FocusRequester() }
+    val yesRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        repeat(2) { withFrameNanos { } }
+        runCatching { noRequester.requestFocus() }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .widthIn(max = 560.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xE61A1C1F))
+                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
+                .padding(horizontal = 36.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                stringResource(R.string.exit_confirm_title),
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                stringResource(R.string.exit_confirm_message),
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 15.sp
+            )
+            Spacer(Modifier.height(22.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                TvExitPill(stringResource(R.string.exit_confirm_no), noRequester, onDismiss)
+                TvExitPill(stringResource(R.string.exit_confirm_yes), yesRequester, onConfirmExit)
+            }
+        }
+    }
 }

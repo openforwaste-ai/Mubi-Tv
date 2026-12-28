@@ -9,20 +9,28 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -39,7 +47,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -58,12 +72,15 @@ import androidx.compose.ui.zIndex
 import androidx.tv.material3.Border
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
+import com.nuvio.tv.ui.mobile.isTouchDevice
+import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.NuvioMotion
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 private const val MOVE_REPEAT_INITIAL_DELAY_MS = 280L
@@ -94,6 +111,8 @@ fun <T> TvReorderList(
     footer: @Composable (() -> Unit)? = null,
     useHeaderAwareBringIntoView: Boolean = false,
     scrollToTopOnEdgeItem: Boolean = false,
+    userScrollEnabled: Boolean = true,
+    touchDragEnabled: Boolean = true,
     ensureComposedKey: String? = null,
     rowHeightCache: MutableMap<String, Float> = remember { mutableMapOf() },
     itemContent: @Composable (
@@ -152,6 +171,11 @@ fun <T> TvReorderList(
     }
     var slotOrderKeys by remember { mutableStateOf(items.map(key)) }
     val dragOffsets = remember { mutableStateMapOf<String, Float>() }
+    // Live touch drag (long-press a row and drag it): the finger-stuck
+    // remainder between slot swaps. Kept separate from dragOffsets so
+    // slot animations and the finger offset compose instead of fighting.
+    val touchDragOffsets = remember { mutableStateMapOf<String, Float>() }
+    var touchDragKey by remember { mutableStateOf<String?>(null) }
     val offsetJobs = remember { mutableMapOf<String, Job>() }
     val rowContentCache = remember(movingKey) {
         TvReorderRowCache<T, @Composable () -> Unit>()
@@ -421,6 +445,23 @@ fun <T> TvReorderList(
         return true
     }
 
+    // Touch-drag callers reorder the backing items directly (bypassing
+    // performMove). Sync those external steps into the animated slot
+    // order so the moving row visibly travels with the drag instead of
+    // staying pinned at its start slot until the move is confirmed.
+    LaunchedEffect(itemKeys, movingKey) {
+        val activeKey = movingKey ?: return@LaunchedEffect
+        if (itemKeys == slotOrderKeys) return@LaunchedEffect
+        if (activeKey !in itemKeys || activeKey !in slotOrderKeys) return@LaunchedEffect
+        if (itemKeys.toSet() != slotOrderKeys.toSet()) return@LaunchedEffect
+        val oldIndex = slotOrderKeys.indexOf(activeKey)
+        val newIndex = itemKeys.indexOf(activeKey)
+        if (oldIndex != newIndex) {
+            animateMove(activeKey, oldIndex, newIndex)
+            keepNeighborVisible(newIndex, if (newIndex > oldIndex) 1 else -1)
+        }
+    }
+
     fun confirmFromUi(fromOkKey: Boolean) {
         val activeKey = movingKey ?: return
         stopRepeat()
@@ -429,6 +470,12 @@ fun <T> TvReorderList(
         suppressStartMove = fromOkKey
         onConfirmMove(activeKey)
     }
+
+    val currentMovingKey by rememberUpdatedState(movingKey)
+    val currentOnMoveBy by rememberUpdatedState(onMoveBy)
+    val currentOnStartMove by rememberUpdatedState(onStartMove)
+    val currentCanMove by rememberUpdatedState(canMove)
+    val currentConfirmFromUi by rememberUpdatedState({ confirmFromUi(fromOkKey = false) })
 
     fun handleMoveKey(nativeKeyCode: Int, action: Int, repeatCount: Int): Boolean {
         if (movingKey == null) return false
@@ -589,7 +636,7 @@ fun <T> TvReorderList(
                             placeable.place(0, 0)
                         }
                     }
-                    .verticalScroll(scrollState)
+                    .verticalScroll(scrollState, enabled = userScrollEnabled && touchDragKey == null)
                     .onPreviewKeyEvent { event ->
                         val native = event.nativeKeyEvent
                         if (movingKey == null && native.action == KeyEvent.ACTION_DOWN) {
@@ -725,10 +772,109 @@ fun <T> TvReorderList(
                                                 }
                                             }
                                             .offset {
-                                                val dragOffsetPx = dragOffsets[itemKey] ?: 0f
+                                                val dragOffsetPx = (dragOffsets[itemKey] ?: 0f) +
+                                                    (touchDragOffsets[itemKey] ?: 0f)
                                                 IntOffset(x = 0, y = dragOffsetPx.roundToInt())
                                             }
-                                            .zIndex(if (isMoving) 1f else 0f),
+                                            .zIndex(if (isMoving) 1f else 0f)
+                                            .then(
+                                                if (touchDragEnabled) {
+                                                    Modifier.pointerInput(itemKey) {
+                                                        awaitPointerEventScope {
+                                                            while (true) {
+                                                                val down = awaitPointerEvent(PointerEventPass.Main)
+                                                                    .changes.firstOrNull { it.changedToDown() }
+                                                                    ?: continue
+                                                                val downId = down.id
+                                                                var lastPosition = down.position
+                                                                // Long press picks the row up; a plain drag
+                                                                // scrolls the list, a tap uses the row's
+                                                                // own controls.
+                                                                val completedEarly: Unit? = withTimeoutOrNull(
+                                                                    viewConfiguration.longPressTimeoutMillis
+                                                                ) {
+                                                                    while (true) {
+                                                                        val event = awaitPointerEvent(PointerEventPass.Main)
+                                                                        val change = event.changes.firstOrNull { it.id == downId }
+                                                                        if (change == null || !change.pressed) break
+                                                                        lastPosition = change.position
+                                                                        if ((change.position - down.position).getDistance() >
+                                                                            viewConfiguration.touchSlop
+                                                                        ) {
+                                                                            break
+                                                                        }
+                                                                    }
+                                                                }
+                                                                if (completedEarly != null) continue
+                                                                val activeMovingKey = currentMovingKey
+                                                                if (activeMovingKey != null && activeMovingKey != itemKey) continue
+                                                                if (!currentCanMove(item)) continue
+                                                                if (activeMovingKey != itemKey) {
+                                                                    if (suppressStartMove) continue
+                                                                    currentOnStartMove(itemKey)
+                                                                }
+                                                                touchDragKey = itemKey
+                                                                var totalDragPx = 0f
+                                                                var stepsApplied = 0
+                                                                var moved = false
+                                                                down.consume()
+                                                                while (true) {
+                                                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                                                    val change = event.changes.firstOrNull { it.id == downId }
+                                                                    if (change == null || !change.pressed) {
+                                                                        change?.consume()
+                                                                        break
+                                                                    }
+                                                                    val dy = change.position.y - lastPosition.y
+                                                                    lastPosition = change.position
+                                                                    change.consume()
+                                                                    totalDragPx += dy
+                                                                    val stepPx = heightForItemKey(itemKey) + rowSpacingPx
+                                                                    if (stepPx > rowSpacingPx) {
+                                                                        // Swap slots when the dragged tile's
+                                                                        // center crosses into the next slot;
+                                                                        // between swaps it stays stuck to
+                                                                        // the finger via touchDragOffsets.
+                                                                        while (totalDragPx >= (stepsApplied + 0.5f) * stepPx) {
+                                                                            if (currentOnMoveBy(itemKey, 1) == null) break
+                                                                            stepsApplied++
+                                                                            moved = true
+                                                                        }
+                                                                        while (totalDragPx <= (stepsApplied - 0.5f) * stepPx) {
+                                                                            if (currentOnMoveBy(itemKey, -1) == null) break
+                                                                            stepsApplied--
+                                                                            moved = true
+                                                                        }
+                                                                        touchDragOffsets[itemKey] =
+                                                                            totalDragPx - stepsApplied * stepPx
+                                                                    }
+                                                                    val viewport = viewportHeightPx[0]
+                                                                    if (viewport > 0f && dy != 0f) {
+                                                                        val tops = slotTopsFor(slotOrderKeys)
+                                                                        val slotIndex = slotOrderKeys.indexOf(itemKey)
+                                                                        if (slotIndex >= 0 && slotIndex < tops.size) {
+                                                                            val fingerContentY = listOriginPx() +
+                                                                                tops[slotIndex] + totalDragPx
+                                                                            val visibleTop = scrollState.value.toFloat()
+                                                                            val edgePx = with(density) { 96.dp.toPx() }
+                                                                            if (fingerContentY > visibleTop + viewport - edgePx && dy > 0f) {
+                                                                                scope.launch { scrollState.animateScrollBy(dy) }
+                                                                            } else if (fingerContentY < visibleTop + edgePx && dy < 0f) {
+                                                                                scope.launch { scrollState.animateScrollBy(dy) }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                                touchDragOffsets.remove(itemKey)
+                                                                touchDragKey = null
+                                                                if (moved) currentConfirmFromUi()
+                                                            }
+                                                        }
+                                                    }
+                                                } else {
+                                                    Modifier
+                                                }
+                                            ),
                                     ) {
                                         itemContent(
                                             item,
@@ -740,6 +886,21 @@ fun <T> TvReorderList(
                                             },
                                             { confirmFromUi(fromOkKey = false) },
                                         )
+                                        if (isMoving && canMove(item) && isTouchDevice()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .align(Alignment.CenterEnd)
+                                                    .padding(end = 8.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                ReorderTouchButton(CinemaGlyphs.ChevronUp) { performMove(-1) }
+                                                ReorderTouchButton(CinemaGlyphs.ChevronDown) { performMove(1) }
+                                                ReorderTouchButton(CinemaGlyphs.Tick) {
+                                                    confirmFromUi(fromOkKey = false)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1000,3 +1161,22 @@ fun tvReorderDisabledFocusBorder(shape: Shape): Border = Border(
     border = BorderStroke(2.dp, MaterialTheme.colorScheme.border.copy(alpha = 0.2f)),
     shape = shape
 )
+
+@Composable
+private fun ReorderTouchButton(icon: ImageVector, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(NuvioTheme.colors.BackgroundElevated)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = NuvioTheme.colors.TextPrimary,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}

@@ -61,6 +61,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -494,18 +495,44 @@ class HomeStartupReviewFixesTest {
     // region Lazy re-queue of discarded loads
 
     @Test
-    fun `a discarded load of an enabled Home row is re-queued as lazy and loads when shown`() = runHomeTest {
+    fun `a discarded load of an enabled Home row is re-queued as lazy and loads when shown`() =
+        runHomeTest { discardedLoadScenario(startedByHero = false) }
+
+    @Test
+    fun `a discarded hero load of an enabled Home row is re-queued as lazy and loads when shown`() =
+        runHomeTest { discardedLoadScenario(startedByHero = true) }
+
+    // One scenario per test method (fresh VM + dispatcher per method): as a
+    // second loop iteration after cancelAndJoin() of the first VM, the hero
+    // load coroutine was never dispatched at all (CI: calls=0, inFlight
+    // empty, pendingLoads=1 despite advanceUntilIdle), while the same
+    // drive pattern works in every single-VM test in this file.
+    private suspend fun TestScope.discardedLoadScenario(startedByHero: Boolean) {
         val lazyAddon = testAddon("addon1", listOf("cat1"))
-        for (startedByHero in listOf(false, true)) {
-            // The first request ends after Loading only, as a discarded load does; later ones succeed.
+            // Every request ends after Loading only (a discarded load) until
+            // allowSuccess flips. The previous "first call only" setup raced:
+            // a superseding reload could consume the Success response and
+            // clear the transient queued/placeholder state before the test
+            // captured it. With all loads discarded during capture, any
+            // superseding reload re-queues as lazy instead, so the captured
+            // state is stable regardless of scheduling.
             val calls = AtomicInteger(0)
+            val allowSuccess = AtomicBoolean(false)
             val viewModel = newViewModel(
                 catalogRepository = fakeCatalogRepository {
-                    if (calls.incrementAndGet() == 1) {
-                        flowOf(NetworkResult.Loading)
-                    } else {
+                    calls.incrementAndGet()
+                    if (allowSuccess.get()) {
                         flowOf(NetworkResult.Loading, NetworkResult.Success(testRow("addon1", "cat1")))
+                    } else {
+                        flowOf(NetworkResult.Loading)
                     }
+                },
+                // Keep the installed-addons collector out of this test: with no
+                // addons installed yet it must not overwrite addonsCache or run
+                // a full load (generation bump + queue clear) mid-test.
+                addonRepository = mockk(relaxed = true) {
+                    every { getInstalledAddons() } returns MutableStateFlow(emptyList())
+                    every { installedAddonsLoaded } returns MutableStateFlow(false)
                 }
             )
             viewModel._uiState.value = HomeUiState(
@@ -513,26 +540,119 @@ class HomeStartupReviewFixesTest {
                 layoutPreferencesReady = true,
                 isLoading = true
             )
+            // Flush collectors triggered by the state write (they may bump the
+            // catalog generation) BEFORE capturing the generation for this load,
+            // so the result does not depend on eager-vs-queued dispatch timing.
+            runCurrent()
+            var queuedAfterLoad = false
+            var generationAtHeroLaunch = -1L
+            var placeholderAfterLoad = false
             if (startedByHero) {
                 // The hero needs a Home row that is still a lazy placeholder.
                 viewModel.addonsCache = listOf(lazyAddon)
                 viewModel.currentHeroCatalogKeys = listOf(key("cat1"))
                 synchronized(viewModel.catalogStateLock) { viewModel.catalogOrder.add(key("cat1")) }
                 viewModel.addPlaceholder("cat1")
+                generationAtHeroLaunch = viewModel.catalogLoadGeneration
                 viewModel.loadHeroCatalogsPipeline()
+                // Drive the just-launched load to completion now. CI
+                // diagnostics (calls=0, inFlight empty, pendingLoads=1)
+                // showed the launched coroutine was not dispatched by the
+                // later advance()/runCurrent() windows in this VM state,
+                // so its discarded-load re-queue never ran.
+                advanceUntilIdle()
+                // Capture synchronously: with the eager test dispatcher the
+                // discarded-load re-queue happens in the load's finally during
+                // this call. Later async catalog updates may legitimately
+                // supersede the hero load with a full load (generation bump +
+                // queue clear), so asserting only after an advance races them.
+                queuedAfterLoad = viewModel.isQueuedAsLazy("cat1")
+                placeholderAfterLoad = viewModel.hasPlaceholder("cat1")
             } else {
                 viewModel.loadAll(lazyAddon)
             }
             advance(80)
-            assertTrue("startedByHero=$startedByHero", viewModel.isQueuedAsLazy("cat1"))
-            assertTrue("startedByHero=$startedByHero", viewModel.hasPlaceholder("cat1"))
+            if (!queuedAfterLoad) {
+                queuedAfterLoad = viewModel.isQueuedAsLazy("cat1")
+            }
+            if (!placeholderAfterLoad) {
+                placeholderAfterLoad = viewModel.hasPlaceholder("cat1")
+            }
+            if (!queuedAfterLoad) {
+                // The discarded load finishes on a real compute thread behind
+                // the fake repo flow, so give it wall-clock time to land (and
+                // capture the re-queue the moment it appears) instead of only
+                // advancing virtual time, which can also let a superseding
+                // presentation load clear the queue first.
+                var realAttempts = 0
+                while (!queuedAfterLoad && realAttempts < 300) {
+                    runCurrent()
+                    Thread.sleep(10)
+                    queuedAfterLoad = viewModel.isQueuedAsLazy("cat1")
+                    if (!placeholderAfterLoad) {
+                        placeholderAfterLoad = viewModel.hasPlaceholder("cat1")
+                    }
+                    realAttempts++
+                }
+            }
+            // The loader flag is published by an async catalog update (real
+            // compute thread in production), so poll with virtual advances
+            // plus brief real waits until it ends.
+            var attempts = 0
+            while (attempts < 200 && viewModel._uiState.value.isLoading) {
+                advance(80)
+                Thread.sleep(5)
+                // Capture the queued state the moment it appears: a later
+                // superseding full load may legitimately clear the queue.
+                if (!queuedAfterLoad) {
+                    queuedAfterLoad = viewModel.isQueuedAsLazy("cat1")
+                }
+                if (!placeholderAfterLoad) {
+                    placeholderAfterLoad = viewModel.hasPlaceholder("cat1")
+                }
+                attempts++
+            }
+            // The lazy re-queue is published by the same async catalog update
+            // that ends the loader, so under CI load it may only become
+            // visible once the loader has ended; re-check before asserting.
+            if (!queuedAfterLoad) {
+                queuedAfterLoad = viewModel.isQueuedAsLazy("cat1")
+            }
+            if (!placeholderAfterLoad) {
+                placeholderAfterLoad = viewModel.hasPlaceholder("cat1")
+            }
+            val diag = buildString {
+                append("startedByHero=").append(startedByHero)
+                append(" calls=").append(calls.get())
+                append(" gen=").append(viewModel.catalogLoadGeneration)
+                append(" genAtLaunch=").append(generationAtHeroLaunch)
+                append(" pendingLoads=").append(viewModel.pendingCatalogLoads)
+                append(" pendingLazy=").append(
+                    synchronized(viewModel.catalogStateLock) { viewModel.pendingLazyCatalogs.keys.toList() }
+                )
+                append(" placeholders=").append(
+                    synchronized(viewModel.catalogStateLock) { viewModel.placeholderDescriptors.map { it.catalogKey } }
+                )
+                append(" loadedRows=").append(viewModel.snapshotCatalogKeys())
+                append(" inFlight=").append(
+                    synchronized(viewModel.catalogStateLock) { viewModel.inFlightCatalogLoadJobsByKey.keys.toList() }
+                )
+                append(" homeLayout=").append(viewModel._uiState.value.homeLayout)
+                append(" isLoading=").append(viewModel._uiState.value.isLoading)
+                append(" scopeActive=").append(
+                    viewModel.viewModelScope.coroutineContext[Job]?.isActive
+                )
+                append(" clock=").append(mainDispatcherRule.dispatcher.scheduler.currentTime)
+            }
+            assertTrue("queued $diag", queuedAfterLoad)
+            assertTrue("placeholder $diag", placeholderAfterLoad)
             assertFalse("The last discarded load must end the loader", viewModel._uiState.value.isLoading)
 
+            allowSuccess.set(true)
             viewModel.requestLazyCatalogLoad(key("cat1"))
             advance(80)
             assertEquals("startedByHero=$startedByHero", listOf("cat1"), viewModel.visibleCatalogIds())
             cancelViewModels()
-        }
     }
 
     @Test

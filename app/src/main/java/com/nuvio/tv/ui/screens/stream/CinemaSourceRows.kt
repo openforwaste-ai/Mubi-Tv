@@ -69,7 +69,7 @@ internal fun List<CinemaSource>.pick(height: Int?, language: String?, sort: Cine
 private val SupportAsk =
     Regex("""donat|support (the|this|our) (project|add-?on|development)|support us|buy me a coffee|ko-?fi|patreon|join (the|our) (discord|telegram)""", RegexOption.IGNORE_CASE)
 
-private val CinemaSource.isSupportAsk: Boolean
+internal val CinemaSource.isSupportAsk: Boolean
     get() = sizeBytes == null && fileName.isEmpty() &&
         listOfNotNull(stream.name, stream.title, stream.description).any { SupportAsk.containsMatchIn(it) }
 

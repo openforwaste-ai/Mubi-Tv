@@ -1,5 +1,7 @@
 package com.nuvio.tv.data.local
 
+import kotlinx.coroutines.flow.first
+
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -34,6 +36,14 @@ class ProfileDataStore @Inject constructor(
     private val moshi: Moshi
 ) {
     private val dataStore = context.profileDataStore
+
+    suspend fun preferencesSnapshot(): Map<String, Any?> =
+        SettingsBackupCodec.preferencesToMap(dataStore.data.first())
+
+    suspend fun restorePreferencesSnapshot(values: Map<String, Any?>) {
+        val current = preferencesSnapshot()
+        dataStore.edit { prefs -> prefs.applyImportedSettings(values, current) }
+    }
 
     private val profilesJsonKey = stringPreferencesKey("profiles_json")
     private val activeProfileIdKey = intPreferencesKey("active_profile_id")

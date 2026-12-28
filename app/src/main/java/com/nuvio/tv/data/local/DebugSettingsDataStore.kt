@@ -1,5 +1,7 @@
 package com.nuvio.tv.data.local
 
+import kotlinx.coroutines.flow.first
+
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -24,6 +26,14 @@ class DebugSettingsDataStore @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     private val dataStore = context.debugDataStore
+
+    suspend fun preferencesSnapshot(): Map<String, Any?> =
+        SettingsBackupCodec.preferencesToMap(dataStore.data.first())
+
+    suspend fun restorePreferencesSnapshot(values: Map<String, Any?>) {
+        val current = preferencesSnapshot()
+        dataStore.edit { prefs -> prefs.applyImportedSettings(values, current) }
+    }
 
     private val accountTabEnabledKey = booleanPreferencesKey("account_tab_enabled")
     private val syncCodeFeaturesEnabledKey = booleanPreferencesKey("sync_code_features_enabled")

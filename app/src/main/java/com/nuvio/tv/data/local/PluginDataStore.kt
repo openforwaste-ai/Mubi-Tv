@@ -81,8 +81,31 @@ class PluginDataStore @Inject constructor(
     private val groupStreamsByRepositoryKey = booleanPreferencesKey(GROUP_STREAMS_BY_REPOSITORY)
     private val pluginProviderPlaysKey = stringPreferencesKey("plugin_provider_plays")
     private val scraperSettingsKey = stringPreferencesKey("scraper_settings")
+    private val repositoryColorIndicesKey = stringPreferencesKey("repository_color_indices")
+    private val showDisabledRepositoryIdsKey = stringPreferencesKey("repositories_show_disabled_ids")
+
+    private val seedPrefs: android.content.SharedPreferences by lazy {
+        context.getSharedPreferences("plugin_seed_flags", Context.MODE_PRIVATE)
+    }
+
+    /** One-time default-repository seeding flag (device-global, not per-profile). */
+    var defaultRepoSeeded: Boolean
+        get() = seedPrefs.getBoolean("phisher_default_repo_seeded", false)
+        set(value) {
+            seedPrefs.edit().putBoolean("phisher_default_repo_seeded", value).apply()
+        }
+
+    /** One-time flag: default-repository plugins were disabled by default. */
+    var defaultRepoPluginsDisabled: Boolean
+        get() = seedPrefs.getBoolean("phisher_default_repo_plugins_disabled", false)
+        set(value) {
+            seedPrefs.edit().putBoolean("phisher_default_repo_plugins_disabled", value).apply()
+        }
     private val pluginProviderPlaysAdapter = moshi.adapter<List<String>>(
         Types.newParameterizedType(List::class.java, String::class.java)
+    )
+    private val repositoryColorIndicesAdapter = moshi.adapter<Map<String, Int>>(
+        Types.newParameterizedType(Map::class.java, String::class.java, java.lang.Integer::class.java)
     )
 
     private val repoListType = Types.newParameterizedType(List::class.java, PluginRepository::class.java)
@@ -210,6 +233,77 @@ class PluginDataStore @Inject constructor(
             if (sharedPluginWriteBlocked()) return
         store().edit { prefs ->
             prefs[groupStreamsByRepositoryKey] = enabled
+        }
+    }
+
+    // Repository colour assignments: a repository's palette index is
+    // assigned the first time it is seen (smallest unused index, in the
+    // order repositories are first presented) and is then permanent --
+    // reordering, adding, or removing other repositories never changes
+    // it. Assignments for removed repositories are retained, so
+    // re-adding a repository restores its original colour.
+    val repositoryColorIndices: Flow<Map<String, Int>> = profileState { pid ->
+        factory.get(pid, FEATURE).data.map { prefs ->
+            prefs[repositoryColorIndicesKey]?.let { json ->
+                try {
+                    repositoryColorIndicesAdapter.fromJson(json) ?: emptyMap()
+                } catch (e: Exception) {
+                    emptyMap()
+                }
+            } ?: emptyMap()
+        }
+    }
+
+    suspend fun assignRepositoryColorIndices(repositoryIdsInOrder: List<String>): Map<String, Int> {
+        val current = repositoryColorIndices.first()
+        val additions = LinkedHashMap<String, Int>()
+        val usedIndices = current.values.toMutableSet()
+        for (repositoryId in repositoryIdsInOrder) {
+            if (repositoryId.isBlank() || current.containsKey(repositoryId) || additions.containsKey(repositoryId)) continue
+            var nextIndex = 0
+            while (nextIndex in usedIndices) nextIndex++
+            additions[repositoryId] = nextIndex
+            usedIndices += nextIndex
+        }
+        if (additions.isEmpty()) return current
+        val updated = current + additions
+        if (sharedPluginWriteBlocked()) return updated
+        val json = repositoryColorIndicesAdapter.toJson(updated)
+        store().edit { prefs ->
+            prefs[repositoryColorIndicesKey] = json
+        }
+        return updated
+    }
+
+    // Repositories whose disabled plugins are shown in the providers
+    // list (eye on). Default is off: disabled plugins stay hidden until
+    // the user turns the repository's eye on. Visibility only -- this
+    // never changes any plugin's enabled state.
+    val showDisabledRepositoryIds: Flow<List<String>> = profileState { pid ->
+        factory.get(pid, FEATURE).data.map { prefs ->
+            decodeShowDisabledRepositoryIds(prefs[showDisabledRepositoryIdsKey])
+        }
+    }
+
+    suspend fun setRepositoryShowDisabled(repositoryId: String, showDisabled: Boolean) {
+        if (sharedPluginWriteBlocked()) return
+        store().edit { prefs ->
+            val current = decodeShowDisabledRepositoryIds(prefs[showDisabledRepositoryIdsKey]).toMutableList()
+            if (showDisabled) {
+                if (repositoryId !in current) current += repositoryId
+            } else {
+                current.remove(repositoryId)
+            }
+            prefs[showDisabledRepositoryIdsKey] = pluginProviderPlaysAdapter.toJson(current)
+        }
+    }
+
+    private fun decodeShowDisabledRepositoryIds(json: String?): List<String> {
+        if (json.isNullOrBlank()) return emptyList()
+        return try {
+            pluginProviderPlaysAdapter.fromJson(json).orEmpty()
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 

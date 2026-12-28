@@ -99,6 +99,7 @@ import com.nuvio.tv.ui.screens.home.HeroBackdropState
 import com.nuvio.tv.ui.screens.home.HomeScreenFocusState
 import com.nuvio.tv.ui.screens.home.key
 import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.domain.model.TmdbCollectionSource
 import com.nuvio.tv.ui.screens.home.ModernHomeContent
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -109,7 +110,8 @@ import kotlinx.coroutines.launch
 fun FolderDetailScreen(
     viewModel: FolderDetailViewModel = hiltViewModel(),
     onNavigateToDetail: (String, String, String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenTmdbBrowse: (TmdbCollectionSource) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val rowsFocusState by viewModel.rowsFocusState.collectAsStateWithLifecycle()
@@ -219,6 +221,9 @@ fun FolderDetailScreen(
                         onNavigateToDetail = onNavigateToDetail,
                         isItemWatched = isItemWatched,
                         onLoadMoreCatalog = viewModel::loadMoreForCatalog,
+                        onTmdbSeeAll = { catalogId ->
+                            viewModel.tmdbSourceForCatalog(catalogId)?.let(onOpenTmdbBrowse)
+                        },
                         onSaveFocusState = { vi, vo, rk, ikm, m, ma, ri, ii ->
                             viewModel.saveRowsFocusState(vi, vo, rk, ikm, m, ma, ri, ii)
                         },
@@ -625,6 +630,7 @@ private fun RowsContent(
     focusState: HomeScreenFocusState,
     onNavigateToDetail: (String, String, String) -> Unit,
     onLoadMoreCatalog: (String, String, String) -> Unit = { _, _, _ -> },
+    onTmdbSeeAll: ((String) -> Unit)? = null,
     onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, String>, Int, Int) -> Unit,
     isItemWatched: (MetaPreview) -> Boolean = { false },
     onItemFocus: (MetaPreview) -> Unit = {},
@@ -885,14 +891,23 @@ private fun RowsContent(
                             trailerPreviewUrls = trailerPreviewUrls,
                             trailerPreviewAudioUrls = trailerPreviewAudioUrls,
                             onSeeAll = {
-                                onLoadMoreCatalog(
-                                    catalogRow.catalogId,
-                                    catalogRow.addonId,
-                                    catalogRow.apiType
-                                )
+                                val tmdbSeeAll = onTmdbSeeAll
+                                if (catalogRow.addonId == "tmdb" && tmdbSeeAll != null) {
+                                    tmdbSeeAll(catalogRow.catalogId)
+                                } else {
+                                    onLoadMoreCatalog(
+                                        catalogRow.catalogId,
+                                        catalogRow.addonId,
+                                        catalogRow.apiType
+                                    )
+                                }
                             },
                             showSeeAll = catalogRow.hasMore && !catalogRow.isLoading,
-                            seeAllLabel = loadMoreLabel,
+                            seeAllLabel = if (catalogRow.addonId == "tmdb") {
+                                stringResource(R.string.action_see_all)
+                            } else {
+                                loadMoreLabel
+                            },
                             showPosterLabels = true,
                             showAddonName = false,
                             showCatalogTypeSuffix = uiState.catalogTypeSuffixEnabled,

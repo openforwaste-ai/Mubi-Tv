@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.player
 import android.widget.Toast
 import androidx.annotation.StringRes
 import com.nuvio.tv.R
+import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.data.mediaserver.ServerPlaybackSession
 import com.nuvio.tv.data.mediaserver.ServerTrack
 import com.nuvio.tv.data.mediaserver.labelRes
@@ -84,7 +85,18 @@ internal suspend fun PlayerRuntimeController.streamAddonsFor(videoId: String): L
 /** [addons]' names in stream-source order, with built-in Usenet where the user placed it. */
 internal suspend fun PlayerRuntimeController.streamSourceOrder(addons: List<Addon>): List<String> {
     val above = withContext(Dispatchers.IO) { runCatching { usenetSourceSettings.read(profileId).addonsAbove }.getOrNull() }
-    return com.nuvio.tv.core.usenet.BuiltInUsenetOrder.sourceOrder(addons, above)
+    val baseOrder = com.nuvio.tv.core.usenet.BuiltInUsenetOrder.sourceOrder(addons, above)
+    val pluginNames = if (AppFeaturePolicy.pluginsEnabled) {
+        runCatching { pluginManager.scrapers.first().filter { it.enabled }.map { it.name } }.getOrDefault(emptyList())
+    } else {
+        emptyList()
+    }
+    val all = (baseOrder + pluginNames).distinct()
+    val priority = runCatching { playerSettingsDataStore.playerSettings.first().priorityStreamSources }
+        .getOrDefault(emptyList())
+    if (priority.isEmpty()) return all
+    val prioritySet = priority.toSet()
+    return priority.filter { it in all } + all.filterNot { it in prioritySet }
 }
 
 internal fun PlayerRuntimeController.serverSourceNames(type: String, videoId: String): List<String> =
@@ -108,7 +120,7 @@ internal suspend fun PlayerRuntimeController.prepareServerStream(stream: Stream)
     )
 }
 
-internal fun PlayerRuntimeController.tryServerFallback(): Boolean {
+internal fun PlayerRuntimeController.tryServerFallback(errorMessage: String): Boolean {
     val failedUrl = currentStreamUrl
     if (!serverPlayback.canFallback(failedUrl)) return false
     val positionMs = _playbackTimeline.value.currentPosition
@@ -117,14 +129,29 @@ internal fun PlayerRuntimeController.tryServerFallback(): Boolean {
         showRecoveryOverlay()
         val session = serverPlayback.fallback(failedUrl)
         if (session == null) {
-            _uiState.update {
-                it.copy(
-                    error = context.getString(R.string.player_error_play_stream_failed),
-                    isBuffering = false,
-                    showLoadingOverlay = false,
-                    showPauseOverlay = false
-                )
+            // The same server item could not be restarted (e.g. the
+            // server offers no transcoded version): try the next source
+            // from the loaded list instead of showing the error screen.
+            fun showError() {
+                _uiState.update {
+                    it.copy(
+                        error = errorMessage,
+                        isBuffering = false,
+                        showLoadingOverlay = false,
+                        showPauseOverlay = false
+                    )
+                }
             }
+            if (currentStreamUrl == failedUrl &&
+                tryFallbackToNextSourceAfterError(
+                    errorMessage = errorMessage,
+                    force = true,
+                    onExhausted = { showError() }
+                )
+            ) {
+                return@launch
+            }
+            showError()
             return@launch
         }
         restartServerSession(session, positionMs)

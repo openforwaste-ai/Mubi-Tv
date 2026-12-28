@@ -26,7 +26,17 @@ internal fun PlayerRuntimeController.showRecoveryOverlay() {
             error = null,
             isBuffering = true,
             showLoadingOverlay = true,
-            loadingMessage = context.getString(R.string.player_loading_buffering),
+            // During the fallback chain, say how many streams already
+            // failed so the wait reads as progress, not a stall.
+            loadingMessage = if (sourceFallbackAttempts > 0) {
+                context.getString(
+                    R.string.player_loading_stream_failed,
+                    sourceFallbackAttempts,
+                    sourceFallbackAttempts + 1
+                )
+            } else {
+                context.getString(R.string.player_loading_buffering)
+            },
             showPauseOverlay = false
         )
     }
@@ -586,11 +596,14 @@ internal fun PlayerRuntimeController.tryParsingErrorProbeFallback(
             if (attemptAutoRetry(error, detailedError)) {
                 return@launch
             }
-            if (tryServerFallback()) {
+            if (tryServerFallback(detailedError)) {
                 return@launch
             }
             val userFacingError = error.toDisplayMessage(context)
             if (tryNextStream(userFacingError)) return@launch
+            // Last resort before the error screen (parity with the startup
+            // error path): automatic source selection for any pick origin.
+            if (tryFallbackToNextSourceAfterError(userFacingError, force = true)) return@launch
             _uiState.update {
                 it.copy(
                     error = userFacingError,

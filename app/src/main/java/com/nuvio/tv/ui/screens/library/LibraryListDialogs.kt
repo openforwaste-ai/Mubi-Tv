@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -87,7 +88,7 @@ internal fun ManageListsDialog(
         AmbientDialogEffect(onDismiss)
         Box(
             modifier = Modifier
-                .width(620.dp)
+                .widthIn(max = 620.dp).fillMaxWidth()
                 .background(NuvioTheme.colors.BackgroundElevated, RoundedCornerShape(NuvioTheme.radii.xl))
                 .padding(NuvioTheme.spacing.xl)
         ) {

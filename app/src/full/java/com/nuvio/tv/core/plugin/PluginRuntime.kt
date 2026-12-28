@@ -52,33 +52,29 @@ class PluginRuntime @Inject constructor() {
     private val gson: Gson = GsonBuilder().create()
 
     private val httpClient = OkHttpClient.Builder()
+        // Outermost guard (mirrors CloudStream's RequestsHelper): an extension
+        // interceptor throwing a non-IO error must not crash this thread.
+        .addInterceptor { chain ->
+            try {
+                chain.proceed(chain.request())
+            } catch (e: java.io.IOException) {
+                throw e
+            } catch (t: Throwable) {
+                throw java.io.IOException(t)
+            }
+        }
+        // Solve Cloudflare challenges (403/503) via WebView so provider page
+        // fetches get real content instead of empty challenge HTML.
+        .addInterceptor(com.lagradost.cloudstream3.network.CloudflareKiller())
         .dns(pluginDns())
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
-        .cookieJar(object : okhttp3.CookieJar {
-            private val store = java.util.concurrent.ConcurrentHashMap<String, MutableList<okhttp3.Cookie>>()
-            override fun saveFromResponse(url: okhttp3.HttpUrl, cookies: List<okhttp3.Cookie>) {
-                val host = url.host
-                val existing = store[host]
-                if (existing == null) {
-                    store[host] = cookies.toMutableList()
-                } else {
-                    synchronized(existing) {
-                        existing.removeAll { old -> cookies.any { it.name == old.name } }
-                        existing.addAll(cookies)
-                    }
-                }
-            }
-            override fun loadForRequest(url: okhttp3.HttpUrl): MutableList<okhttp3.Cookie> {
-                val existing = store[url.host] ?: return mutableListOf()
-                return synchronized(existing) {
-                    existing.filter { it.matches(url) }
-                }.toMutableList()
-            }
-        })
+        // Shared with the player client and stream resolver so session cookies
+        // (and cf_clearance from WebView solves) obtained while scraping carry over.
+        .cookieJar(com.nuvio.tv.NuvioApplication.extensionCookieJar)
         .dispatcher(okhttp3.Dispatcher(
             java.util.concurrent.Executors.newCachedThreadPool { runnable ->
                 Thread({
@@ -90,6 +86,70 @@ class PluginRuntime @Inject constructor() {
             }
         ))
         .build()
+
+    @Volatile
+    private var libraryAppInstalled = false
+
+    private val insecureHttpClient: OkHttpClient by lazy {
+        val trustAll = object : javax.net.ssl.X509TrustManager {
+            override fun checkClientTrusted(
+                chain: Array<out java.security.cert.X509Certificate>?,
+                authType: String?
+            ) {
+            }
+
+            override fun checkServerTrusted(
+                chain: Array<out java.security.cert.X509Certificate>?,
+                authType: String?
+            ) {
+            }
+
+            override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> =
+                emptyArray()
+        }
+        val sslContext = javax.net.ssl.SSLContext.getInstance("TLS").apply {
+            init(null, arrayOf(trustAll), java.security.SecureRandom())
+        }
+        httpClient.newBuilder()
+            .sslSocketFactory(sslContext.socketFactory, trustAll)
+            .hostnameVerifier { _, _ -> true }
+            .build()
+    }
+
+    /**
+     * Point the CloudStream library's global networking helpers (`app` and
+     * `insecureApp`, which every extension uses for search/load/loadLinks HTTP)
+     * at this runtime's DoH client. The library defaults resolve via system
+     * DNS, which misresolves some provider domains on affected ISPs
+     * (e.g. hdmovie2a.app -> 49.44.79.236 connect timeouts). Only baseClient
+     * is swapped; each Requests instance keeps its responseParser and
+     * defaultHeaders. Idempotent.
+     */
+    @OptIn(
+        com.lagradost.cloudstream3.Prerelease::class,
+        com.lagradost.cloudstream3.UnsafeSSL::class
+    )
+    fun installLibraryAppClient() {
+        if (libraryAppInstalled) return
+        try {
+            val libraryApp = com.lagradost.cloudstream3.app
+            if (libraryApp.baseClient !== httpClient) {
+                libraryApp.baseClient = httpClient
+            }
+            val libraryInsecureApp = com.lagradost.cloudstream3.insecureApp
+            if (libraryInsecureApp.baseClient !== insecureHttpClient) {
+                libraryInsecureApp.baseClient = insecureHttpClient
+            }
+            libraryAppInstalled = true
+            Log.i(TAG, "CloudStream library app client now uses DoH plugin client")
+        } catch (t: Throwable) {
+            Log.w(TAG, "installLibraryAppClient failed: ${t.message}")
+        }
+    }
+
+    init {
+        installLibraryAppClient()
+    }
 
     // Pre-compiled regex for :contains() selector conversion
     private val containsRegex = Regex(""":contains\(["']([^"']+)["']\)""")
@@ -767,14 +827,14 @@ class PluginRuntime @Inject constructor() {
                         ""
                     }
                     val nxt = extractNextUrl(pageText, finalUrl)
-                    if (nxt == null) return Triple(rawUrl, headersForReturn, null)
+                    if (nxt == null) return Triple("", headersForReturn, null)
                     nextHop = nxt
                     referer = finalUrl
                     current = nxt
                 }
                 if (nextHop == null) break
             }
-            Triple(rawUrl, headersForReturn, null)
+            Triple("", headersForReturn, null)
         } catch (t: Throwable) {
             Triple(rawUrl, existingHeaders, null)
         }

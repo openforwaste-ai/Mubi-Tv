@@ -113,7 +113,7 @@ private fun CustomBufferControls(
     val context = LocalContext.current
     val buffer = settings.bufferSettings
     val isNativeMemory = settings.nuvioPerformanceModeEnabled
-    val maxDuration = if (isNativeMemory) 1200 else 120
+    val maxDuration = if (isNativeMemory) 1200 else 600
     val durationStep = if (isNativeMemory) 10 else 5
 
     SettingsSectionLabel(text = stringResource(R.string.playback_buffer_header))
@@ -378,14 +378,13 @@ private fun ParallelNetworkControls(
         SliderSettingsItem(
             title = stringResource(R.string.playback_net_chunk_size),
             subtitle = stringResource(R.string.playback_net_chunk_size_sub),
-            value = currentIndex,
+            values = chunkSizes.indices.toList(),
+            selected = currentIndex,
             valueText = chunkSizes.getOrNull(currentIndex)?.second ?: "${currentKb / 1024} MB",
-            minValue = 0,
-            maxValue = (chunkSizes.size - 1).coerceAtLeast(0),
-            step = 1,
             onValueChange = { index ->
                 chunkSizes.getOrNull(index)?.let { (kb, _) -> updateMemory { setParallelChunkSizeKb(kb) } }
-            }
+            },
+            optionLabels = chunkSizes.map { it.second }
         )
     }
 

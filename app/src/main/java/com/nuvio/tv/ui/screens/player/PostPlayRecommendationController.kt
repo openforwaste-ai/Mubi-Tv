@@ -20,6 +20,7 @@ import com.nuvio.tv.data.repository.TraktRelatedService
 import com.nuvio.tv.data.simkl.SimklAuthRepository
 import com.nuvio.tv.data.simkl.SimklRelatedService
 import com.nuvio.tv.data.trailer.TrailerService
+import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.repository.MetaRepository
@@ -27,6 +28,7 @@ import com.nuvio.tv.domain.repository.WatchProgressRepository
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -101,6 +103,11 @@ internal class PostPlayRecommendationController(
 
     private val _uiState = MutableStateFlow(PostPlayRecommendationUiState())
     val uiState: StateFlow<PostPlayRecommendationUiState> = _uiState.asStateFlow()
+
+    private val _panelRecommendations = MutableStateFlow<List<PostPlayRecommendation>>(emptyList())
+    val panelRecommendations: StateFlow<List<PostPlayRecommendation>> = _panelRecommendations.asStateFlow()
+
+    private var panelRecommendationsJob: Job? = null
 
     private var recommendationJob: Job? = null
     private var recommendationSelectionJob: Job? = null
@@ -204,6 +211,8 @@ internal class PostPlayRecommendationController(
     }
 
     fun stop() {
+        panelRecommendationsJob?.cancel()
+        panelRecommendationsJob = null
         clearRecommendationState()
         lastSnapshot = null
         lastPlaybackIdentity = null
@@ -405,6 +414,68 @@ internal class PostPlayRecommendationController(
             lastSnapshot?.let(::evaluate)
             prefetchRecommendationDetails(preferences)
             recommendationJob = null
+        }
+    }
+
+    /**
+     * "More Like This" suggestions for the below-player panel (movies).
+     * Reuses the post-play pipeline (current meta -> candidates -> resolved
+     * recommendations) but exposes the full resolved list for the panel row
+     * instead of the single post-play recommendation.
+     */
+    fun loadPanelRecommendations() {
+        if (panelRecommendationsJob != null || _panelRecommendations.value.isNotEmpty()) return
+        panelRecommendationsJob = scope.launch {
+            try {
+                val meta = loadCurrentMeta() ?: return@launch
+                val contentType = resolvePostPlayContentType(
+                    apiType = playbackController.contentType,
+                    fallback = meta.type
+                ) ?: return@launch
+                if (contentType != ContentType.MOVIE) return@launch
+                var candidates = loadCandidates(meta).take(30)
+                if (candidates.isEmpty()) {
+                    // The configured more-like-this source may be disabled;
+                    // fall back to a direct TMDB lookup so movies still get
+                    // suggestions in the panel.
+                    val apiType = contentType.toApiString(playbackController.contentType)
+                    val tmdbId = tmdbService.ensureTmdbId(meta.id, apiType, fallbackImdbId = meta.imdbId)
+                        ?: playbackController.contentId?.let {
+                            tmdbService.ensureTmdbId(it, apiType, fallbackImdbId = meta.imdbId)
+                        }
+                    if (tmdbId != null) {
+                        candidates = runCatching {
+                            tmdbMetadataService.fetchMoreLikeThis(
+                                tmdbId = tmdbId,
+                                contentType = contentType
+                            )
+                        }.getOrDefault(emptyList()).take(30)
+                    }
+                }
+                if (candidates.isEmpty()) return@launch
+                val preferences = loadRatingPreferences()
+                // Resolve concurrently and publish progressively: the first
+                // cards appear within seconds instead of after every
+                // candidate's metadata fetch has finished.
+                coroutineScope {
+                    val jobs = candidates.map { candidate ->
+                        async {
+                            runCatching { resolveCandidate(candidate).recommendation }.getOrNull()
+                        }
+                    }
+                    for (job in jobs) {
+                        val recommendation = runCatching {
+                            withTimeoutOrNull(15_000L) { job.await() }
+                        }.getOrNull() ?: continue
+                        _panelRecommendations.value = _panelRecommendations.value +
+                            recommendation.copy(showStandardRatings = preferences.showStandardRatings)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+            }
+            panelRecommendationsJob = null
         }
     }
 
@@ -648,7 +719,12 @@ internal class PostPlayRecommendationController(
                     )
                 }.getOrDefault(emptyList())
             } else {
-                val settings = tmdbSettingsDataStore.settings.first()
+                // Direct resolved-profile read: the StateFlow starts at
+                // defaults until the persisted profile resolves, so a
+                // plain .first() can falsely see TMDB as disabled.
+                val settings = withTimeoutOrNull(3_000L) {
+                    tmdbSettingsDataStore.currentSettings()
+                } ?: tmdbSettingsDataStore.settings.first()
                 if (!settings.enabled || !settings.useMoreLikeThis) return@withTimeoutOrNull emptyList()
                 val lookupType = tmdbContentType.toApiString(playbackController.contentType)
                 val tmdbId = tmdbService.ensureTmdbId(meta.id, lookupType, fallbackImdbId = meta.imdbId)

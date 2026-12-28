@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -151,8 +153,9 @@ private fun CinemaTextPopup(title: String, onDismiss: () -> Unit, content: @Comp
         ) {
             Box(
                 Modifier
-                    .width(450.dp)
-                    .height(460.dp)
+                    .widthIn(max = 450.dp)
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
                     .graphicsLayer {
                         alpha = shown.value
                         val scale = 0.9f + 0.1f * shown.value

@@ -28,6 +28,7 @@ import com.nuvio.tv.core.tracking.TrackingScrobbleCoordinator
 import com.nuvio.tv.core.torrent.TorrentService
 import com.nuvio.tv.data.local.AutoSkipSegmentType
 import com.nuvio.tv.data.local.InternalPlayerEngine
+import com.nuvio.tv.data.local.LastPlayedStreamStore
 import com.nuvio.tv.data.local.MpvHardwareDecodeMode
 import com.nuvio.tv.data.local.NextEpisodeThresholdMode
 import com.nuvio.tv.data.local.AudioDelayRouteDataStore
@@ -119,6 +120,7 @@ class PlayerRuntimeController(
 
     /** Resolved once so every `context.getString(...)` here follows the app language. */
     internal val context: Context = context.withAppLocale()
+    internal val lastPlayedStreamStore = LastPlayedStreamStore(context)
 
     companion object {
         private val CONVERTIBLE_DV_PROFILES = setOf("5", "7")
@@ -282,9 +284,19 @@ class PlayerRuntimeController(
     /** The sources the stream screen tried before this one, so the fallback goes on from them. */
     private val sourcesTriedBeforePlayback = SourceFallbackHandoff.take(initialStreamUrl, currentStreamUrl)
         ?.takeIf { autoSelectedSourceUrl != null }
-    internal var sourceFallbackAttempts = sourcesTriedBeforePlayback?.attempts ?: 0
+    // Player-side budget: sources tried on the stream screen stay excluded
+    // via their keys (below) but do not consume the further-source count.
+    internal var sourceFallbackAttempts = 0
     internal val sourceFallbackTriedKeys = sourcesTriedBeforePlayback?.keys.orEmpty().toMutableSet()
+    /**
+     * Sources the user explicitly skipped with the pill dustbin, kept
+     * for this player session only (prefixed with the video id so the
+     * next episode starts clean). Never persisted; the source stays
+     * available everywhere else in the app.
+     */
+    internal val sessionExcludedSourceKeys = mutableSetOf<String>()
     internal var sourceFallbackJob: Job? = null
+    internal var desiredAudioLanguageJob: Job? = null
     internal var sourceStartupTimeoutJob: Job? = null
 
     fun getCurrentStreamUrl(): String = currentStreamUrl
@@ -314,7 +326,6 @@ class PlayerRuntimeController(
         }
         mediaSourceFactory.logVodCacheStats()
         releaseProcessWideReferences()
-        mediaSourceFactory.evictCachedSession()
         releasePlayer()
         playerSession.close()
     }
@@ -455,6 +466,12 @@ class PlayerRuntimeController(
     internal var vodTelemetryJob: Job? = null
     internal var firstFrameWatchdogJob: Job? = null
     internal var stallWatchdogJob: Job? = null
+    internal var mpvSeekWatchdogJob: Job? = null
+    internal var mpvPendingSeekTargetMs: Long = -1L
+    internal var mpvSeekReloadAttemptedTargetMs: Long = -1L
+    internal var lastSeekTargetMs: Long = -1L
+    internal var lastSeekAtElapsedMs: Long = 0L
+    internal var seekRestartAttemptedTargetMs: Long = -1L
     internal var seekSourceLogJob: Job? = null
     internal var browsingPlayerTray = false
     internal var hideControlsJob: Job? = null
@@ -623,6 +640,7 @@ class PlayerRuntimeController(
     internal var streamAutoPlayPreferBingeGroupForNextEpisodeSetting: Boolean = false
     internal var streamAutoPlayTimeoutSecondsSetting: Int = 10
     internal var preloadNextEpisodeSourcesSetting: Boolean = false
+    internal var openExternalStreamsInBrowserSetting: Boolean = false
     internal var nextEpisodeThresholdModeSetting: NextEpisodeThresholdMode = NextEpisodeThresholdMode.PERCENTAGE
     internal var nextEpisodeThresholdPercentSetting: Float = 98f
     internal var nextEpisodeThresholdMinutesBeforeEndSetting: Float = 2f
@@ -633,6 +651,19 @@ class PlayerRuntimeController(
     internal var mpvHardwareDecodeModeSetting: MpvHardwareDecodeMode = MpvHardwareDecodeMode.AUTO_SAFE
     internal var mpvPreferredAudioLanguages: List<String> = emptyList()
     internal var currentStreamBingeGroup: String? = navigationArgs.bingeGroup
+    // Rendition of the stream currently playing, remembered so switching
+    // episodes on the same server keeps the same quality/audio flavour.
+    internal var lastPlayedResolution: Int? = null
+    internal var lastPlayedStreamTokens: Set<String> = emptySet()
+    // Instant-cut episode switch: stream to return to if the switch is
+    // cancelled (picker dismissed), plus the snapshot-flush guard.
+    internal var cutRestoreUrl: String? = null
+    internal var cutRestorePositionMs: Long = 0L
+    internal var flushedAtCutUrl: String? = null
+    internal var cutRestoreVideoId: String? = null
+    internal var cutRestoreSeason: Int? = null
+    internal var cutRestoreEpisode: Int? = null
+    internal var cutRestoreEpisodeTitle: String? = null
     internal var recordedPluginPlayIdentity: String? = null
     // Per-device delay + current stream's behaviorHints.audioDelayMs + the user's tweak on that stream.
     internal var audioDelayParts: AudioDelayParts = AudioDelayParts().withStream(navigationArgs.audioDelayMs ?: 0, navigationArgs.audioDelayLanguage)
@@ -651,6 +682,7 @@ class PlayerRuntimeController(
     internal var suppressBufferingUiForSeek: Boolean = false
     internal var isScrubbingModeActive: Boolean = false
     internal var seekBufferingUiJob: Job? = null
+    internal var seekBufferingClearJob: Job? = null
     internal var seekBufferingUiDeferred: Boolean = false
     internal val seekBufferingUiDelayMs = 1000L
 
@@ -856,6 +888,7 @@ class PlayerRuntimeController(
         }
         observeBlurUnwatchedEpisodes()
         observeEpisodeOptionsOverlayStyle()
+        observePlayerControlsScale()
         observeEpisodeWatchProgress()
         observeTorrentSettings()
         observeStreamBadgeSettings()

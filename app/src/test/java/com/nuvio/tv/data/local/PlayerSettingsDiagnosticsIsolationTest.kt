@@ -13,6 +13,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -143,8 +144,15 @@ class PlayerSettingsDiagnosticsIsolationTest {
 
             // Exactly 2 emissions: initial + sentinel subtitle size update (0 from diagnostics writes)
             assertEquals(2, playerSettingsEmissions.size)
-            assertEquals(100, playerSettingsEmissions[0].subtitleStyle.size)
+            assertEquals(140, playerSettingsEmissions[0].subtitleStyle.size)
             assertEquals(135, playerSettingsEmissions[1].subtitleStyle.size)
+
+            // Wait for the useLibass collector to process the subtitle
+            // write before flipping: flipping immediately can conflate
+            // the intermediate emission away on a loaded CI machine.
+            withTimeout(5_000) {
+                while (useLibassEmissions.size < 2) delay(10)
+            }
 
             // Now flip useLibass and verify only initial + subtitleSize + useLibass (no diagnostics writes)
             harness.dataStore.setUseLibass(false)

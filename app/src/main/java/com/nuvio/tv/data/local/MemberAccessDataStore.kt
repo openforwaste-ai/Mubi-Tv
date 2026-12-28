@@ -28,6 +28,14 @@ class MemberAccessDataStore @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     private val dataStore = context.memberAccessDataStore
+
+    suspend fun preferencesSnapshot(): Map<String, Any?> =
+        SettingsBackupCodec.preferencesToMap(dataStore.data.first())
+
+    suspend fun restorePreferencesSnapshot(values: Map<String, Any?>) {
+        val current = preferencesSnapshot()
+        dataStore.edit { prefs -> prefs.applyImportedSettings(values, current) }
+    }
     private val snapshotPreferences = context.getSharedPreferences(
         "member_access_snapshot",
         Context.MODE_PRIVATE

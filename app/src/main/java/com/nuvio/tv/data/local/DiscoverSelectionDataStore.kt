@@ -14,6 +14,7 @@ class DiscoverSelectionDataStore @Inject constructor(
 ) {
     private companion object {
         const val FEATURE = "discover_selection"
+        const val DEFAULT_CATALOG_KEY = "com.linvo.cinemeta_movie_top"
         val selectedCatalogKey = stringPreferencesKey("selected_catalog_key")
     }
 
@@ -23,6 +24,7 @@ class DiscoverSelectionDataStore @Inject constructor(
         store().data.first()[selectedCatalogKey]
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
+            ?: DEFAULT_CATALOG_KEY
 
     suspend fun setSelectedCatalogKey(catalogKey: String) {
         val normalized = catalogKey.trim()

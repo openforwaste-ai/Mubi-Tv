@@ -171,6 +171,7 @@ private fun settingsSectionSpec(category: SettingsCategory): SettingsSectionSpec
     SettingsCategory.INTEGRATION -> SettingsSectionSpec(category, stringResource(R.string.settings_integration), CinemaGlyphs.Link, destination = SettingsSectionDestination.Inline)
     SettingsCategory.TRACKING -> SettingsSectionSpec(category, stringResource(R.string.settings_tracking_title), CinemaGlyphs.Sync, destination = SettingsSectionDestination.Inline)
     SettingsCategory.ADVANCED -> SettingsSectionSpec(category, stringResource(R.string.settings_advanced), CinemaGlyphs.Wrench, destination = SettingsSectionDestination.Inline)
+    SettingsCategory.BACKUP -> SettingsSectionSpec(category, stringResource(R.string.settings_backup), CinemaGlyphs.CloudDown, destination = SettingsSectionDestination.Inline)
     SettingsCategory.ABOUT -> SettingsSectionSpec(category, stringResource(R.string.about_title), CinemaGlyphs.Info, destination = SettingsSectionDestination.Inline)
     SettingsCategory.DEBUG -> SettingsSectionSpec(category, stringResource(R.string.settings_debug), CinemaGlyphs.Bug, destination = SettingsSectionDestination.Inline)
     SettingsCategory.EXPERIENCE -> SettingsSectionSpec(category, stringResource(R.string.settings_experience), CinemaGlyphs.Sliders, destination = SettingsSectionDestination.Inline)
@@ -252,6 +253,7 @@ fun SettingsScreen(
             SettingsCategory.PLAYBACK to FocusRequester(),
             SettingsCategory.ADVANCED to FocusRequester(),
             SettingsCategory.ABOUT to FocusRequester(),
+            SettingsCategory.BACKUP to FocusRequester(),
             SettingsCategory.ACCOUNT to FocusRequester()
         )
     }
@@ -1120,6 +1122,13 @@ private fun SettingsDetailPane(
         SettingsCategory.TRACKING -> TrackingSettingsContent(
             initialFocusRequester = if (allowDetailAutofocus) {
                 contentFocusRequesters[SettingsCategory.TRACKING]
+            } else {
+                null
+            }
+        )
+        SettingsCategory.BACKUP -> SettingsBackupContent(
+            initialFocusRequester = if (allowDetailAutofocus) {
+                contentFocusRequesters[SettingsCategory.BACKUP]
             } else {
                 null
             }

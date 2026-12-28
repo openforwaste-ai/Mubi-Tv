@@ -5,12 +5,14 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.core.player.StreamAutoPlayPolicy
+import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.poster.withCustomPosterUrls
 import com.nuvio.tv.core.tmdb.TmdbMetadataService
 import com.nuvio.tv.core.tmdb.TmdbMovieCollection
 import com.nuvio.tv.core.tmdb.TmdbService
+import com.nuvio.tv.core.torrent.TorrentService
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.MDBListSettingsDataStore
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
@@ -39,6 +41,7 @@ import com.nuvio.tv.domain.model.MDBListSettings
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.MetaTrailer
 import com.nuvio.tv.domain.model.NextToWatch
+import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.TmdbSettings
 import com.nuvio.tv.domain.model.TraktCommentReview
 import com.nuvio.tv.domain.model.Video
@@ -48,9 +51,11 @@ import com.nuvio.tv.domain.model.isSeriesWithWatchableEpisodes
 import com.nuvio.tv.domain.model.isWatchedAsOneItem
 import com.nuvio.tv.domain.repository.LibraryRepository
 import com.nuvio.tv.domain.repository.MetaRepository
+import com.nuvio.tv.domain.repository.StreamRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import com.nuvio.tv.data.local.WatchedItemsPreferences
 import com.nuvio.tv.data.local.TrailerSettingsDataStore
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.data.trailer.TrailerService
 import com.nuvio.tv.core.util.withAppLocale
@@ -61,6 +66,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
@@ -88,6 +95,14 @@ import javax.inject.Inject
 
 private const val TAG = "MetaDetailsViewModel"
 
+// Detail-page prefetch slippage budgets (test build): the whole
+// collect-and-warm pass is bounded so a never-completing search
+// cannot leak collectors, and the TMDB->IMDB conversion that
+// gates the early start may not hang the page with it.
+private const val STREAM_PREFETCH_BUDGET_MS = 60_000L
+private const val TMDB_ID_CONVERSION_TIMEOUT_MS = 5_000L
+private const val MAX_WARMED_TORRENTS_PER_TITLE = 5
+
 /**
  * Whether pressing Back on the full-screen trailer should hand playback back to the
  * detail page as a background trailer instead of stopping it.
@@ -102,6 +117,7 @@ internal fun shouldContinueTrailerInBackgroundOnBack(
 class MetaDetailsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val metaRepository: MetaRepository,
+    private val streamRepository: StreamRepository,
     private val tmdbSettingsDataStore: TmdbSettingsDataStore,
     private val tmdbService: TmdbService,
     private val tmdbMetadataService: TmdbMetadataService,
@@ -131,6 +147,7 @@ class MetaDetailsViewModel @Inject constructor(
     val posterOptions: com.nuvio.tv.ui.components.posteroptions.PosterOptionsController,
     private val simklSyncRepository: com.nuvio.tv.data.simkl.SimklSyncRepository,
     private val simklTrackingHistoryWriter: com.nuvio.tv.data.simkl.SimklTrackingHistoryWriter,
+    private val torrentService: TorrentService,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
     private val itemId: String = savedStateHandle["itemId"] ?: ""
@@ -159,6 +176,16 @@ class MetaDetailsViewModel @Inject constructor(
 
     private var idleTimerJob: Job? = null
     private var trailerFetchJob: Job? = null
+    private var streamPrefetchKey: String? = null
+    private var streamPrefetchJob: Job? = null
+    // Warm budget is per prefetch target (keyed exactly like
+    // streamPrefetchKey): switching title/episode resets it, so an
+    // earlier target can never starve the current one. Hashes that
+    // failed to warm are blacklisted for this target instead of
+    // burning budget slots or retrying on every emission.
+    private var warmedForPrefetchKey: String? = null
+    private val warmedTorrentHashes = mutableSetOf<String>()
+    private val failedWarmTorrentHashes = mutableSetOf<String>()
     private var moreLikeThisJob: Job? = null
     private var collectionJob: Job? = null
 
@@ -219,7 +246,9 @@ class MetaDetailsViewModel @Inject constructor(
         }
         observeShowFullReleaseDate()
         observeHideUnreleasedContent()
+        observeTmdbSettingsForMoreLikeThis()
         observeRewatchRuns()
+        prefetchMovieStreamsEarly()
         loadMeta()
     }
 
@@ -268,6 +297,25 @@ class MetaDetailsViewModel @Inject constructor(
                 .collectLatest { enabled ->
                     hideUnreleasedContent = enabled
                 }
+        }
+    }
+
+    /**
+     * The settings StateFlow emits its initial defaults first and the
+     * real prefs only once the persisted profile resolves; if More
+     * Like This already bailed on the initial value, load it again
+     * when settled settings report TMDB enabled.
+     */
+    private fun observeTmdbSettingsForMoreLikeThis() {
+        viewModelScope.launch {
+            tmdbSettingsDataStore.settings.collectLatest { settings ->
+                if (settings.enabled && settings.useMoreLikeThis && !isServerItem) {
+                    val meta = _uiState.value.meta
+                    if (meta != null && _uiState.value.moreLikeThis.isEmpty()) {
+                        loadMoreLikeThisAsync(meta)
+                    }
+                }
+            }
         }
     }
 
@@ -951,7 +999,7 @@ class MetaDetailsViewModel @Inject constructor(
             ?.toIntOrNull()
             ?: return false
         val type = ContentType.fromString(itemType)
-        val settings = tmdbSettingsDataStore.settings.first()
+        val settings = settledTmdbSettings()
         val enrichment = tmdbMetadataService.fetchEnrichment(
             tmdbId = tmdbId.toString(),
             contentType = type,
@@ -1103,6 +1151,197 @@ class MetaDetailsViewModel @Inject constructor(
         if (traktCommentsEnabled && traktAuthenticated && supportsComments(meta)) {
             loadComments(meta)
         }
+
+        // Test build (ClipBox-style anticipatory FastLoad): start the
+        // stream search for the hero target while the user is still
+        // reading this page, so pressing Play reuses the warm search
+        // session instead of starting the search cold at tap time.
+        prefetchHeroStreams(meta)
+    }
+
+    private fun prefetchHeroStreams(meta: Meta) {
+        if (!isMobileTestBuild || isServerItem) return
+        val state = _uiState.value
+        val video = resolveHeroPlaybackVideo(
+            meta = meta,
+            nextToWatch = state.nextToWatch,
+            episodesForSeason = state.episodesForSeason
+        )
+        val videoId = video?.id ?: meta.id
+        val season = video?.season
+        val episode = video?.episode
+        val key = listOf(meta.apiType.lowercase(), videoId, season, episode).joinToString("|")
+        if (key == streamPrefetchKey) return
+        streamPrefetchKey = key
+        // Slippage: a target switch (title/episode) supersedes any
+        // earlier prefetch, including the early movie one. Cancelling
+        // the old collector is safe -- the repository session search
+        // lives in its own scope and keeps running for Play -- and
+        // stops stale warming from competing with the current target.
+        // The 60s budget bounds the collector itself: if some addon
+        // never answers, warming stops there instead of leaking a
+        // collector for as long as the page lives (the session cache
+        // still completes and serves Play).
+        streamPrefetchJob?.cancel()
+        streamPrefetchJob = viewModelScope.launch {
+            try {
+                withTimeoutOrNull(STREAM_PREFETCH_BUDGET_MS) {
+                    collectStreamsAndWarmTorrentMetadata(
+                        type = meta.apiType,
+                        videoId = videoId,
+                        season = season,
+                        episode = episode,
+                        contentId = meta.id,
+                        warmKey = key
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // Best-effort warm-up only; Play resolves streams itself.
+            }
+        }
+    }
+
+    /**
+     * Test-build early start for movies: the stream search only
+     * needs the title's IMDB id, which navigation already carries
+     * (or TMDB resolves in one cached call shared with the meta
+     * load), so it can begin before meta even arrives instead of
+     * after. Series still wait for meta -- the hero/next episode
+     * is only known once its video list loads. The repository
+     * session cache joins this search with the later detail-page
+     * prefetch, so nothing is ever searched twice.
+     */
+    private fun prefetchMovieStreamsEarly() {
+        if (!isMobileTestBuild || isServerItem) return
+        if (!itemType.equals("movie", ignoreCase = true)) return
+        streamPrefetchJob = viewModelScope.launch {
+            // Slippage: the TMDB->IMDB conversion is time-boxed so a
+            // hung lookup abandons only the early start (the detail
+            // prefetch still runs once meta loads), and cancelling
+            // this job -- superseded by the hero prefetch, or the
+            // page closing -- aborts the conversion cleanly instead
+            // of launching a stale search afterwards.
+            val imdbId = when {
+                itemId.startsWith("tt", ignoreCase = true) -> itemId.lowercase()
+                itemId.startsWith("tmdb:") -> itemId.removePrefix("tmdb:")
+                    .toIntOrNull()
+                    ?.let { tmdbId ->
+                        withTimeoutOrNull(TMDB_ID_CONVERSION_TIMEOUT_MS) {
+                            tmdbService.tmdbToImdb(tmdbId, "movie")
+                        }
+                    }
+                else -> null
+            } ?: return@launch
+            val key = listOf("movie", imdbId, null, null).joinToString("|")
+            // The hero prefetch may already have claimed this exact
+            // target while the conversion was in flight; its collector
+            // (or this target's session cache) covers it, so stop here.
+            if (key == streamPrefetchKey) return@launch
+            streamPrefetchKey = key
+            try {
+                withTimeoutOrNull(STREAM_PREFETCH_BUDGET_MS) {
+                    collectStreamsAndWarmTorrentMetadata(
+                        type = "movie",
+                        videoId = imdbId,
+                        season = null,
+                        episode = null,
+                        contentId = imdbId,
+                        warmKey = key
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // Best-effort warm-up only; Play resolves streams itself.
+            }
+        }
+    }
+
+    /**
+     * Streams [videoId] and warms torrent metadata progressively --
+     * on every partial result, not only once the whole search
+     * completes. Users typically press Play a few seconds after the
+     * page opens, so waiting for the slowest addon would waste
+     * most of that time; the first answers already contain warmable
+     * torrents, and metadata fetching then overlaps the rest of
+     * the search, the remaining page dwell, and player startup.
+     * Partial progress is kept by the engine, so even a head start
+     * of a few seconds counts. Up to five distinct HD candidates
+     * (most-seeded first) are warmed per title: whichever ends up
+     * picked -- first choice or a fallback -- its metadata is
+     * already fetched. The engine also keeps resume data on disk,
+     * so warmed torrents stay warm across app restarts.
+     *
+     * Slippage handling: the budget is per [warmKey] target (a
+     * target switch resets it, so an earlier title/episode can
+     * never starve the current one); candidates the engine failed
+     * or timed out on are blacklisted for this target rather than
+     * retried on every emission; [ensureActive] checks stop a
+     * superseded collector promptly instead of letting it keep
+     * warming on behalf of a title the user already left; and each
+     * engine call is itself time-boxed and mutex-deferential
+     * inside [TorrentService.prefetchMetadata], so one slow add
+     * cannot stall the loop -- or Play -- indefinitely.
+     */
+    private suspend fun collectStreamsAndWarmTorrentMetadata(
+        type: String,
+        videoId: String,
+        season: Int?,
+        episode: Int?,
+        contentId: String?,
+        warmKey: String
+    ) {
+        if (warmedForPrefetchKey != warmKey) {
+            warmedForPrefetchKey = warmKey
+            warmedTorrentHashes.clear()
+            failedWarmTorrentHashes.clear()
+        }
+        streamRepository.getStreamsFromAllAddons(
+            type = type,
+            videoId = videoId,
+            season = season,
+            episode = episode,
+            forceRefresh = false,
+            priorityBingeGroup = null,
+            contentId = contentId
+        ).collect { result ->
+            currentCoroutineContext().ensureActive()
+            if (result !is NetworkResult.Success) return@collect
+            val arrivedStreams = result.data.flatMap { it.streams }
+            val torrentCandidates = arrivedStreams
+                .filter { it.isTorrent() && it.getEffectiveInfoHash() != null }
+            val warmCandidates = torrentCandidates
+                .filter { !StreamAutoPlaySelector.isBelowHd(it) }
+                .ifEmpty { torrentCandidates }
+                .distinctBy { it.getEffectiveInfoHash()?.lowercase() }
+                .filter {
+                    val hash = it.getEffectiveInfoHash()?.lowercase()
+                    hash != null && hash !in warmedTorrentHashes && hash !in failedWarmTorrentHashes
+                }
+                .sortedByDescending { StreamAutoPlaySelector.torrentSeedCount(it) }
+                .take((MAX_WARMED_TORRENTS_PER_TITLE - warmedTorrentHashes.size).coerceAtLeast(0))
+            for (candidate in warmCandidates) {
+                currentCoroutineContext().ensureActive()
+                val infoHash = candidate.getEffectiveInfoHash() ?: continue
+                val hash = infoHash.lowercase()
+                val trackers = candidate.sources
+                    ?.filter { it.startsWith("tracker:") }
+                    ?.map { it.removePrefix("tracker:") }
+                    ?: emptyList()
+                val warmed = torrentService.prefetchMetadata(
+                    infoHash,
+                    trackers,
+                    titleKeys = listOf(contentId, videoId)
+                )
+                if (warmed) {
+                    warmedTorrentHashes += hash
+                } else {
+                    failedWarmTorrentHashes += hash
+                }
+            }
+        }
     }
 
     private suspend fun applyMetaWithEnrichment(meta: Meta) {
@@ -1138,6 +1377,10 @@ class MetaDetailsViewModel @Inject constructor(
         // Ratings don't depend on watch progress, so start them before the remote
         // progress wait below, which can take long or never finish if the sync keeps failing.
         if (!isServerItem) {
+            // NOTE: no More-Like-This re-run here. The first load (on
+            // the raw meta, above) is authoritative — re-running used
+            // to cancel it mid-fetch, and the cancelled job published
+            // an empty list via runCatching, wiping the section.
             loadEpisodeRatingsAsync(enriched)
             if (cachedMdbListRatings == null) viewModelScope.launch { loadMDBListRatings(enriched) }
         }
@@ -1383,91 +1626,274 @@ class MetaDetailsViewModel @Inject constructor(
     private fun loadMoreLikeThisAsync(meta: Meta) {
         moreLikeThisJob?.cancel()
         moreLikeThisJob = viewModelScope.launch {
-            val source = when {
+            // TMDB first when enabled: its recommendations endpoint is
+            // reliable for every title, unlike the Trakt/Simkl related
+            // lookups which depend on account state and id resolution
+            // against the raw add-on meta. The signed-in preference
+            // (Trakt/Simkl) remains as the fallback when TMDB returns
+            // nothing, and becomes primary again when TMDB is off.
+            val tmdbSettings = settledTmdbSettings()
+            val tmdbAllowed = shouldLoadMoreLikeThis(tmdbSettings)
+            val preferredSource = when {
                 shouldLoadSimklMoreLikeThis() -> MoreLikeThisSource.SIMKL
                 shouldLoadTraktMoreLikeThis(meta) -> MoreLikeThisSource.TRAKT
-                else -> {
-                    val settings = tmdbSettingsDataStore.settings.first()
-                    if (!shouldLoadMoreLikeThis(settings)) {
-                        _uiState.update { it.copy(moreLikeThis = emptyList(), moreLikeThisSource = null) }
-                        return@launch
+                else -> null
+            }
+            val source = if (tmdbAllowed) {
+                MoreLikeThisSource.TMDB
+            } else {
+                preferredSource ?: run {
+                    _uiState.update {
+                        it.copy(
+                            moreLikeThis = emptyList(),
+                            moreLikeThisSource = null,
+                            moreLikeThisDebug = "MLTDBG no-source enabled=${tmdbSettings.enabled} useMLT=${tmdbSettings.useMoreLikeThis} pref=$preferredSource pid=${tmdbSettingsDataStore.resolvedProfileId}"
+                        )
                     }
-                    MoreLikeThisSource.TMDB
+                    return@launch
                 }
             }
 
-            val rawRecommendations = when (source) {
-                MoreLikeThisSource.TRAKT -> {
-                    runCatching {
-                        traktRelatedService.getRelated(
-                            meta = meta,
-                            fallbackItemId = itemId,
-                            fallbackItemType = itemType
-                        )
-                    }.getOrElse {
-                        Log.w(TAG, "Failed to load Trakt related titles for ${meta.id}: ${it.message}")
-                        emptyList()
-                    }
+            // Temporary diagnostic breadcrumb, rendered on screen while
+            // the section is empty so load failures can be identified
+            // from screenshots. Remove once MLT loads reliably.
+            var mltDebug = "MLTDBG src=$source"
+            fun setMltDebug() {
+                _uiState.update { it.copy(moreLikeThisDebug = mltDebug) }
+            }
+            setMltDebug()
+
+            // Id resolution is deliberately thorough: the
+            // raw add-on meta, the navigation id and the effective
+            // content id can each carry a different id shape ("tt…",
+            // "tmdb:123", plain numeric), and a wrong content-type
+            // guess 404s into an empty list — so on an empty result
+            // the other content type is tried before giving up.
+            suspend fun fetchTmdbRecommendations(
+                tmdbIdValue: String,
+                type: ContentType,
+                language: String
+            ): List<com.nuvio.tv.domain.model.MetaPreview> {
+                val result = runCatching {
+                    tmdbMetadataService.fetchMoreLikeThis(
+                        tmdbId = tmdbIdValue,
+                        contentType = type,
+                        language = language
+                    )
+                }.getOrElse {
+                    // A cancelled job must stay cancelled: swallowing
+                    // CancellationException here made superseded fetches
+                    // publish an empty list over real recommendations.
+                    if (it is CancellationException) throw it
+                    Log.w(
+                        TAG,
+                        "Failed to load More like this for ${meta.id} (tmdbId=$tmdbIdValue, type=$type): ${it.message}"
+                    )
+                    emptyList()
+                }
+                Log.d(TAG, "More like this TMDB (${meta.id}, tmdbId=$tmdbIdValue, type=$type): ${result.size} items")
+                return result
+            }
+
+            suspend fun loadTmdbRecommendations(): List<com.nuvio.tv.domain.model.MetaPreview> {
+                val tmdbSettings = settledTmdbSettings()
+                if (!tmdbSettings.enabled || !tmdbSettings.useMoreLikeThis) {
+                    mltDebug += " tmdbOff(${tmdbSettings.enabled}/${tmdbSettings.useMoreLikeThis})"
+                    setMltDebug()
+                    return emptyList()
+                }
+                val tmdbContentType = resolveTmdbContentType(meta)
+                val otherType = if (tmdbContentType == ContentType.SERIES || tmdbContentType == ContentType.TV) {
+                    ContentType.MOVIE
+                } else {
+                    ContentType.SERIES
                 }
 
-                MoreLikeThisSource.SIMKL -> {
-                    runCatching {
-                        simklRelatedService.getRelated(
-                            meta = meta,
-                            fallbackItemId = itemId,
-                            fallbackItemType = itemType
-                        )
-                    }.getOrElse {
-                        Log.w(TAG, "Failed to load Simkl related titles for ${meta.id}: ${it.message}")
-                        emptyList()
+                // Candidate TMDB ids, most reliable first: ids that are
+                // already numeric, then IMDb -> TMDB conversion for
+                // both media types. Every candidate is tried against
+                // both recommendation endpoints before moving on — a
+                // wrong content-type guess 404s into an empty list, so
+                // no single guess is allowed to blank the section.
+                suspend fun tryCandidates(
+                    ids: Collection<String>
+                ): List<com.nuvio.tv.domain.model.MetaPreview> {
+                    for (candidateId in ids.take(5)) {
+                        val primary = fetchTmdbRecommendations(candidateId, tmdbContentType, tmdbSettings.language)
+                        if (primary.isNotEmpty()) return primary
+                        val secondary = fetchTmdbRecommendations(candidateId, otherType, tmdbSettings.language)
+                        if (secondary.isNotEmpty()) return secondary
                     }
+                    return emptyList()
                 }
 
-                MoreLikeThisSource.TMDB -> {
-                    val settings = tmdbSettingsDataStore.settings.first()
-                    val tmdbContentType = resolveTmdbContentType(meta)
-                    val tmdbLookupType = tmdbContentType.toApiString()
-                    val tmdbId = tmdbService.ensureTmdbId(meta.id, tmdbLookupType, fallbackImdbId = meta.imdbId)
-                        ?: tmdbService.ensureTmdbId(itemId, itemType, fallbackImdbId = meta.imdbId)
-                    if (tmdbId.isNullOrBlank()) {
-                        _uiState.update { it.copy(moreLikeThis = emptyList(), moreLikeThisSource = null) }
-                        return@launch
-                    }
+                val candidates = LinkedHashSet<String>()
+                listOf(meta.id, itemId, _effectiveContentId.value).forEach { raw ->
+                    extractTrailingTmdbNumericId(raw)?.let { candidates.add(it) }
+                }
+                val imdbIds = listOfNotNull(
+                    meta.imdbId?.takeIf { it.startsWith("tt") },
+                    meta.id.takeIf { it.startsWith("tt") },
+                    itemId.takeIf { it.startsWith("tt") }
+                ).distinct()
+                for (imdbId in imdbIds) {
+                    tmdbService.ensureTmdbId(imdbId, "movie")?.let { candidates.add(it) }
+                    tmdbService.ensureTmdbId(imdbId, "series")?.let { candidates.add(it) }
+                }
 
-                    runCatching {
-                        tmdbMetadataService.fetchMoreLikeThis(
-                            tmdbId = tmdbId,
-                            contentType = tmdbContentType,
-                            language = settings.language
-                        )
-                    }.getOrElse {
-                        Log.w(TAG, "Failed to load More like this for ${meta.id}: ${it.message}")
-                        emptyList()
-                    }
+                mltDebug += " cand=$candidates ids=$imdbIds"
+                setMltDebug()
+                val fromCandidates = tryCandidates(candidates)
+                if (fromCandidates.isNotEmpty()) return fromCandidates
+
+                // Last resort: resolve by title search (independent of
+                // the external-id lookup) and retry both endpoints.
+                val yearText = listOfNotNull(meta.released, meta.releaseInfo).joinToString(" ")
+                val year = Regex("\\b(19|20)\\d{2}\\b").find(yearText)?.value?.toIntOrNull()
+                val searched = tmdbService.searchTmdbId(meta.name, year, tmdbContentType.toApiString())
+                mltDebug += " search=$searched"
+                setMltDebug()
+                if (searched != null && searched.toString() !in candidates) {
+                    val fromSearch = tryCandidates(listOf(searched.toString()))
+                    if (fromSearch.isNotEmpty()) return fromSearch
+                }
+                Log.w(
+                    TAG,
+                    "More like this TMDB: no recommendations for ${meta.id} (${meta.name}); candidates=$candidates"
+                )
+                return emptyList()
+            }
+
+            suspend fun loadTraktRecommendations(): List<com.nuvio.tv.domain.model.MetaPreview> {
+                return runCatching {
+                    traktRelatedService.getRelated(
+                        meta = meta,
+                        fallbackItemId = itemId,
+                        fallbackItemType = itemType
+                    )
+                }.getOrElse {
+                    if (it is CancellationException) throw it
+                    Log.w(TAG, "Failed to load Trakt related titles for ${meta.id}: ${it.message}")
+                    emptyList()
+                }
+            }
+
+            suspend fun loadSimklRecommendations(): List<com.nuvio.tv.domain.model.MetaPreview> {
+                return runCatching {
+                    simklRelatedService.getRelated(
+                        meta = meta,
+                        fallbackItemId = itemId,
+                        fallbackItemType = itemType
+                    )
+                }.getOrElse {
+                    if (it is CancellationException) throw it
+                    Log.w(TAG, "Failed to load Simkl related titles for ${meta.id}: ${it.message}")
+                    emptyList()
+                }
+            }
+
+            // The other family of sources, used whenever the primary
+            // one returns nothing usable (empty, or fully filtered).
+            val fallbackSource = if (source == MoreLikeThisSource.TMDB) {
+                preferredSource
+            } else if (tmdbAllowed) {
+                MoreLikeThisSource.TMDB
+            } else {
+                null
+            }
+
+            suspend fun loadFromFallback(): List<com.nuvio.tv.domain.model.MetaPreview> = when (fallbackSource) {
+                MoreLikeThisSource.TMDB -> loadTmdbRecommendations()
+                MoreLikeThisSource.TRAKT -> loadTraktRecommendations()
+                MoreLikeThisSource.SIMKL -> loadSimklRecommendations()
+                null -> emptyList()
+            }
+
+            var effectiveSource = source
+            var rawRecommendations = when (source) {
+                MoreLikeThisSource.TMDB -> loadTmdbRecommendations()
+                MoreLikeThisSource.TRAKT -> loadTraktRecommendations()
+                MoreLikeThisSource.SIMKL -> loadSimklRecommendations()
+            }
+
+            mltDebug += " raw=${rawRecommendations.size} fb=$fallbackSource"
+            setMltDebug()
+            if (rawRecommendations.isEmpty() && fallbackSource != null) {
+                val fallbackRecommendations = loadFromFallback()
+                if (fallbackRecommendations.isNotEmpty()) {
+                    rawRecommendations = fallbackRecommendations
+                    effectiveSource = fallbackSource
                 }
             }
 
             val pattern = layoutPreferenceDataStore.customPosterUrlPattern.first()
             val enabledScreens = layoutPreferenceDataStore.customPosterEnabledScreens.first()
-            val recommendations = if (hideUnreleasedContent) {
-                val today = LocalDate.now()
-                rawRecommendations.filterNot { it.isUnreleased(today) }
-            } else {
-                rawRecommendations
-            }.withCustomPosterUrls(
+            val today = LocalDate.now()
+            fun applyReleaseFilter(source: List<com.nuvio.tv.domain.model.MetaPreview>) =
+                if (hideUnreleasedContent) source.filterNot { it.isUnreleased(today) } else source
+
+            var filteredRecommendations = applyReleaseFilter(rawRecommendations)
+            // The primary source returned titles, but every one was
+            // filtered out (e.g. unreleased): fall back to the other
+            // source family before showing an empty section.
+            if (filteredRecommendations.isEmpty() && rawRecommendations.isNotEmpty() &&
+                fallbackSource != null && effectiveSource != fallbackSource
+            ) {
+                val fallbackFiltered = applyReleaseFilter(loadFromFallback())
+                if (fallbackFiltered.isNotEmpty()) {
+                    filteredRecommendations = fallbackFiltered
+                    effectiveSource = fallbackSource
+                }
+            }
+            val recommendations = filteredRecommendations.withCustomPosterUrls(
                 com.nuvio.tv.core.poster.patternForScreen(pattern, com.nuvio.tv.core.poster.CustomPosterScreen.DETAILS, enabledScreens)
             )
 
             _uiState.update { state ->
+                val debugNow = mltDebug +
+                    " pub=${recommendations.size} stateMeta=${state.meta?.id} want=${meta.id}"
                 if (state.meta == null || state.meta.id == meta.id) {
-                    state.copy(
-                        moreLikeThis = recommendations,
-                        moreLikeThisSource = source.takeIf { recommendations.isNotEmpty() }
-                    )
+                    // Never let a late empty result wipe recommendations
+                    // already on screen for this same title.
+                    if (recommendations.isEmpty() && state.moreLikeThis.isNotEmpty() &&
+                        state.meta?.id == meta.id
+                    ) {
+                        state.copy(moreLikeThisDebug = debugNow)
+                    } else {
+                        state.copy(
+                            moreLikeThis = recommendations,
+                            moreLikeThisSource = effectiveSource.takeIf { recommendations.isNotEmpty() },
+                            moreLikeThisDebug = debugNow
+                        )
+                    }
                 } else {
-                    state
+                    state.copy(moreLikeThisDebug = debugNow)
                 }
             }
+        }
+    }
+
+    /**
+     * The settings StateFlow starts at TmdbSettings() (enabled=false)
+     * behind the default profile 1 until the persisted profile
+     * resolves, so a plain .first() read on a cold start silently
+     * sees TMDB as off (enrichment degrades to cast-only and More
+     * Like This never loads). Wait briefly for a settled
+     * (non-initial) emission; on timeout keep the current value
+     * (installs that genuinely disabled TMDB emit the defaults).
+     */
+    private suspend fun settledTmdbSettings(): TmdbSettings {
+        // Direct resolved-profile read first: it suspends until the
+        // persisted profile resolves and then reads that profile's
+        // file, so it can never report the StateFlow's initial
+        // (disabled) value. The flow value is only a timeout fallback.
+        val direct = withTimeoutOrNull(5_000L) { tmdbSettingsDataStore.currentSettings() }
+        val flowValue = tmdbSettingsDataStore.settings.value
+        return when {
+            direct?.enabled == true -> direct
+            flowValue.enabled -> flowValue
+            direct != null -> direct
+            else -> flowValue
         }
     }
 
@@ -1672,9 +2098,48 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Credits-only TMDB enrichment used when the TMDB master toggle is
+     * off: fills cast members (photos/characters) + director/writer for
+     * the people row without enabling the rest of the enrichment.
+     */
+    private suspend fun enrichCastOnly(meta: Meta, settings: TmdbSettings): Meta {
+        if (!settings.useCredits) return meta
+        val tmdbContentType = resolveTmdbContentType(meta)
+        val tmdbLookupType = tmdbContentType.toApiString()
+        val tmdbId = tmdbService.ensureTmdbId(meta.id, tmdbLookupType, fallbackImdbId = meta.imdbId)
+            ?: tmdbService.ensureTmdbId(itemId, itemType, fallbackImdbId = meta.imdbId)
+            ?: return meta
+        val enrichment = runCatching {
+            tmdbMetadataService.fetchEnrichment(
+                tmdbId = tmdbId,
+                contentType = tmdbContentType,
+                language = settings.language
+            )
+        }.getOrNull() ?: return meta
+        val peopleCredits = buildList {
+            addAll(enrichment.directorMembers)
+            addAll(enrichment.writerMembers)
+            addAll(enrichment.castMembers)
+        }
+            .filter { it.name.isNotBlank() }
+            .distinctBy { it.tmdbId ?: (it.name.lowercase() + "|" + (it.character ?: "")) }
+        if (peopleCredits.isEmpty()) return meta
+        return meta.copy(
+            castMembers = peopleCredits,
+            cast = enrichment.castMembers.takeIf { it.isNotEmpty() }?.map { it.name } ?: meta.cast,
+            director = if (enrichment.director.isNotEmpty()) enrichment.director else meta.director,
+            writer = if (enrichment.writer.isNotEmpty()) enrichment.writer else meta.writer
+        )
+    }
+
     private suspend fun enrichMeta(meta: Meta): Meta {
-        val settings = tmdbSettingsDataStore.settings.first()
-        if (!settings.enabled) return meta
+        val settings = settledTmdbSettings()
+        if (!settings.enabled) {
+            // Cast names/photos for the people row must not depend on
+            // the TMDB master toggle: addon meta carries names only.
+            return enrichCastOnly(meta, settings)
+        }
 
         val tmdbContentType = resolveTmdbContentType(meta)
         val tmdbLookupType = tmdbContentType.toApiString()
@@ -1810,6 +2275,12 @@ class MetaDetailsViewModel @Inject constructor(
         }
 
         return updated
+    }
+
+    /** Last-resort numeric TMDB id from shapes like "tmdb:movie:123" or "movie/123". */
+    private fun extractTrailingTmdbNumericId(raw: String?): String? {
+        val cleaned = raw?.trim()?.substringAfterLast(':')?.substringAfterLast('/')?.trim().orEmpty()
+        return cleaned.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
     }
 
     private fun resolveTmdbContentType(meta: Meta): ContentType {

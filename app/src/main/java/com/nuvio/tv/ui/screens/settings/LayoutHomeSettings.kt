@@ -2,6 +2,21 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import kotlin.math.roundToInt
+import com.nuvio.tv.ui.navigation.Screen
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import com.nuvio.tv.ui.components.TvReorderList
+import com.nuvio.tv.ui.components.tvKeyClick
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -12,10 +27,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,7 +80,8 @@ internal fun LayoutHomeLayoutSection(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .settingsOptionRow(firstHomeLayoutFocusRequester),
+            .settingsOptionRow(firstHomeLayoutFocusRequester)
+            .height(IntrinsicSize.Max),
         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
     ) {
         listOf(HomeLayout.CINEMA, HomeLayout.MODERN, HomeLayout.GRID, HomeLayout.CLASSIC).forEachIndexed { index, layout ->
@@ -72,6 +91,7 @@ internal fun LayoutHomeLayoutSection(
                 onClick = { onEvent(LayoutSettingsEvent.SelectLayout(layout)) },
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .then(if (index == 0) Modifier.focusRequester(firstHomeLayoutFocusRequester) else Modifier)
             )
         }
@@ -221,54 +241,264 @@ internal fun LayoutHomeContentSection(
     }
 }
 
+/**
+ * One navigation-tab tile (addon-tile pattern): grip to pick up / drop
+ * for rearranging, switch to show or hide the tab.
+ */
+@Composable
+private fun SidebarTabTile(
+    label: String,
+    visible: Boolean,
+    isMoving: Boolean,
+    toggleEnabled: Boolean,
+    onStartMove: () -> Unit,
+    onConfirmMove: () -> Unit,
+    onToggle: () -> Unit
+) {
+    val shape = RoundedCornerShape(NuvioTheme.radii.md)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (isMoving) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard, shape)
+            .border(
+                if (isMoving) 2.dp else 1.dp,
+                if (isMoving) NuvioTheme.colors.FocusRing else Color.Transparent,
+                shape
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val gripLabel = stringResource(R.string.cd_reorder)
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (isMoving) NuvioTheme.colors.Secondary else Color.Transparent, CircleShape)
+                .focusProperties { canFocus = true }
+                .tvKeyClick { if (isMoving) onConfirmMove() else onStartMove() }
+                .clickable { if (isMoving) onConfirmMove() else onStartMove() }
+                .semantics {
+                    role = Role.Button
+                    contentDescription = gripLabel
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                CinemaGlyphs.Grip,
+                contentDescription = null,
+                tint = if (isMoving) NuvioTheme.colors.OnSecondary else NuvioTheme.colors.TextSecondary
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
+            color = if (visible) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary,
+            modifier = Modifier.weight(1f)
+        )
+        SidebarTabSwitch(checked = visible, enabled = toggleEnabled, onToggle = onToggle)
+    }
+}
+
+@Composable
+private fun SidebarTabSwitch(checked: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(50)
+    val alpha = if (enabled) 1f else 0.4f
+    Box(
+        Modifier
+            .size(width = 48.dp, height = 28.dp)
+            .clip(shape)
+            .background(
+                if (checked) Color.White.copy(alpha = alpha) else Color.White.copy(alpha = 0.18f * alpha),
+                shape
+            )
+            .border(2.dp, if (focused) Color.White else Color.Transparent, shape)
+            .focusProperties { canFocus = true }
+            .onFocusChanged { focused = it.isFocused }
+            .tvKeyClick(enabled = enabled) { onToggle() }
+            .clickable(enabled = enabled) { onToggle() }
+            .semantics {
+                role = Role.Switch
+                toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+            }
+            .padding(4.dp),
+        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
+    ) {
+        Box(
+            Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(if (checked) Color.Black.copy(alpha = alpha) else Color.White.copy(alpha = 0.85f * alpha), CircleShape)
+        )
+    }
+}
+
 @Composable
 internal fun LayoutSidebarSection(
     uiState: LayoutSettingsUiState,
     onEvent: (LayoutSettingsEvent) -> Unit
 ) {
-    // Cinema always uses its own hidden glass sidebar, so these choices only apply elsewhere.
-    if (uiState.selectedLayout != HomeLayout.CINEMA) SettingsToggleRow(
-        title = stringResource(R.string.layout_modern_sidebar),
-        subtitle = stringResource(R.string.layout_modern_sidebar_sub),
-        checked = uiState.modernSidebarEnabled,
-        onToggle = { onEvent(LayoutSettingsEvent.SetModernSidebarEnabled(!uiState.modernSidebarEnabled)) }
-    )
-    if (uiState.selectedLayout == HomeLayout.CINEMA) {
-        Unit
-    } else if (uiState.modernSidebarEnabled) {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+    // Modern sidebar choices are phone/tablet only; on TV the floating pill
+    // rail is the only sidebar. Cinema always uses its own hidden glass sidebar.
+    if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+        if (uiState.selectedLayout != HomeLayout.CINEMA) SettingsToggleRow(
+            title = stringResource(R.string.layout_modern_sidebar),
+            subtitle = stringResource(R.string.layout_modern_sidebar_sub),
+            checked = uiState.modernSidebarEnabled,
+            onToggle = { onEvent(LayoutSettingsEvent.SetModernSidebarEnabled(!uiState.modernSidebarEnabled)) }
+        )
+        if (uiState.selectedLayout == HomeLayout.CINEMA) {
+            Unit
+        } else if (uiState.modernSidebarEnabled) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                SettingsToggleRow(
+                    title = stringResource(R.string.layout_modern_sidebar_blur),
+                    subtitle = stringResource(R.string.layout_modern_sidebar_blur_sub),
+                    checked = uiState.modernSidebarBlurEnabled,
+                    onToggle = { onEvent(LayoutSettingsEvent.SetModernSidebarBlurEnabled(!uiState.modernSidebarBlurEnabled)) }
+                )
+            }
             SettingsToggleRow(
-                title = stringResource(R.string.layout_modern_sidebar_blur),
-                subtitle = stringResource(R.string.layout_modern_sidebar_blur_sub),
-                checked = uiState.modernSidebarBlurEnabled,
-                onToggle = { onEvent(LayoutSettingsEvent.SetModernSidebarBlurEnabled(!uiState.modernSidebarBlurEnabled)) }
+                title = stringResource(R.string.layout_hide_floating_pill),
+                subtitle = stringResource(R.string.layout_hide_floating_pill_sub),
+                checked = uiState.sidebarCollapsedByDefault,
+                onToggle = { onEvent(LayoutSettingsEvent.SetSidebarCollapsed(!uiState.sidebarCollapsedByDefault)) }
+            )
+        } else {
+            SettingsToggleRow(
+                title = stringResource(R.string.layout_collapse_sidebar),
+                subtitle = stringResource(R.string.layout_collapse_sidebar_sub),
+                checked = uiState.sidebarCollapsedByDefault,
+                onToggle = { onEvent(LayoutSettingsEvent.SetSidebarCollapsed(!uiState.sidebarCollapsedByDefault)) }
             )
         }
-        SettingsToggleRow(
-            title = stringResource(R.string.layout_hide_floating_pill),
-            subtitle = stringResource(R.string.layout_hide_floating_pill_sub),
-            checked = uiState.sidebarCollapsedByDefault,
-            onToggle = { onEvent(LayoutSettingsEvent.SetSidebarCollapsed(!uiState.sidebarCollapsedByDefault)) }
+    }
+    // Navigation sizes (named stops; Original = the shipped 100%).
+    // Width and height are separate settings per bar. The bottom bar is
+    // phone/tablet only, the sidebar applies on phone/tablet, and the
+    // TV top bar has its own pair on TV builds. (Font size lives with
+    // the font picker in Appearance; PiP lives in Playback.)
+    if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+        NamedSizeSettingsRow(
+            title = stringResource(R.string.layout_bottom_bar_width),
+            percent = (uiState.bottomBarWidthScale * 100).roundToInt(),
+            stops = NamedSizeWidthStops,
+            onSelectPercent = { percent -> onEvent(LayoutSettingsEvent.SetBottomBarWidthScale(percent / 100f)) }
         )
-    } else {
-        SettingsToggleRow(
-            title = stringResource(R.string.layout_collapse_sidebar),
-            subtitle = stringResource(R.string.layout_collapse_sidebar_sub),
-            checked = uiState.sidebarCollapsedByDefault,
-            onToggle = { onEvent(LayoutSettingsEvent.SetSidebarCollapsed(!uiState.sidebarCollapsedByDefault)) }
+        NamedSizeSettingsRow(
+            title = stringResource(R.string.layout_bottom_bar_height),
+            percent = (uiState.bottomBarHeightScale * 100).roundToInt(),
+            stops = NamedSizeHeightStops,
+            onSelectPercent = { percent -> onEvent(LayoutSettingsEvent.SetBottomBarHeightScale(percent / 100f)) }
+        )
+        NamedSizeSettingsRow(
+            title = stringResource(R.string.layout_sidebar_width),
+            percent = (uiState.sidebarWidthScale * 100).roundToInt(),
+            stops = NamedSizeWidthStops,
+            onSelectPercent = { percent -> onEvent(LayoutSettingsEvent.SetSidebarWidthScale(percent / 100f)) }
+        )
+        NamedSizeSettingsRow(
+            title = stringResource(R.string.layout_sidebar_height),
+            percent = (uiState.sidebarHeightScale * 100).roundToInt(),
+            stops = NamedSizeHeightStops,
+            onSelectPercent = { percent -> onEvent(LayoutSettingsEvent.SetSidebarHeightScale(percent / 100f)) }
         )
     }
-    DiscoverLocationRow(
-        selectedLocation = uiState.discoverLocation,
-        rememberedLocation = uiState.lastNonOffDiscoverLocation,
-        onLocationSelected = { location -> onEvent(LayoutSettingsEvent.SetDiscoverLocation(location)) }
-    )
-    SettingsToggleRow(
-        title = stringResource(R.string.layout_hide_calendar),
-        subtitle = stringResource(R.string.layout_hide_calendar_sub),
-        checked = uiState.hideCalendar,
-        onToggle = { onEvent(LayoutSettingsEvent.SetHideCalendar(!uiState.hideCalendar)) }
-    )
+    if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+        NamedSizeSettingsRow(
+            title = stringResource(R.string.layout_top_bar_width),
+            percent = (uiState.topBarWidthScale * 100).roundToInt(),
+            stops = NamedSizeWidthStops,
+            onSelectPercent = { percent -> onEvent(LayoutSettingsEvent.SetTopBarWidthScale(percent / 100f)) }
+        )
+        NamedSizeSettingsRow(
+            title = stringResource(R.string.layout_top_bar_height),
+            percent = (uiState.topBarHeightScale * 100).roundToInt(),
+            stops = NamedSizeHeightStops,
+            onSelectPercent = { percent -> onEvent(LayoutSettingsEvent.SetTopBarHeightScale(percent / 100f)) }
+        )
+    }
+    // Navigation tabs: grip + arrows (or drag) to rearrange, switch to
+    // show/hide — same tile pattern as the addon manager. The order drives
+    // the TV top bar, the phone bottom bar and every sidebar style. At
+    // least one tab always stays shown.
+    val sidebarTabItems = listOf(
+        Screen.Home.route to stringResource(R.string.nav_home),
+        Screen.Discover.route to stringResource(R.string.nav_discover),
+        Screen.Search.route to stringResource(R.string.nav_search),
+        Screen.LiveTv.route to stringResource(R.string.nav_live_tv),
+        Screen.Library.route to stringResource(R.string.nav_library),
+        Screen.History.route to stringResource(R.string.nav_history),
+        Screen.Calendar.route to stringResource(R.string.nav_calendar),
+        Screen.Settings.route to stringResource(R.string.nav_settings),
+        // The custom bottom-bar/sidebar switch button (phone/tablet
+        // only): reorderable and hideable like every other nav entry.
+        com.nuvio.tv.ui.mobile.BAR_TOGGLE_ROUTE to stringResource(R.string.nav_bar_toggle)
+    ).filter { (route, _) ->
+        (route != Screen.Calendar.route || !uiState.hideCalendar) &&
+            (route != com.nuvio.tv.ui.mobile.BAR_TOGGLE_ROUTE || !com.nuvio.tv.ui.mobile.isTvFlavorBuild)
+    }
+    val tabOrder = uiState.sidebarTabOrder
+    val effectiveTabItems = if (tabOrder.isEmpty()) {
+        sidebarTabItems
+    } else {
+        sidebarTabItems.sortedBy { (route, _) ->
+            val orderIndex = tabOrder.indexOf(route)
+            if (orderIndex < 0) Int.MAX_VALUE else orderIndex
+        }
+    }
+    var draftTabItems by remember(tabOrder, uiState.hideCalendar) { mutableStateOf(effectiveTabItems) }
+    var movingTabKey by remember { mutableStateOf<String?>(null) }
+    val hiddenTabs = uiState.hiddenSidebarRoutes
+    val visibleTabCount = effectiveTabItems.count { it.first !in hiddenTabs }
+    TvReorderList(
+        items = draftTabItems,
+        key = { it.first },
+        canMove = { movingTabKey == null },
+        movingKey = movingTabKey,
+        onStartMove = { movingTabKey = it },
+        onMoveBy = { route, direction ->
+            val from = draftTabItems.indexOfFirst { it.first == route }
+            val to = (from + direction).coerceIn(draftTabItems.indices)
+            if (from >= 0 && to != from) {
+                draftTabItems = draftTabItems.toMutableList().apply { add(to, removeAt(from)) }
+                to
+            } else {
+                from.takeIf { it >= 0 }
+            }
+        },
+        onConfirmMove = {
+            onEvent(LayoutSettingsEvent.SetSidebarTabOrder(draftTabItems.map { it.first }))
+            movingTabKey = null
+        },
+        onCancelMove = {
+            draftTabItems = effectiveTabItems
+            movingTabKey = null
+        },
+        modifier = Modifier.heightIn(max = 560.dp),
+        rowSpacing = NuvioTheme.spacing.sm
+    ) { (route, label), isMoving, onStartMove, onConfirmMove ->
+        val tabVisible = route !in hiddenTabs
+        SidebarTabTile(
+            label = label,
+            visible = tabVisible,
+            isMoving = isMoving,
+            toggleEnabled = (tabVisible || visibleTabCount > 1) && movingTabKey == null,
+            onStartMove = onStartMove,
+            onConfirmMove = onConfirmMove,
+            onToggle = { onEvent(LayoutSettingsEvent.SetSidebarTabHidden(route, tabVisible)) }
+        )
+    }
+    if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_show_calendar),
+            subtitle = stringResource(R.string.layout_show_calendar_sub),
+            checked = !uiState.hideCalendar,
+            onToggle = { onEvent(LayoutSettingsEvent.SetHideCalendar(!uiState.hideCalendar)) }
+        )
+    }
 }
 
 @Composable
@@ -348,16 +578,16 @@ private fun LayoutCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                if (isSelected) {
-                    Icon(
-                        imageVector = CinemaGlyphs.Tick,
-                        contentDescription = null,
-                        tint = NuvioTheme.colors.FocusRing,
-                        modifier = Modifier
-                            .size(NuvioTheme.spacing.lg)
-                            .padding(end = 6.dp)
-                    )
-                }
+                // Always reserve the tick slot so every label sits in the
+                // same place whether its card is selected or not.
+                Icon(
+                    imageVector = CinemaGlyphs.Tick,
+                    contentDescription = null,
+                    tint = if (isSelected) NuvioTheme.colors.FocusRing else Color.Transparent,
+                    modifier = Modifier
+                        .size(NuvioTheme.spacing.lg)
+                        .padding(end = 6.dp)
+                )
                 Text(
                     text = when (layout) {
                         HomeLayout.CINEMA -> stringResource(R.string.layout_cinema)

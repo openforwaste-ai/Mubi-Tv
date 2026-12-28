@@ -5,6 +5,7 @@ import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.CatalogRow
 import com.nuvio.tv.domain.model.DiscoverLocation
 import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.data.local.RecentPosterEntry
 
 internal const val MIN_SEARCH_QUERY_LENGTH = 2
 
@@ -47,6 +48,7 @@ data class SearchUiState(
     val posterCardHeightDp: Int = 189,
     val posterCardCornerRadiusDp: Int = 12,
     val recentSearches: List<String> = emptyList(),
+    val recentPosters: List<RecentPosterEntry> = emptyList(),
     val suggestions: List<String> = emptyList()
 )
 

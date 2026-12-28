@@ -36,6 +36,10 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.background
+import com.nuvio.tv.ui.theme.NuvioTheme
 import androidx.navigation.navArgument
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.party.PartyMedia
@@ -50,13 +54,13 @@ import com.nuvio.tv.ui.screens.addon.AddonManagerScreen
 import com.nuvio.tv.ui.screens.addon.CatalogOrderScreen
 import com.nuvio.tv.ui.screens.calendar.CalendarScreen
 import com.nuvio.tv.ui.screens.library.LibraryScreen
+import com.nuvio.tv.ui.screens.history.HistoryScreen
 import com.nuvio.tv.ui.screens.player.PlayerExitReason
 import com.nuvio.tv.ui.screens.player.PlayerScreen
 import com.nuvio.tv.ui.screens.player.PostPlayRecommendation
 import com.nuvio.tv.ui.screens.player.playerBackOpensCurrentEpisodeStreams
 import com.nuvio.tv.ui.screens.party.PartyScreen
 import com.nuvio.tv.ui.screens.plugin.PluginScreen
-import com.nuvio.tv.ui.screens.search.DiscoverScreen
 import com.nuvio.tv.ui.screens.search.SearchScreen
 import com.nuvio.tv.ui.screens.settings.AboutScreen
 import com.nuvio.tv.ui.screens.settings.LayoutSettingsScreen
@@ -74,6 +78,8 @@ import com.nuvio.tv.ui.screens.cast.CastDetailScreen
 import com.nuvio.tv.ui.screens.profile.ProfileSelectionMode
 import com.nuvio.tv.ui.screens.profile.ProfileSelectionScreen
 import com.nuvio.tv.ui.screens.tmdb.TmdbEntityBrowseScreen
+import com.nuvio.tv.ui.screens.tmdb.DiscoverBrowseScreen
+import com.nuvio.tv.ui.screens.tmdb.DiscoverPresets
 import com.nuvio.tv.ui.screens.home.HeroBackdropState
 
 @Composable
@@ -104,11 +110,27 @@ fun NuvioNavHost(
             LocalViewModelStoreOwner provides navViewModelStoreOwner,
             com.nuvio.tv.ui.components.LocalPlayPoster provides playPoster
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            // App-wide edge-to-edge: screens without their own inset handling get
+            // system-bar padding at this level. Home, Detail and Player draw
+            // full-bleed and manage their own top inset (or none).
+            val currentBackStackEntry by navController.currentBackStackEntryAsState()
+            val currentRoutePattern = currentBackStackEntry?.destination?.route.orEmpty()
+            val drawsFullBleed = currentRoutePattern == Screen.Home.route ||
+                currentRoutePattern.startsWith("detail/") ||
+                currentRoutePattern.startsWith("player/") ||
+                currentRoutePattern.startsWith("stream/")
+            // Full-bleed app background: paints the status-bar strip area so it
+            // matches the screens (no black strip) while content pads itself.
+            Box(modifier = Modifier.fillMaxSize().background(NuvioTheme.colors.Background)) {
                 LocalBackgroundTrailerController.current?.let { controller ->
                     BackgroundTrailerLayer(controller = controller)
                 }
-                PlaybackNavHost(navController, startDestination, hideBuiltInHeaders, discoverIsRoot)
+                Box(
+                    modifier = if (drawsFullBleed) Modifier.fillMaxSize()
+                    else Modifier.fillMaxSize().safeDrawingPadding()
+                ) {
+                    PlaybackNavHost(navController, startDestination, hideBuiltInHeaders, discoverIsRoot)
+                }
             }
         }
     }
@@ -169,14 +191,14 @@ private fun PlaybackNavHost(
                 episodeName = media.episodeTitle,
                 contentId = media.metaId,
                 contentName = media.title,
-                manualSelection = true
+                manualSelection = false
             )
         )
     }
 
     val cinema = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
     val libraryPages = remember {
-        setOf(Screen.Library.route, Screen.Calendar.route, Screen.Discover.route)
+        setOf(Screen.Library.route, Screen.Calendar.route, Screen.Discover.route, Screen.History.route)
     }
     fun sidebarSwap(from: String, to: String): Boolean {
         fun root(route: String) = route in libraryPages || route == Screen.Home.route || route == Screen.LiveTv.route ||
@@ -184,6 +206,7 @@ private fun PlaybackNavHost(
         return cinema && root(from) && root(to) && (from in libraryPages || to in libraryPages)
     }
     val cardExpand = rememberCardExpand(navController, cinema)
+    val tvSmooth = com.nuvio.tv.ui.mobile.isTvFlavorBuild
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -199,6 +222,10 @@ private fun PlaybackNavHost(
                 EnterTransition.None
             } else if (sidebarSwap(from, to)) {
                 fadeIn(CinemaTokens.libraryFade)
+            } else if (tvSmooth && (from.startsWith("player/") || to.startsWith("player/"))) {
+                fadeIn(tween(350)) + androidx.compose.animation.scaleIn(tween(350), initialScale = 0.985f)
+            } else if (tvSmooth) {
+                fadeIn(tween(320, delayMillis = 40)) + androidx.compose.animation.scaleIn(tween(320, delayMillis = 40), initialScale = 0.99f)
             } else if (cinema && (from.startsWith("player/") || to.startsWith("player/"))) {
                 fadeIn(CinemaTokens.playerFade)
             } else {
@@ -218,6 +245,10 @@ private fun PlaybackNavHost(
                 fadeOut(tween(durationMillis = 1, delayMillis = 360))
             } else if (sidebarSwap(from, to)) {
                 fadeOut(CinemaTokens.libraryFade)
+            } else if (tvSmooth && (from.startsWith("player/") || to.startsWith("player/"))) {
+                fadeOut(tween(260))
+            } else if (tvSmooth) {
+                fadeOut(tween(190))
             } else if (cinema && (from.startsWith("player/") || to.startsWith("player/"))) {
                 fadeOut(CinemaTokens.playerFade)
             } else if (isLeavingFramedHeroTrailer()) {
@@ -238,6 +269,10 @@ private fun PlaybackNavHost(
                 EnterTransition.None
             } else if (sidebarSwap(from, to)) {
                 fadeIn(CinemaTokens.libraryFade)
+            } else if (tvSmooth && (from.startsWith("player/") || to.startsWith("player/"))) {
+                fadeIn(tween(350)) + androidx.compose.animation.scaleIn(tween(350), initialScale = 0.985f)
+            } else if (tvSmooth) {
+                fadeIn(tween(320, delayMillis = 40)) + androidx.compose.animation.scaleIn(tween(320, delayMillis = 40), initialScale = 0.99f)
             } else if (cinema && (from.startsWith("player/") || to.startsWith("player/"))) {
                 fadeIn(CinemaTokens.playerFade)
             } else {
@@ -255,6 +290,8 @@ private fun PlaybackNavHost(
             } else {
                 when {
                     cardExpand.path?.connects(initialState, targetState) == true -> fadeOut(tween(450), targetAlpha = 1f)
+                    tvSmooth && (from.startsWith("player/") || to.startsWith("player/")) -> fadeOut(tween(260))
+                    tvSmooth -> fadeOut(tween(190))
                     cinema && (from.startsWith("player/") || to.startsWith("player/")) -> fadeOut(CinemaTokens.playerFade)
                     sidebarSwap(from, to) -> fadeOut(CinemaTokens.libraryFade)
                     else -> pageExit(cinema)
@@ -389,6 +426,10 @@ private fun PlaybackNavHost(
                 },
                 onNavigateToCatalogSeeAll = { catalogId, addonId, type ->
                     navController.navigate(Screen.CatalogSeeAll.createRoute(catalogId, addonId, type))
+                },
+                onOpenTmdbBrowse = { source ->
+                    DiscoverPresets.set(source)
+                    navController.navigate(Screen.Discover.route)
                 },
                 onNavigateToFolderDetail = { collectionId, folderId ->
                     navController.navigate(Screen.FolderDetail.createRoute(collectionId, folderId))
@@ -1420,21 +1461,48 @@ private fun PlaybackNavHost(
                         Screen.CatalogSeeAll.createRoute(catalogId, addonId, type, fromSearch = true)
                     )
                 },
-                onOpenDiscover = { navController.navigate(Screen.Discover.route) }
             )
         }
 
         rootComposable(Screen.Discover.route, withInset = discoverIsRoot) {
-            DiscoverScreen(
-                showBuiltInHeader = !hideBuiltInHeaders && !(cinema && discoverIsRoot),
-                onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
+            DiscoverBrowseScreen(
+                onNavigateToDetail = { itemId, itemType, _ ->
                     val heroBackdrop = HeroBackdropState.consumeAndClear()
                     navController.navigate(
                         Screen.Detail.createRoute(
                             itemId = itemId,
                             itemType = itemType,
-                            addonBaseUrl = addonBaseUrl,
+                            addonBaseUrl = "",
                             heroBackdropUrl = heroBackdrop
+                        )
+                    )
+                },
+                onPlayLiveChannel = { channel ->
+                    navController.navigate(
+                        if (channel.type.equals("channel", true)) {
+                            Screen.Detail.createRoute(channel.id, channel.type, channel.addonBaseUrl)
+                        } else {
+                            Screen.Stream.createRoute(
+                                videoId = channel.id,
+                                contentType = channel.type,
+                                title = channel.name,
+                                poster = channel.logo,
+                                logo = channel.logo,
+                                contentId = channel.id,
+                                contentName = channel.name
+                            )
+                        }
+                    )
+                },
+                onPlayDirectUrl = { url, title, logo ->
+                    navController.navigate(
+                        Screen.Player.createRoute(
+                            streamUrl = url,
+                            title = title,
+                            logo = logo,
+                            poster = logo,
+                            contentType = "tv",
+                            contentName = title
                         )
                     )
                 }
@@ -1459,6 +1527,18 @@ private fun PlaybackNavHost(
                                 contentName = channel.name
                             )
                         }
+                    )
+                },
+                onPlayDirectUrl = { url, title, logo ->
+                    navController.navigate(
+                        Screen.Player.createRoute(
+                            streamUrl = url,
+                            title = title,
+                            logo = logo,
+                            poster = logo,
+                            contentType = "tv",
+                            contentName = title
+                        )
                     )
                 }
             )
@@ -1510,6 +1590,15 @@ private fun PlaybackNavHost(
                             cloudSessionToken = info.sessionToken
                         )
                     )
+                }
+            )
+        }
+
+        rootComposable(Screen.History.route) {
+            HistoryScreen(
+                showBuiltInHeader = !hideBuiltInHeaders,
+                onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
+                    navController.navigate(Screen.Detail.createRoute(itemId, itemType, addonBaseUrl))
                 }
             )
         }
@@ -1656,7 +1745,11 @@ private fun PlaybackNavHost(
                     val heroBackdrop = HeroBackdropState.consumeAndClear()
                     navController.navigate(Screen.Detail.createRoute(itemId, itemType, addonBaseUrl, heroBackdropUrl = heroBackdrop))
                 },
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenTmdbBrowse = { source ->
+                    DiscoverPresets.set(source)
+                    navController.navigate(Screen.Discover.route)
+                }
             )
         }
 
@@ -1787,6 +1880,7 @@ private fun PlaybackNavHost(
                 }
             )
         }
+
     }
 }
 

@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.home
 
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -111,6 +113,7 @@ fun GridHomeContent(
     onContinueWatchingPlayManually: (ContinueWatchingItem) -> Unit = {},
     showContinueWatchingManualPlayOption: Boolean = false,
     onNavigateToCatalogSeeAll: (String, String, String) -> Unit,
+    onOpenTmdbBrowse: (com.nuvio.tv.domain.model.TmdbCollectionSource) -> Unit = {},
     onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
     onRemoveContinueWatching: (String, Int?, Int?, Boolean) -> Unit,
     onMarkContinueWatchingWatched: (ContinueWatchingItem) -> Unit = {},
@@ -123,6 +126,7 @@ fun GridHomeContent(
     onFocusedRowKeyChanged: (String?) -> Unit = {},
     scrollToTopTrigger: Int = 0
 ) {
+    val tmdbBrowseTitle = stringResource(com.nuvio.tv.R.string.app_name)
     val gridState = rememberLazyGridState(
         initialFirstVisibleItemIndex = gridFocusState.verticalScrollIndex,
         initialFirstVisibleItemScrollOffset = gridFocusState.verticalScrollOffset
@@ -444,6 +448,7 @@ fun GridHomeContent(
             columns = GridCells.Adaptive(minSize = gridColumnMinSize),
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .onFocusChanged {
                     contentHasFocus.value = it.hasFocus
                 }
@@ -465,7 +470,7 @@ fun GridHomeContent(
                 start = NuvioTheme.spacing.xxxl,
                 end = NuvioTheme.spacing.xl,
                 top = topPadding,
-                bottom = NuvioTheme.spacing.xxl
+                bottom = NuvioTheme.spacing.xxl + if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) 88.dp else 0.dp
             ),
             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
@@ -532,7 +537,7 @@ fun GridHomeContent(
             }
 
             // Emit Continue Watching as a dedicated item
-            if (continueWatchingItems.isNotEmpty()) {
+            if (continueWatchingItems.isNotEmpty() || isTvFlavorBuild) {
                 item(
                     key = "continue_watching",
                     span = { GridItemSpan(maxLineSpan) },
@@ -594,7 +599,16 @@ fun GridHomeContent(
                         cardStyle = uiState.continueWatchingCardStyle,
                         cornerRadius = posterCardStyle.cornerRadius,
                         posterCardWidth = posterCardStyle.width,
-                        posterCardHeight = posterCardStyle.height
+                        posterCardHeight = posterCardStyle.height,
+                        showBrowseCard = false,
+                        onBrowseClick = {
+                            onOpenTmdbBrowse(
+                                com.nuvio.tv.domain.model.TmdbCollectionSource(
+                                    com.nuvio.tv.domain.model.TmdbCollectionSourceType.DISCOVER,
+                                    tmdbBrowseTitle
+                                )
+                            )
+                        },
                     )
                 }
             }

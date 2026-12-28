@@ -8,6 +8,9 @@ import com.nuvio.tv.core.sync.CollectionSyncService
 import com.nuvio.tv.data.local.CollectionsDataStore
 import com.nuvio.tv.data.local.ValidationResult
 import com.nuvio.tv.domain.model.Collection
+import com.nuvio.tv.domain.model.CollectionFolder
+import com.nuvio.tv.domain.model.FolderViewMode
+import com.nuvio.tv.domain.model.tmdbDiscoverPresetSources
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -64,6 +67,35 @@ class CollectionManagementViewModel @Inject constructor(
                     it.copy(collections = resolved, isLoading = false)
                 }
             }
+        }
+    }
+
+    /**
+     * Adds the pinned "Discover" pack: one folder whose rows are all
+     * TMDB-filtered shelves (popular/top-rated, genres, anime, studios,
+     * networks), rendered in ROWS mode like a streaming home page.
+     * No-op when the pack is already present.
+     */
+    fun addTmdbDiscoverPack() {
+        val title = context.getString(R.string.collections_tmdb_pack_title)
+        if (_uiState.value.collections.any { it.title == title }) return
+        viewModelScope.launch {
+            collectionsDataStore.addCollection(
+                Collection(
+                    id = collectionsDataStore.generateId(),
+                    title = title,
+                    pinToTop = true,
+                    viewMode = FolderViewMode.ROWS,
+                    showAllTab = false,
+                    folders = listOf(
+                        CollectionFolder(
+                            id = collectionsDataStore.generateId(),
+                            title = title,
+                            sources = tmdbDiscoverPresetSources.map { it.second }
+                        )
+                    )
+                )
+            )
         }
     }
 

@@ -1,10 +1,10 @@
 <div align="center">
 
-# Nuvio TV Cinema
+# Mubi TV
 
-An unofficial fork of [Nuvio TV](https://github.com/NuvioMedia/NuvioTV) with a cinema-style interface for Android TV, inspired by the Apple TV app.
+Movies and series streaming for Android TV, by the Mubi TV team.
 
-[Download the latest APK](https://github.com/gadgetcue/NuvioTV-Cinema/releases/latest) · [Changelog](CHANGELOG.md)
+[Changelog](CHANGELOG.md)
 
 </div>
 
@@ -12,28 +12,18 @@ An unofficial fork of [Nuvio TV](https://github.com/NuvioMedia/NuvioTV) with a c
 
 | Home | Details |
 | --- | --- |
-| ![Home](docs/mockups/tv-home.png) | ![Details](docs/mockups/tv-detail.png) |
-| ![Sidebar](docs/mockups/tv-sidebar.png) | ![Search](docs/mockups/tv-search.png) |
-| ![Home rows](docs/mockups/tv-home-rows.png) | ![Settings](docs/mockups/tv-settings.png) |
+| ![Home](docs/mockups/mubitv-home.png) | ![Details](docs/mockups/mubitv-details.png) |
+| ![Player](docs/mockups/mubitv-player.png) | ![Search](docs/mockups/mubitv-search.png) |
+| ![Servers](docs/mockups/mubitv-sources.png) | ![Settings](docs/mockups/mubitv-settings.png) |
 
-### Mockups
+Screen mockups created for Mubi TV.
 
-Apple TV-inspired mockups built from the latest app screenshots (based on Nuvio TV, GPL-3.0).
+## Features
 
-![Cinema TV mockup](docs/mockups/banners/nuviotv-tv-mockup-cinema.png)
-
-![Cinema banner](docs/mockups/banners/nuviotv-telegram-banner-cinema-1280x720.png)
-
-| | | |
-| --- | --- | --- |
-| ![1](docs/mockups/social/nuviotv-ig-01.png)<br>Cinema home with full-bleed hero | ![2](docs/mockups/social/nuviotv-ig-02.png) | ![3](docs/mockups/social/nuviotv-ig-03.png) |
-| ![4](docs/mockups/social/nuviotv-ig-04.png) | ![5](docs/mockups/social/nuviotv-ig-05.png) | ![6](docs/mockups/social/nuviotv-ig-06.png) |
-
-Light versions: [docs/mockups/social](docs/mockups/social) (`nuviotv-ig-light-*`).
-
-## What the fork adds
-
-- Cinema View: full-screen hero, glass surfaces and spring-based focus motion.
+- Cinema-style interface: full-screen hero, glass surfaces and spring-based focus motion.
+- Smart auto stream selection: picks the best regex-matched stream within your quality and size limits, with a grace window for slower servers. Manual selection is always available.
+- Half-screen player on touch devices, with a bottom-section server picker.
+- Search history with long-press delete and clear-all.
 - Redesigned detail, search, sources, settings and player screens.
 - Lighter drawing and a 64 MiB disk cache limit for low-memory TVs.
 
@@ -47,7 +37,7 @@ Bring your own sources. The app ships with no content.
 | `armeabi-v7a` | 32-bit TVs, all languages |
 | `arm64-v8a` | 64-bit TVs, all languages |
 
-The package name is `com.nuvio.tv` and the builds are signed with this fork's own key. Uninstall any other app with that package name first. The in-app updater is off.
+The package name is `com.nuvio.tv` and the builds are signed with the Mubi TV key. Uninstall any other app with that package name first. The in-app updater is off.
 
 ## Build from source
 
@@ -59,13 +49,8 @@ Copy `local.example.properties` to `local.properties`, fill in your own values, 
 
 ## Credits
 
-- Cinema fork by [@gadgetcue](https://github.com/gadgetcue).
-- Nuvio TV and everything it is built on is the work of [NuvioMedia and its contributors](https://github.com/NuvioMedia/NuvioTV/graphs/contributors).
-
-- The design is inspired by the Apple TV app. This project is not affiliated with Apple.
-
-Please report problems with this fork here, not to NuvioMedia.
+- Made by the Mubi TV team.
 
 ## License
 
-[GNU General Public License v3.0](LICENSE), the same as the original.
+[GNU General Public License v3.0](LICENSE).

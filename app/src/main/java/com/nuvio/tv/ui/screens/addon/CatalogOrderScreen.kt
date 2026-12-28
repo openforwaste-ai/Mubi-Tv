@@ -14,6 +14,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -36,13 +39,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -50,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.Border
@@ -142,10 +156,17 @@ fun CatalogOrderScreen(
 
             else -> {
                 val reorderScrollState = rememberScrollState()
+                val reorderScope = rememberCoroutineScope()
+                var touchDragging by remember { mutableStateOf(false) }
+                var viewportHeightPx by remember { mutableIntStateOf(0) }
                 val movingItem = uiState.movingKey?.let { movingKey ->
                     uiState.items.firstOrNull { it.key == movingKey }
                 }
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onSizeChanged { viewportHeightPx = it.height }
+                ) {
                 TvReorderList(
                     items = uiState.items,
                     key = { it.key },
@@ -172,12 +193,21 @@ fun CatalogOrderScreen(
                     },
                     useHeaderAwareBringIntoView = true,
                     scrollToTopOnEdgeItem = true,
+                    userScrollEnabled = !touchDragging,
+                    // This screen drives live drag from its grip
+                    // button; the generic row long-press drag in
+                    // TvReorderList would double-step if both ran.
+                    touchDragEnabled = false,
                 ) { item, isMoving, onStartMove, onConfirmMove ->
                     CatalogOrderCard(
                         item = item,
                         isMoving = isMoving,
                         onStartMove = onStartMove,
                         onConfirmMove = onConfirmMove,
+                        onMoveStep = { direction -> viewModel.moveDuringDrag(item.key, direction) != null },
+                        viewportHeightPx = viewportHeightPx,
+                        onDragActiveChange = { active -> touchDragging = active },
+                        onEdgeScroll = { dy -> reorderScope.launch { reorderScrollState.animateScrollBy(dy) } },
                         onPinnedMoveAttempt = {
                             pinnedNoticeMessage = pinToMoveNotice
                             pinnedNoticeNonce++
@@ -324,6 +354,10 @@ private fun CatalogOrderCard(
     isMoving: Boolean,
     onStartMove: () -> Unit,
     onConfirmMove: () -> Unit,
+    onMoveStep: (Int) -> Boolean,
+    viewportHeightPx: Int,
+    onDragActiveChange: (Boolean) -> Unit,
+    onEdgeScroll: (Float) -> Unit,
     onPinnedMoveAttempt: () -> Unit,
     onToggleEnabled: () -> Unit,
     actionsEnabled: Boolean,
@@ -342,9 +376,27 @@ private fun CatalogOrderCard(
     } else {
         null
     }
+    // Free touch drag on the grip: press and drag the row anywhere;
+    // crossing one row height steps the draft order by one, release
+    // confirms. Tap still toggles move mode for D-pad users.
+    val dragDensity = LocalDensity.current
+    val gripScope = rememberCoroutineScope()
+    var cardHeightPx by remember { mutableIntStateOf(0) }
+    var gripWindowTopPx by remember { mutableFloatStateOf(0f) }
+    var totalDragPx by remember { mutableFloatStateOf(0f) }
+    var dragStepsApplied by remember { mutableIntStateOf(0) }
+    var dragVisualPx by remember { mutableFloatStateOf(0f) }
+    var dragMoved by remember { mutableStateOf(false) }
+    var suppressGripClick by remember { mutableStateOf(false) }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            // While grip-dragging, the tile follows the finger between
+            // slot swaps (remainder past the applied steps); the list
+            // itself animates the slot change underneath.
+            .offset { IntOffset(0, dragVisualPx.roundToInt()) }
+            .onSizeChanged { cardHeightPx = it.height },
         colors = CardDefaults.cardColors(containerColor = cardColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         shape = RoundedCornerShape(NuvioTheme.radii.md),
@@ -463,8 +515,100 @@ private fun CatalogOrderCard(
                     }
                 } else {
                     Button(
-                        onClick = if (isMoving) onConfirmMove else onStartMove,
+                        onClick = {
+                            if (suppressGripClick) {
+                                suppressGripClick = false
+                            } else if (isMoving) {
+                                onConfirmMove()
+                            } else {
+                                onStartMove()
+                            }
+                        },
                         enabled = isMoving || (item.canMove && actionsEnabled),
+                        modifier = Modifier
+                            .onGloballyPositioned { gripWindowTopPx = it.positionInWindow().y }
+                            .pointerInput(item.key) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        totalDragPx = 0f
+                                        dragStepsApplied = 0
+                                        dragVisualPx = 0f
+                                        dragMoved = false
+                                        suppressGripClick = false
+                                        onDragActiveChange(true)
+                                        if (!isMoving) onStartMove()
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val spacingPx = with(dragDensity) {
+                                            NuvioTheme.spacing.lg.roundToPx().toFloat()
+                                        }
+                                        val stepPx = (if (cardHeightPx > 0) {
+                                            cardHeightPx.toFloat()
+                                        } else {
+                                            with(dragDensity) { 72.dp.roundToPx().toFloat() }
+                                        }) + spacingPx
+                                        totalDragPx += dragAmount.y
+                                        // Swap slots when the dragged
+                                        // tile's center crosses into the
+                                        // next slot (half-row thresholds),
+                                        // and keep the tile stuck to the
+                                        // finger between swaps via
+                                        // dragVisualPx (card offset above).
+                                        var stepped = false
+                                        while (totalDragPx >= (dragStepsApplied + 0.5f) * stepPx) {
+                                            if (!onMoveStep(1)) break
+                                            dragStepsApplied++
+                                            stepped = true
+                                        }
+                                        while (totalDragPx <= (dragStepsApplied - 0.5f) * stepPx) {
+                                            if (!onMoveStep(-1)) break
+                                            dragStepsApplied--
+                                            stepped = true
+                                        }
+                                        dragVisualPx = totalDragPx - dragStepsApplied * stepPx
+                                        if (stepped) {
+                                            dragMoved = true
+                                            suppressGripClick = true
+                                        }
+                                        if (viewportHeightPx > 0) {
+                                            val edgePx = with(dragDensity) {
+                                                96.dp.roundToPx().toFloat()
+                                            }
+                                            val gripY = gripWindowTopPx + change.position.y
+                                            if (gripY > viewportHeightPx - edgePx && dragAmount.y > 0f) {
+                                                onEdgeScroll(dragAmount.y)
+                                            } else if (gripY < edgePx && dragAmount.y < 0f) {
+                                                onEdgeScroll(dragAmount.y)
+                                            }
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        onDragActiveChange(false)
+                                        totalDragPx = 0f
+                                        dragStepsApplied = 0
+                                        dragVisualPx = 0f
+                                        if (dragMoved) onConfirmMove()
+                                        dragMoved = false
+                                        gripScope.launch {
+                                            delay(300)
+                                            suppressGripClick = false
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        onDragActiveChange(false)
+                                        totalDragPx = 0f
+                                        dragStepsApplied = 0
+                                        dragVisualPx = 0f
+                                        if (dragMoved) onConfirmMove()
+                                        dragMoved = false
+                                        gripScope.launch {
+                                            delay(300)
+                                            suppressGripClick = false
+                                        }
+                                    }
+                                )
+                            },
                         colors = if (isMoving) {
                             ButtonDefaults.colors(
                                 containerColor = NuvioTheme.colors.Secondary,

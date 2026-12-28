@@ -11,6 +11,8 @@ data class PluginUiState(
     val groupStreamsByRepository: Boolean = false,
     val repositories: List<PluginRepository> = emptyList(),
     val scrapers: List<ScraperInfo> = emptyList(),
+    val repositoryColorIndices: Map<String, Int> = emptyMap(),
+    val showDisabledRepositoryIds: List<String> = emptyList(),
     val isLoading: Boolean = false,
     val isAddingRepo: Boolean = false,
     val isTesting: Boolean = false,
@@ -49,6 +51,7 @@ sealed interface PluginUiEvent {
     data class ToggleScraper(val scraperId: String, val enabled: Boolean) : PluginUiEvent
     data class ToggleAllScrapersForRepo(val repoId: String, val enabled: Boolean) : PluginUiEvent
     data class TestScraper(val scraperId: String) : PluginUiEvent
+    data class SetRepositoryShowDisabled(val repoId: String, val showDisabled: Boolean) : PluginUiEvent
     data class SetPluginsEnabled(val enabled: Boolean) : PluginUiEvent
     data class SetGroupStreamsByRepository(val enabled: Boolean) : PluginUiEvent
     object ClearTestResults : PluginUiEvent

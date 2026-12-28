@@ -108,6 +108,16 @@ import coil3.request.allowRgb565
 import coil3.request.crossfade
 import coil3.request.transformations
 import com.nuvio.tv.R
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.GridCells
 import com.nuvio.tv.core.tracking.TrackingMediaReference
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.Video
@@ -134,6 +144,7 @@ import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import com.nuvio.tv.ui.util.SmoothDownscaleTransformation
 import com.nuvio.tv.ui.util.rememberLongPressKeyTracker
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 
 private const val EPISODE_CARD_CONTENT_TYPE = "episode_card"
 private const val EPISODE_SCROLL_REPEAT_THROTTLE_MS = 80L
@@ -357,7 +368,7 @@ private fun SeasonTab(
             shape = tabShape
         )
     )
-    val tabScale = CardDefaults.scale(focusedScale = 1.0f)
+    val tabScale = CardDefaults.scale(focusedScale = if (isTvFlavorBuild) 1.12f else 1.0f)
     val textSecondary = NuvioTheme.extendedColors.textSecondary
     var isFocused by remember { mutableStateOf(false) }
     var longPressTriggered by remember { mutableStateOf(false) }
@@ -375,7 +386,7 @@ private fun SeasonTab(
     )
     val textColor by animateColorAsState(
         targetValue = when {
-            isFocused -> if (cinema) CinemaTokens.TextOnLight else NuvioTheme.colors.OnSecondary
+            isFocused -> if (isTvFlavorBuild) Color.Black else if (cinema) CinemaTokens.TextOnLight else NuvioTheme.colors.OnSecondary
             isSelected -> NuvioTheme.colors.TextPrimary
             cinema -> Color.White.copy(alpha = 0.42f)
             else -> textSecondary
@@ -448,7 +459,7 @@ private fun SeasonTab(
             shape = CardDefaults.shape(shape = tabShape),
             colors = CardDefaults.colors(
                 containerColor = containerColor,
-                focusedContainerColor = if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary
+                focusedContainerColor = if (isTvFlavorBuild) Color.White else if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary
             ),
             border = if (isPosterMode && isSelected && !rowHasFocus) selectedPosterTabBorder else tabBorder,
             scale = tabScale
@@ -578,7 +589,22 @@ fun EpisodesRow(
      */
     isInteractive: Boolean = true
 ) {
-    val dedupedEpisodes = remember(episodes) { episodes.distinctBy { it.id } }
+    // AniLife-style touch controls: newest/oldest sort + numbers grid.
+    var sortNewestFirst by remember { mutableStateOf(false) }
+    var gridMode by remember { mutableStateOf(false) }
+    val dedupedEpisodes = remember(episodes, sortNewestFirst) {
+        val distinct = episodes.distinctBy { it.id }
+        if (sortNewestFirst) distinct.reversed() else distinct
+    }
+    // Sort applies to the data itself (dedupedEpisodes above): the
+    // row/grid always lay out in display order with a normal layout.
+    // reverseLayout was tried instead, but it anchors index 0 at the
+    // far edge, so toggling showed the tail window of the season.
+    // The lazy layout also re-anchors scroll by item key when the
+    // items reorder (following the previously first-visible episode
+    // to its new position at the far end), so the toggle handler
+    // captures the numeric index/offset and the effect below
+    // restores them after the flip — the row stays where it was.
     var focusedEpisodeId by remember { mutableStateOf<String?>(null) }
     var optionsEpisode by remember { mutableStateOf<Video?>(null) }
     val isOverlayOpen = optionsEpisode != null
@@ -599,11 +625,40 @@ fun EpisodesRow(
         initialFirstVisibleItemIndex = initialEpisodeIndex,
         prefetchStrategy = rowPrefetchStrategy
     )
-    val episodeWindowIds = remember(dedupedEpisodes) { dedupedEpisodes.map { it.id } }
+    val gridState = rememberLazyGridState()
+    // (firstVisibleItemIndex, firstVisibleItemScrollOffset) captured
+    // by the sort toggle just before the order flips; restored by
+    // the effect below once the flipped list has laid out.
+    var pendingSortRestore by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var pendingGridSortRestore by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    LaunchedEffect(sortNewestFirst) {
+        val rowRestore = pendingSortRestore
+        val gridRestore = pendingGridSortRestore
+        pendingSortRestore = null
+        pendingGridSortRestore = null
+        val count = dedupedEpisodes.size
+        if (count == 0) return@LaunchedEffect
+        if (rowRestore != null && !gridMode) {
+            val (index, offset) = rowRestore
+            lazyListState.scrollToItem(index.coerceIn(0, count - 1), offset)
+        }
+        if (gridRestore != null && gridMode) {
+            val (index, offset) = gridRestore
+            gridState.scrollToItem(index.coerceIn(0, count - 1), offset)
+        }
+    }
+    // Ascending (sort-independent) ids: when the sort toggle reverses
+    // the row, the window keeper must not treat it as a new window and
+    // scroll to keep the anchored episode first-visible (which, in
+    // reversed order, slides the row all the way to the end).
+    val episodeWindowIds = remember(episodes) { episodes.distinctBy { it.id }.map { it.id } }
     lazyListState.keepDetailRowWindow(
         itemIds = episodeWindowIds,
         lazyKeyAt = { index -> dedupedEpisodes.getOrNull(index)?.id },
-        resetKey = windowResetKey
+        // A sort toggle only reverses the displayed order: discard the
+        // anchored episode instead of scrolling to keep it first-visible
+        // (which slides the row to the far end in reversed order).
+        resetKey = listOfNotNull(windowResetKey, "sort-$sortNewestFirst").joinToString("|")
     )
     var lastHorizontalKeyRepeatTime by remember { mutableStateOf(0L) }
     val episodeIds = remember(dedupedEpisodes) { dedupedEpisodes.mapTo(mutableSetOf()) { it.id } }
@@ -613,7 +668,11 @@ fun EpisodesRow(
         }
     }
 
-    LaunchedEffect(restoreFocusToken, restoreEpisodeId, dedupedEpisodes) {
+    // Keyed on the sort-independent episode ids (structural equality) so
+    // a sort toggle — or a parent recomposition handing us a fresh list
+    // instance — does not re-run the restore scroll into the reversed
+    // list's tail.
+    LaunchedEffect(restoreFocusToken, restoreEpisodeId, episodeWindowIds) {
         if (restoreFocusToken <= 0 || restoreEpisodeId.isNullOrBlank()) return@LaunchedEffect
         if (dedupedEpisodes.none { it.id == restoreEpisodeId }) {
             if (dedupedEpisodes.isEmpty()) return@LaunchedEffect
@@ -640,7 +699,7 @@ fun EpisodesRow(
         onRestoreFocusHandled()
     }
 
-    LaunchedEffect(scrollToEpisodeId, dedupedEpisodes) {
+    LaunchedEffect(scrollToEpisodeId, episodeWindowIds) {
         if (scrollToEpisodeId.isNullOrBlank()) return@LaunchedEffect
         val index = dedupedEpisodes.indexOfFirst { it.id == scrollToEpisodeId }
         if (index < 0) return@LaunchedEffect
@@ -650,7 +709,7 @@ fun EpisodesRow(
     }
 
     var anchorPlaced by remember { mutableStateOf(false) }
-    LaunchedEffect(dedupedEpisodes) {
+    LaunchedEffect(episodeWindowIds) {
         if (anchorPlaced) return@LaunchedEffect
         if (!restoreEpisodeId.isNullOrBlank() || !scrollToEpisodeId.isNullOrBlank()) {
             anchorPlaced = true
@@ -671,6 +730,130 @@ fun EpisodesRow(
     }
 
     val endKey = RtlKeyUtils.endDpadKey(isRtlLayout())
+    // Touch devices get AniLife-style episode controls in BOTH layouts:
+    // count, newest/oldest sort toggle, and a numbers grid so a whole
+    // season can be browsed on one screen. (Previously gated on
+    // !cinema, which hid them on the cinema-style series page used on
+    // phones.) Leanback TV keeps the plain row.
+    val touchControls = com.nuvio.tv.ui.mobile.isTouchDevice() || com.nuvio.tv.ui.mobile.isTvFlavorBuild
+    // Column: this section is hosted in a Box by the detail screen, so
+    // the controls/grid/row must stack inside their own Column —
+    // siblings emitted straight into the Box overlapped, with the
+    // cards drawn over (hiding) the controls.
+    Column {
+    if (touchControls && dedupedEpisodes.isNotEmpty()) {
+        var sortChipFocused by remember { mutableStateOf(false) }
+        var gridChipFocused by remember { mutableStateOf(false) }
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = cardMetrics.rowHorizontalPadding, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = androidx.compose.ui.res.pluralStringResource(
+                    R.plurals.calendar_episode_count, dedupedEpisodes.size, dedupedEpisodes.size
+                ),
+                color = NuvioTheme.colors.TextSecondary,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f)
+            )
+            Box(
+                Modifier.clip(RoundedCornerShape(10.dp))
+                    .background(if (isTvFlavorBuild && sortChipFocused) Color.White else NuvioTheme.colors.SurfaceVariant)
+                    .onFocusChanged { sortChipFocused = it.isFocused }
+                    .clickable {
+                        // Capture the visible window before the flip so
+                        // the restore effect can put the row back at the
+                        // same numeric index once the order reverses.
+                        pendingSortRestore = lazyListState.firstVisibleItemIndex to
+                            lazyListState.firstVisibleItemScrollOffset
+                        pendingGridSortRestore = gridState.firstVisibleItemIndex to
+                            gridState.firstVisibleItemScrollOffset
+                        sortNewestFirst = !sortNewestFirst
+                    }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = if (sortNewestFirst) "\u2193 Newest" else "\u2191 Oldest",
+                    color = if (isTvFlavorBuild && sortChipFocused) Color.Black else NuvioTheme.colors.TextPrimary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Box(
+                Modifier.size(38.dp).clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (isTvFlavorBuild && gridChipFocused) Color.White
+                        else if (gridMode) NuvioTheme.colors.SurfaceVariant
+                        else NuvioTheme.colors.SurfaceVariant.copy(alpha = 0.55f)
+                    )
+                    .onFocusChanged { gridChipFocused = it.isFocused }
+                    .clickable { gridMode = !gridMode },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.Apps,
+                    contentDescription = "Episode numbers grid",
+                    tint = if (isTvFlavorBuild && gridChipFocused) Color.Black else NuvioTheme.colors.TextPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+    if (touchControls && gridMode) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(76.dp),
+            state = gridState,
+            modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp)
+                .padding(horizontal = cardMetrics.rowHorizontalPadding),
+            contentPadding = PaddingValues(vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(dedupedEpisodes, key = { "grid-" + it.id }) { episode ->
+                val seasonEp = episode.season?.let { s -> episode.episode?.let { e -> s to e } }
+                val progress = seasonEp?.let { episodeProgressMap[it] }
+                val isWatched = seasonEp?.let { watchedEpisodes.contains(it) } ?: false
+                val fraction = progress?.let { pr ->
+                    if (pr.duration > 0) (pr.position.toFloat() / pr.duration).coerceIn(0f, 1f) else 0f
+                } ?: 0f
+                var cellFocused by remember(episode.id) { mutableStateOf(false) }
+                Box(
+                    Modifier.clip(RoundedCornerShape(10.dp))
+                        .background(if (isTvFlavorBuild && cellFocused) Color.White else NuvioTheme.colors.SurfaceVariant)
+                        .onFocusChanged { cellFocused = it.isFocused }
+                        .combinedClickable(
+                            onClick = { if (canPlayEpisode(episode)) onEpisodeClick(episode) },
+                            onLongClick = { optionsEpisode = episode }
+                        )
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = episode.episode?.toString() ?: "?",
+                            color = if (isTvFlavorBuild && cellFocused) Color.Black else if (isWatched) NuvioTheme.colors.TextSecondary else NuvioTheme.colors.TextPrimary,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (fraction > 0f && !isWatched) {
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                Modifier.width(44.dp).height(3.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Color.Black.copy(alpha = 0.4f))
+                            ) {
+                                Box(
+                                    Modifier.fillMaxWidth(fraction).fillMaxHeight()
+                                        .background(Color(0xFFFFC107))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
     CompositionLocalProvider(
             LocalBringIntoViewSpec provides if (cinema) com.nuvio.tv.ui.screens.home.cinema.rememberCinemaRowSpec()
                 else LocalBringIntoViewSpec.current
@@ -776,6 +959,8 @@ fun EpisodesRow(
                 onFocusRestored = episodeOnFocusRestored
             )
         }
+    }
+    }
     }
     }
 
@@ -1052,7 +1237,7 @@ private fun EpisodeCard(
 
     val primaryColor = NuvioTheme.colors.Secondary
     val textPrimary = NuvioTheme.colors.TextPrimary
-    val focusRingBorder = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
+    val focusRingBorder = if (isTvFlavorBuild) BorderStroke(3.dp, Color.White) else NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
 
     LightweightCard(
         onClick = {

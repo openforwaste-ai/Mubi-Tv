@@ -19,6 +19,7 @@ internal enum class SettingsCategory(val group: SettingsRailGroup) {
     INTEGRATION(SettingsRailGroup.SERVICES),
     TRACKING(SettingsRailGroup.SERVICES),
     ADVANCED(SettingsRailGroup.SYSTEM),
+    BACKUP(SettingsRailGroup.SYSTEM),
     ABOUT(SettingsRailGroup.SYSTEM),
     DEBUG(SettingsRailGroup.SYSTEM),
     EXPERIENCE(SettingsRailGroup.SYSTEM)
@@ -33,7 +34,8 @@ internal fun visibleSettingsCategories(
     when (category) {
         SettingsCategory.ACCOUNT -> false
         SettingsCategory.PROFILES -> isPrimaryProfile
-        SettingsCategory.WATCH_PARTY -> isWatchPartyAvailable
+        // Watch Party section removed from settings.
+        SettingsCategory.WATCH_PARTY -> false
         SettingsCategory.DEBUG -> isDebugBuild && !isEssentialMode
         SettingsCategory.EXPERIENCE -> false
         else -> true

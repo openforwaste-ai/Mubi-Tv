@@ -10,6 +10,8 @@ import com.nuvio.engine.NuvioStream
 import com.nuvio.tv.R
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -31,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Singleton
 class TorrentService @Inject constructor(
@@ -41,6 +44,16 @@ class TorrentService @Inject constructor(
         private const val TAG = "TorrentService"
         private const val SAMPLE_INTERVAL_MS = 1_000L
         private const val STATS_INTERVAL_MS = 250L
+        // Bounded warm-metadata index (see recordWarmedTorrent).
+        private const val WARM_INDEX_PREFS = "torrent_metadata_warm_index"
+        private const val WARM_INDEX_KEY = "entries_v1"
+        private const val MAX_WARMED_TORRENTS = 120
+        // Warm-up slippage budgets: warming must never delay or
+        // destabilise playback, so it waits only briefly for the
+        // start mutex and abandons after a bounded total budget.
+        private const val PREFETCH_TOTAL_TIMEOUT_MS = 15_000L
+        private const val PREFETCH_LOCK_TIMEOUT_MS = 2_000L
+        private const val PREFETCH_LOCK_POLL_MS = 100L
     }
 
     private data class EngineConfigurationKey(
@@ -83,6 +96,128 @@ class TorrentService @Inject constructor(
     private var engineConfigurationKey: EngineConfigurationKey? = null
     private val knownTorrentIds = mutableSetOf<String>()
 
+    // Lowercase infohashes whose metadata fetch this process has
+    // already started (detail-page warming or a playback add) and
+    // that have not been pruned. Concurrent because the autoplay
+    // selector reads it from the UI thread while the engine adds
+    // torrents on IO. A warmed torrent's metadata wait is already
+    // partly or fully paid, so selection treats it as instant
+    // instead of demoting it behind direct streams.
+    private val metadataWarmedHashes: MutableSet<String> =
+        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
+    fun warmedInfoHashesSnapshot(): Set<String> = metadataWarmedHashes.toSet()
+
+    // Per-title warmed hashes (detail-page warming knows its title;
+    // the selector uses this to wait briefly for a warmed torrent
+    // of *this* title instead of locking a slow direct stream
+    // before the torrent answer has even landed in the pool).
+    private val warmedHashesByTitle: MutableMap<String, MutableSet<String>> =
+        ConcurrentHashMap<String, MutableSet<String>>()
+
+    private fun normalizeTitleKey(titleKey: String?): String? =
+        titleKey?.trim()?.lowercase()?.removePrefix("tmdb:")?.removePrefix("imdb:")
+            ?.takeIf { it.isNotBlank() }
+
+    private fun recordWarmedForTitle(titleKeys: List<String?>, canonicalHash: String) {
+        titleKeys.forEach { key ->
+            normalizeTitleKey(key)?.let { normalized ->
+                warmedHashesByTitle
+                    .computeIfAbsent(normalized) {
+                        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+                    } += canonicalHash
+            }
+        }
+    }
+
+    // Exact-key lookup on purpose: for series the caller passes the
+    // episode videoId ("tt123:1:2"), whose bucket holds only that
+    // episode's warmed hashes. Falling back to the series base id
+    // would arm the probe deferral with other episodes' hashes that
+    // can never appear in this episode's pool.
+    fun warmedInfoHashesForTitle(titleKey: String?): Set<String> =
+        normalizeTitleKey(titleKey)?.let { warmedHashesByTitle[it]?.toSet() } ?: emptySet()
+
+    // Bounded warm-metadata ledger for test-build prefetch. The
+    // metadata itself stays in the engine's binary resume files --
+    // already the compact form (piece hashes at 20 bytes each; a
+    // 2.4 GB file with 4 MB pieces is ~12 KB of hashes), and JSON
+    // would only inflate it. This JSON index (about 60 bytes per
+    // entry, capped at MAX_WARMED_TORRENTS) exists only because the
+    // engine exposes no list of warmed torrents: it records warmth
+    // order so the oldest entries can be pruned through the
+    // engine's own removeTorrent -- which drops the torrent and
+    // its resume data -- keeping total storage flat however many
+    // titles get warmed. Payload pieces are a separate,
+    // already-capped cache (the torrent cache-size setting);
+    // prefetch never prepares a stream.
+    private val warmIndexLock = Any()
+    private val warmIndex = LinkedHashMap<String, Long>()
+    private var warmIndexLoaded = false
+    private val warmIndexEntryRegex = Regex("\"h\":\"([0-9a-f]{40,64})\",\"t\":(\\d+)")
+
+    private suspend fun recordWarmedTorrent(canonicalHash: String) {
+        val pruned = mutableListOf<String>()
+        synchronized(warmIndexLock) {
+            val preferences = context.getSharedPreferences(WARM_INDEX_PREFS, Context.MODE_PRIVATE)
+            if (!warmIndexLoaded) {
+                warmIndexLoaded = true
+                parseWarmIndex(preferences.getString(WARM_INDEX_KEY, null))
+                    ?.let { warmIndex.putAll(it) }
+            }
+            warmIndex.remove(canonicalHash)
+            warmIndex[canonicalHash] = System.currentTimeMillis()
+            while (warmIndex.size > MAX_WARMED_TORRENTS) {
+                val oldest = warmIndex.entries.first().key
+                warmIndex.remove(oldest)
+                pruned += oldest
+            }
+            val serialized = warmIndex.entries.joinToString(",", "[", "]") { (hash, warmedAtMs) ->
+                "{\"h\":\"$hash\",\"t\":$warmedAtMs}"
+            }
+            preferences.edit().putString(WARM_INDEX_KEY, serialized).apply()
+        }
+        if (pruned.isNotEmpty()) {
+            deleteWarmResumeFiles(pruned)
+            // Prune through the engine itself: removeTorrent drops
+            // the torrent from the session together with its resume
+            // data. The file sweep above is only a belt-and-braces
+            // pass for anything the engine leaves behind. Never
+            // prune the torrent that is currently streaming.
+            val activeEngine = engine
+            for (hash in pruned) {
+                knownTorrentIds.remove(hash)
+                metadataWarmedHashes.remove(hash)
+                warmedHashesByTitle.values.forEach { it.remove(hash) }
+                if (activeEngine == null || hash == currentTorrentId) continue
+                runCatching { activeEngine.removeTorrent(hash) }
+                    .onFailure { error ->
+                        Log.w(
+                            TorrentDiagnosticTag,
+                            "prune warmed torrent failed: ${diagnosticMessage(error.message)}"
+                        )
+                    }
+            }
+        }
+    }
+
+    private fun parseWarmIndex(serialized: String?): Map<String, Long>? {
+        if (serialized.isNullOrBlank()) return null
+        return warmIndexEntryRegex.findAll(serialized)
+            .associate { it.groupValues[1] to (it.groupValues[2].toLongOrNull() ?: 0L) }
+    }
+
+    private fun deleteWarmResumeFiles(hashes: List<String>) {
+        runCatching {
+            val stateDirectory = File(context.noBackupFilesDir, "nuvio-engine/state")
+            val files = stateDirectory.listFiles() ?: return
+            files.filter { file ->
+                val name = file.name.lowercase()
+                hashes.any { name.contains(it) }
+            }.forEach { it.delete() }
+        }
+    }
+
     suspend fun startStream(
         infoHash: String,
         fileIdx: Int?,
@@ -91,6 +226,91 @@ class TorrentService @Inject constructor(
     ): String = withContext(Dispatchers.IO) {
         startMutex.withLock { startStreamLocked(infoHash, fileIdx, filename, trackers) }
     }
+
+    /**
+     * Test-build metadata warm-up: adds the torrent to the engine
+     * without starting playback, so the engine begins fetching its
+     * metadata (the multi-second step before any media flows) while
+     * the user is still on the detail page. A later [startStream]
+     * for the same hash reuses the torrent and its already-fetched
+     * metadata. Best-effort: failures are swallowed and a later
+     * start fetches metadata as usual. No-op (returns false) when
+     * P2P is disabled.
+     *
+     * Slippage contract -- warming is strictly lower priority than
+     * playback and must never fall apart the start path:
+     * - It waits only briefly for [startMutex] (polling tryLock).
+     *   If a playback start is in flight (it holds the mutex while
+     *   awaiting metadata), warming steps aside immediately instead
+     *   of delaying Play by up to a whole metadata fetch.
+     * - The whole attempt, including the settings read and the
+     *   engine calls, is time-boxed: a hung engine call abandons
+     *   the attempt instead of stalling the caller forever.
+     * - Cancellation is honoured (never swallowed as a generic
+     *   failure): a superseded or timed-out attempt releases the
+     *   mutex and reports false. If the native add completed just
+     *   as the attempt was abandoned, a duplicate add later is
+     *   harmless -- the engine resolves to the same torrent.
+     *
+     * Returns true only when the torrent is known to the engine
+     * (already warmed or just added).
+     */
+    suspend fun prefetchMetadata(
+        infoHash: String,
+        trackers: List<String> = emptyList(),
+        titleKeys: List<String?> = emptyList()
+    ): Boolean =
+        withContext(Dispatchers.IO) {
+            withTimeoutOrNull(PREFETCH_TOTAL_TIMEOUT_MS) {
+                if (!torrentSettings.settings.first().p2pEnabled) {
+                    return@withTimeoutOrNull false
+                }
+                // Brief tryLock poll instead of a timed lock(): a
+                // timeout landing exactly as the lock is granted
+                // could otherwise leak the held mutex. Polling
+                // either acquires cleanly or never holds anything.
+                var acquired = false
+                val deadline = SystemClock.uptimeMillis() + PREFETCH_LOCK_TIMEOUT_MS
+                while (!acquired && SystemClock.uptimeMillis() < deadline) {
+                    acquired = startMutex.tryLock()
+                    if (!acquired) delay(PREFETCH_LOCK_POLL_MS)
+                }
+                if (!acquired) return@withTimeoutOrNull false
+                try {
+                    val canonicalHash = canonicalInfoHash(infoHash)
+                    if (canonicalHash in knownTorrentIds) {
+                        metadataWarmedHashes += canonicalHash
+                        recordWarmedForTitle(titleKeys, canonicalHash)
+                        recordWarmedTorrent(canonicalHash)
+                        return@withTimeoutOrNull true
+                    }
+                    val magnetUri = buildMagnetUri(
+                        canonicalHash,
+                        (DefaultTorrentTrackers + trackers).distinct()
+                    )
+                    val resolvedEngine = ensureEngine()
+                    knownTorrentIds += resolvedEngine.addMagnet(magnetUri)
+                    metadataWarmedHashes += canonicalHash
+                    recordWarmedForTitle(titleKeys, canonicalHash)
+                    recordWarmedTorrent(canonicalHash)
+                    Log.d(
+                        TorrentDiagnosticTag,
+                        "prefetch metadata torrent=${diagnosticId(canonicalHash)}"
+                    )
+                    true
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w(
+                        TorrentDiagnosticTag,
+                        "prefetch metadata failed: ${diagnosticMessage(error.message)}"
+                    )
+                    false
+                } finally {
+                    startMutex.unlock()
+                }
+            } ?: false
+        }
 
     suspend fun clearCache(): TorrentCacheClearResult = withContext(Dispatchers.IO) {
         startMutex.withLock {
@@ -162,6 +382,7 @@ class TorrentService @Inject constructor(
             } else {
                 resolvedEngine.addMagnet(magnetUri).also { knownTorrentIds += it }
             }
+            metadataWarmedHashes += canonicalHash
             ensureCurrentGeneration(generation)
             logPhase(startedAtMs, phase.get(), "torrent=${diagnosticId(torrentId)} cached=$reusedTorrent")
 
@@ -368,6 +589,8 @@ class TorrentService @Inject constructor(
             engine = null
             engineConfigurationKey = null
             knownTorrentIds.clear()
+            metadataWarmedHashes.clear()
+            warmedHashesByTitle.clear()
         }
         withContext(NonCancellable) {
             try {

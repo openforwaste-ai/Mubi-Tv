@@ -10,10 +10,12 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.player.LastPlaybackDiagnostics
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_LABELS
 import com.nuvio.tv.core.player.SubtitleFonts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -157,7 +159,7 @@ data class SubtitleStyleSettings(
     val stripSdh: Boolean = true,
     val size: Int = 120, // Percentage (50-200)
     val verticalOffset: Int = 5, // Percentage from bottom (-20 to 50)
-    val bold: Boolean = false,
+    val bold: Boolean = true,
     val textColor: Int = Color.White.toArgb(),
     val backgroundColor: Int = Color.Transparent.toArgb(),
     val outlineEnabled: Boolean = true,
@@ -168,7 +170,7 @@ data class SubtitleStyleSettings(
     val hdrBrightness: Int = HDR_BRIGHTNESS_DEFAULT, // 0-100, see hdrBrightnessFactor
     val hdrDimPlayerControls: Boolean = false,
     val fontId: String = SubtitleFonts.DEFAULT,
-    val backgroundRadius: Int = 0,
+    val backgroundRadius: Int = 24,
     val shadowEnabled: Boolean = false,
     val shadowOpacity: Int = SHADOW_OPACITY_DEFAULT,
     val shadowSize: Int = SHADOW_SIZE_DEFAULT,
@@ -253,11 +255,12 @@ data class BufferSettings(
 ) {
     companion object {
         const val DEFAULT_MIN_BUFFER_MS = 15_000
-        const val DEFAULT_MAX_BUFFER_MS = 45_000
-        const val DEFAULT_BUFFER_FOR_PLAYBACK_MS = 5_000
-        const val DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 3_000
-        const val DEFAULT_TARGET_BUFFER_SIZE_MB: Int = 50
-        const val DEFAULT_BACK_BUFFER_DURATION_MS = 0
+        // ~500s ahead; the byte budget (MemoryBudget) caps downloaded bytes.
+        const val DEFAULT_MAX_BUFFER_MS = 500_000
+        const val DEFAULT_BUFFER_FOR_PLAYBACK_MS = 10_000
+        const val DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 10_000
+        const val DEFAULT_TARGET_BUFFER_SIZE_MB: Int = 1800
+        const val DEFAULT_BACK_BUFFER_DURATION_MS = 120_000
     }
 }
 
@@ -360,8 +363,16 @@ data class PlayerSettings(
     val pauseOverlayEnabled: Boolean = true,
     val osdClockEnabled: Boolean = true,
     val skipIntroEnabled: Boolean = true,
+    val skipButtonEnabled: Boolean = true,
+    val skipButtonLengthSeconds: Int = 30,
+    val priorityStreamSources: List<String> = listOf("PenguPlay"),
     val parentalGuideEnabled: Boolean = true,
-    val autoSkipSegmentTypes: Set<AutoSkipSegmentType> = emptySet(),
+    val autoSkipSegmentTypes: Set<AutoSkipSegmentType> = setOf(
+        AutoSkipSegmentType.INTRO,
+        AutoSkipSegmentType.RECAP,
+        AutoSkipSegmentType.OUTRO,
+        AutoSkipSegmentType.MOVIE_CREDITS
+    ),
     // Dolby Vision settings (libdovi conversion). dv7HandlingMode == HDR10_BASE_LAYER
     // replaces the legacy mapDV7ToHevc boolean (strip DV7, play HEVC base layer).
     val dv5ToDv81Enabled: Boolean = false,
@@ -386,35 +397,49 @@ data class PlayerSettings(
     val frameRateMatchingMode: FrameRateMatchingMode = FrameRateMatchingMode.OFF,
     val resolutionMatchingEnabled: Boolean = false,
     // Stream selection settings
-    val streamAutoPlayMode: StreamAutoPlayMode = StreamAutoPlayMode.MANUAL,
+    val streamAutoPlayMode: StreamAutoPlayMode = StreamAutoPlayMode.REGEX_MATCH,
     val streamAutoPlaySource: StreamAutoPlaySource = StreamAutoPlaySource.ALL_SOURCES,
     val streamAutoPlaySelectedAddons: Set<String> = emptySet(),
     val streamAutoPlaySelectedPlugins: Set<String> = emptySet(),
-    val streamAutoPlayRegex: String = "",
+    val streamAutoPlayRegex: String = DEFAULT_STREAM_AUTO_PLAY_REGEX,
+    // Autoplay/display constraints with dropdown defaults: cap quality
+    // at 1080p and size at 3 GB so oversized 4K releases (which often
+    // fail to open on device) are skipped. "ANY"/0 disables a cap.
+    // The default regex additionally excludes 4K/2160p/1440p labels.
+    val streamAutoPlayMaxQuality: String = "1080p",
+    val streamAutoPlayMaxSizeMb: Long = 2560L,
     val postPlayRecommendationsEnabled: Boolean = true,
     val postPlayMovieThresholdPercent: Int = DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT,
     val streamAutoPlayNextEpisodeEnabled: Boolean = false,
     val streamAutoPlayNextEpisodeFallbackEnabled: Boolean = true,
-    val streamAutoPlayFallbackOnFailure: Boolean = false,
+    val streamAutoPlayFallbackOnFailure: Boolean = true,
+    /**
+     * Manually ranked preferred audio languages by display label (#1 first,
+     * max 3; see selector). Empty = no ranking — playback then follows the
+     * primary/secondary audio language settings. "Original" applies only
+     * when the user ranks it themselves.
+     */
+    val streamAutoPlayRankedAudioLanguages: List<String> = emptyList(),
     val streamAutoPlayFallbackMaxSources: Int = DEFAULT_SOURCE_FALLBACK_MAX_SOURCES,
     val streamAutoPlayFallbackStartupTimeoutSeconds: Int = DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS,
     val streamAutoPlayPreferBingeGroupForNextEpisode: Boolean = true,
     val streamAutoPlayReuseBingeGroup: Boolean = false,
     val streamAutoPlayTimeoutSeconds: Int = 10,
-    val preloadNextEpisodeSources: Boolean = false,
+    val preloadNextEpisodeSources: Boolean = true,
+    val openExternalStreamsInBrowser: Boolean = false,
     val stillWatchingEnabled: Boolean = false,
     val stillWatchingEpisodeThreshold: Int = DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD,
-    val nextEpisodeThresholdMode: NextEpisodeThresholdMode = NextEpisodeThresholdMode.PERCENTAGE,
+    val nextEpisodeThresholdMode: NextEpisodeThresholdMode = NextEpisodeThresholdMode.MINUTES_BEFORE_END,
     val nextEpisodeThresholdPercent: Float = 99f,
-    val nextEpisodeThresholdMinutesBeforeEnd: Float = 2f,
+    val nextEpisodeThresholdMinutesBeforeEnd: Float = 1f,
     val streamReuseLastLinkEnabled: Boolean = true,
-    val streamReuseLastLinkCacheHours: Int = 1,
+    val streamReuseLastLinkCacheHours: Int = 168,
     val externalPlayerForwardSubtitles: Boolean = false,
     val externalPlayerSendSkipSegments: Boolean = false,
     val subtitleOrganizationMode: SubtitleOrganizationMode = SubtitleOrganizationMode.NONE,
 
     // Networking
-    val bufferEngineEnabled: Boolean = false,
+    val bufferEngineEnabled: Boolean = true,
     val parallelNetworkEnabled: Boolean = false,
     /** When true the device memory budget caps the buffer; when false Target Buffer Size drives it. */
     val bufferBudgetManaged: Boolean = DEFAULT_BUFFER_BUDGET_MANAGED,
@@ -465,20 +490,29 @@ data class PlayerSettings(
 
     companion object {
         /** How many further sources falling back may try after the auto-selected one fails. */
-        const val DEFAULT_SOURCE_FALLBACK_MAX_SOURCES = 3
+        const val DEFAULT_SOURCE_FALLBACK_MAX_SOURCES = 7
         const val MIN_SOURCE_FALLBACK_MAX_SOURCES = 1
         const val MAX_SOURCE_FALLBACK_MAX_SOURCES = 10
         /** How long a source may take to start before falling back treats it as failed, in seconds. */
-        const val DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS = 15
+        const val DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS = 20
         const val MIN_SOURCE_STARTUP_TIMEOUT_SECONDS = 5
         const val MAX_SOURCE_STARTUP_TIMEOUT_SECONDS = 45
         const val SOURCE_STARTUP_TIMEOUT_SECONDS_STEP = 5
         const val DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD = 3
         const val MIN_STILL_WATCHING_EPISODE_THRESHOLD = 2
         const val MAX_STILL_WATCHING_EPISODE_THRESHOLD = 6
-        const val DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT = 96
+        const val DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT = 98
         const val MIN_POST_PLAY_MOVIE_THRESHOLD_PERCENT = 80
         const val MAX_POST_PLAY_MOVIE_THRESHOLD_PERCENT = 100
+        /**
+         * Default autoplay regex: match everything except 4K/2160p and
+         * 1440p releases (the selector also auto-extracts the lookahead
+         * group as an exclusion list). With the 1080p / 3 GB caps, a
+         * fresh install auto-selects the best playable stream without
+         * showing the stream-selection page; switching the mode back
+         * to Manual (or editing the pattern) remains possible.
+         */
+        const val DEFAULT_STREAM_AUTO_PLAY_REGEX = "^(?!.*\\b(4k|2160p|1440p)\\b).*$"
 
         const val STREAM_AUTOPLAY_TIMEOUT_UNLIMITED = Int.MAX_VALUE
 
@@ -486,7 +520,7 @@ data class PlayerSettings(
             listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, STREAM_AUTOPLAY_TIMEOUT_UNLIMITED)
 
         fun applyLegacyTimeoutSentinelMigration(stored: Int?): Int {
-            val raw = stored ?: 3
+            val raw = stored ?: 10
             if (raw == 11) return STREAM_AUTOPLAY_TIMEOUT_UNLIMITED
             if (raw in STREAM_AUTOPLAY_TIMEOUT_VALUES) return raw
             return STREAM_AUTOPLAY_TIMEOUT_VALUES
@@ -498,9 +532,9 @@ data class PlayerSettings(
             timeoutSeconds > 0 && timeoutSeconds != STREAM_AUTOPLAY_TIMEOUT_UNLIMITED
 
         const val DEFAULT_BUFFER_BUDGET_MANAGED = false
-        const val DEFAULT_ALLOW_LARGE_TARGET_BUFFER = false
+        const val DEFAULT_ALLOW_LARGE_TARGET_BUFFER = true
         const val LARGE_TARGET_BUFFER_MAX_MB = 2048
-        const val DEFAULT_VOD_CACHE_ENABLED = false
+        const val DEFAULT_VOD_CACHE_ENABLED = true
         const val DEFAULT_VOD_CACHE_SIZE_MB = 500
         const val MIN_VOD_CACHE_SIZE_MB = 100
         const val MAX_VOD_CACHE_SIZE_MB = 65_536
@@ -513,7 +547,7 @@ data class PlayerSettings(
         const val MIN_PARALLEL_CHUNK_SIZE_KB = 256
         const val MAX_PARALLEL_CHUNK_SIZE_KB = 128 * 1024
         const val DEFAULT_ENABLE_HTTP2 = false
-        const val DEFAULT_NUVIO_PERFORMANCE_MODE_ENABLED = false
+        const val DEFAULT_NUVIO_PERFORMANCE_MODE_ENABLED = true
     }
 }
 
@@ -716,6 +750,9 @@ class PlayerSettingsDataStore @Inject constructor(
     private val pauseOverlayEnabledKey = booleanPreferencesKey("pause_overlay_enabled")
     private val osdClockEnabledKey = booleanPreferencesKey("osd_clock_enabled")
     private val skipIntroEnabledKey = booleanPreferencesKey("skip_intro_enabled")
+    private val skipButtonEnabledKey = booleanPreferencesKey("skip_button_enabled")
+    private val skipButtonLengthSecondsKey = intPreferencesKey("skip_button_length_seconds")
+    private val priorityStreamSourcesKey = stringPreferencesKey("priority_stream_sources")
     private val parentalGuideEnabledKey = booleanPreferencesKey("parental_guide_enabled")
     private val autoSkipSegmentTypesKey = stringSetPreferencesKey("auto_skip_segment_types")
 
@@ -743,11 +780,15 @@ class PlayerSettingsDataStore @Inject constructor(
     private val streamAutoPlaySelectedAddonsKey = stringSetPreferencesKey("stream_auto_play_selected_addons")
     private val streamAutoPlaySelectedPluginsKey = stringSetPreferencesKey("stream_auto_play_selected_plugins")
     private val streamAutoPlayRegexKey = stringPreferencesKey("stream_auto_play_regex")
+    private val streamAutoPlayMaxQualityKey = stringPreferencesKey("stream_auto_play_max_quality")
+    private val streamAutoPlayMaxSizeMbKey = longPreferencesKey("stream_auto_play_max_size_mb")
     private val postPlayRecommendationsEnabledKey = booleanPreferencesKey("post_play_recommendations_enabled")
     private val postPlayMovieThresholdPercentKey = intPreferencesKey("post_play_movie_threshold_percent")
     private val streamAutoPlayNextEpisodeEnabledKey = booleanPreferencesKey("stream_auto_play_next_episode_enabled")
     private val streamAutoPlayNextEpisodeFallbackEnabledKey = booleanPreferencesKey("stream_auto_play_next_episode_fallback_enabled")
     private val streamAutoPlayFallbackOnFailureKey = booleanPreferencesKey("stream_auto_play_fallback_on_failure")
+    private val streamAutoPlayAudioLanguagesKey = stringSetPreferencesKey("stream_auto_play_audio_languages")
+    private val streamAutoPlayAudioRankingKey = stringPreferencesKey("stream_auto_play_audio_ranking")
     private val streamAutoPlayFallbackMaxSourcesKey = intPreferencesKey("stream_auto_play_fallback_max_sources")
     private val streamAutoPlayFallbackStartupTimeoutSecondsKey =
         intPreferencesKey("stream_auto_play_fallback_startup_timeout_seconds")
@@ -755,6 +796,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val streamAutoPlayReuseBingeGroupKey = booleanPreferencesKey("stream_auto_play_reuse_binge_group")
     private val streamAutoPlayTimeoutSecondsKey = intPreferencesKey("stream_auto_play_timeout_seconds")
     private val preloadNextEpisodeSourcesKey = booleanPreferencesKey("preload_next_episode_sources")
+    private val openExternalStreamsInBrowserKey = booleanPreferencesKey("open_external_streams_in_browser")
     private val stillWatchingEnabledKey = booleanPreferencesKey("still_watching_enabled")
     private val stillWatchingEpisodeThresholdKey = intPreferencesKey("still_watching_episode_threshold")
     private val nextEpisodeThresholdModeKey = stringPreferencesKey("next_episode_threshold_mode")
@@ -840,6 +882,11 @@ class PlayerSettingsDataStore @Inject constructor(
     private val migrationVodCacheSplitDoneKey = booleanPreferencesKey("migration_vod_cache_split_done")
     private val migrationBackBufferDurationBumpedDoneKey = booleanPreferencesKey("migration_back_buffer_duration_bumped_done")
     private val migrationMaxBufferBumpedDoneKey = booleanPreferencesKey("migration_max_buffer_bumped_done")
+    private val migrationBuffer300sDoneKey = booleanPreferencesKey("migration_buffer_300s_done")
+    private val migrationBuffer500sDoneKey = booleanPreferencesKey("migration_buffer_500s_done")
+    private val migrationBufferBackTo500DoneKey = booleanPreferencesKey("migration_buffer_back_to_500_done")
+    private val migrationMaxSize2gbDoneKey = booleanPreferencesKey("migration_max_size_2gb_done")
+    private val migrationMaxSize2_5gbDoneKey = booleanPreferencesKey("migration_max_size_2_5gb_done")
     private val migrationTargetBufferSizeBumpedDoneKey = booleanPreferencesKey("migration_target_buffer_size_bumped_done")
     private val migrationAfterRebufferLoweredDoneKey = booleanPreferencesKey("migration_after_rebuffer_lowered_done")
     private val migrationBackBufferDurationReducedDoneKey = booleanPreferencesKey("migration_back_buffer_duration_reduced_done")
@@ -847,6 +894,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val migrationAllowLargeTargetBufferOffDoneKey = booleanPreferencesKey("migration_allow_large_target_buffer_off_done")
     private val migrationBufferBudgetManagedExoDoneKey = booleanPreferencesKey("migration_buffer_budget_managed_exo_done")
     private val migrationVodCacheBackBufferZeroedDoneKey = booleanPreferencesKey("migration_vod_cache_back_buffer_zeroed_done")
+    private val migrationExportedSettingsDefaultsDoneKey = booleanPreferencesKey("migration_exported_settings_defaults_done")
     init {
         ioScope.launch {
             profileManager.activeProfileId.collect { pid ->
@@ -936,6 +984,73 @@ class PlayerSettingsDataStore @Inject constructor(
                     prefs[migrationMaxBufferBumpedDoneKey] = true
                 }
 
+                // Playback keeps at least ~300s buffered ahead: installs still
+                // on the old 45s / 50-125MB defaults move to the new defaults.
+                // Custom buffer values are left untouched.
+                val buffer300sDone = prefs[migrationBuffer300sDoneKey] ?: false
+                if (!buffer300sDone) {
+                    val currentMax300 = prefs[maxBufferMsKey]
+                    if (currentMax300 == null || currentMax300 == 45_000) {
+                        prefs[maxBufferMsKey] = BufferSettings.DEFAULT_MAX_BUFFER_MS
+                    }
+                    val currentTarget300 = prefs[targetBufferSizeMbKey]
+                    if (currentTarget300 == null || currentTarget300 == 50 || currentTarget300 == 100 || currentTarget300 == 125) {
+                        prefs[targetBufferSizeMbKey] = BufferSettings.DEFAULT_TARGET_BUFFER_SIZE_MB
+                    }
+                    prefs[migrationBuffer300sDoneKey] = true
+                }
+
+                // Buffer-ahead raised from ~330s to ~500s: installs still on
+                // the previous default move to the new one. Custom values
+                // are left untouched.
+                val buffer500sDone = prefs[migrationBuffer500sDoneKey] ?: false
+                if (!buffer500sDone) {
+                    val currentMax500 = prefs[maxBufferMsKey]
+                    if (currentMax500 == null || currentMax500 == 330_000) {
+                        prefs[maxBufferMsKey] = BufferSettings.DEFAULT_MAX_BUFFER_MS
+                    }
+                    prefs[migrationBuffer500sDoneKey] = true
+                }
+
+                // Back to the ~500s buffer model: installs moved to the
+                // unbounded 24h max (or the 15s after-rebuffer runway) by
+                // the whole-title experiment return to 500s / 3s. Custom
+                // values untouched.
+                val bufferBackTo500Done = prefs[migrationBufferBackTo500DoneKey] ?: false
+                if (!bufferBackTo500Done) {
+                    if (prefs[maxBufferMsKey] == 86_400_000) {
+                        prefs[maxBufferMsKey] = BufferSettings.DEFAULT_MAX_BUFFER_MS
+                    }
+                    if (prefs[bufferForPlaybackAfterRebufferMsKey] == 15_000) {
+                        prefs[bufferForPlaybackAfterRebufferMsKey] = BufferSettings.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+                    }
+                    prefs[migrationBufferBackTo500DoneKey] = true
+                }
+
+                // Default max stream size lowered from 3072MB to 2048MB:
+                // installs still on the prior default move to the new one.
+                // A deliberately chosen size is left untouched.
+                val maxSize2gbDone = prefs[migrationMaxSize2gbDoneKey] ?: false
+                if (!maxSize2gbDone) {
+                    val currentMaxSize = prefs[streamAutoPlayMaxSizeMbKey]
+                    if (currentMaxSize == null || currentMaxSize == 3072L) {
+                        prefs[streamAutoPlayMaxSizeMbKey] = 2048L
+                    }
+                    prefs[migrationMaxSize2gbDoneKey] = true
+                }
+
+                // Default max stream size raised from 2048MB to 2560MB:
+                // installs still on the prior default move to the new one.
+                // A deliberately chosen size is left untouched.
+                val maxSize2_5gbDone = prefs[migrationMaxSize2_5gbDoneKey] ?: false
+                if (!maxSize2_5gbDone) {
+                    val currentMaxSize2500 = prefs[streamAutoPlayMaxSizeMbKey]
+                    if (currentMaxSize2500 == null || currentMaxSize2500 == 2048L) {
+                        prefs[streamAutoPlayMaxSizeMbKey] = 2560L
+                    }
+                    prefs[migrationMaxSize2_5gbDoneKey] = true
+                }
+
                 // Target buffer bump from prior 100MB default.
                 val targetBufferBumped = prefs[migrationTargetBufferSizeBumpedDoneKey] ?: false
                 if (!targetBufferBumped) {
@@ -1001,6 +1116,44 @@ class PlayerSettingsDataStore @Inject constructor(
                 if (!vodBackBufferZeroed) {
                     if (prefs[vodCacheEnabledKey] == true) prefs[backBufferDurationMsKey] = 0
                     prefs[migrationVodCacheBackBufferZeroedDoneKey] = true
+                }
+
+                // Exported-settings defaults (personal backup): installs still on
+                // the previous built-in defaults move to the exported values.
+                // Custom values are left untouched; absent keys already resolve
+                // to the new defaults. Runs last so it also wins over the VOD
+                // back-buffer zeroing above when that fired in the same pass.
+                val exportedDefaultsDone = prefs[migrationExportedSettingsDefaultsDoneKey] ?: false
+                if (!exportedDefaultsDone) {
+                    if (prefs[bufferForPlaybackMsKey] == 5_000) {
+                        prefs[bufferForPlaybackMsKey] = BufferSettings.DEFAULT_BUFFER_FOR_PLAYBACK_MS
+                    }
+                    if (prefs[bufferForPlaybackAfterRebufferMsKey] == 3_000) {
+                        prefs[bufferForPlaybackAfterRebufferMsKey] = BufferSettings.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+                    }
+                    if (prefs[targetBufferSizeMbKey] == 512) {
+                        prefs[targetBufferSizeMbKey] = BufferSettings.DEFAULT_TARGET_BUFFER_SIZE_MB
+                    }
+                    if (prefs[backBufferDurationMsKey] == 0) {
+                        prefs[backBufferDurationMsKey] = BufferSettings.DEFAULT_BACK_BUFFER_DURATION_MS
+                    }
+                    if (prefs[bufferEngineEnabledKey] == false) prefs[bufferEngineEnabledKey] = true
+                    if (prefs[allowLargeTargetBufferKey] == false) prefs[allowLargeTargetBufferKey] = true
+                    if (prefs[nuvioPerformanceModeEnabledKey] == false) prefs[nuvioPerformanceModeEnabledKey] = true
+                    if (prefs[streamAutoPlayTimeoutSecondsKey] == 5) prefs[streamAutoPlayTimeoutSecondsKey] = 10
+                    if (prefs[streamAutoPlayFallbackStartupTimeoutSecondsKey] == 15) {
+                        prefs[streamAutoPlayFallbackStartupTimeoutSecondsKey] = PlayerSettings.DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS
+                    }
+                    if (prefs[streamAutoPlayFallbackMaxSourcesKey] == 6) {
+                        prefs[streamAutoPlayFallbackMaxSourcesKey] = PlayerSettings.DEFAULT_SOURCE_FALLBACK_MAX_SOURCES
+                    }
+                    if (prefs[priorityStreamSourcesKey].isNullOrBlank()) {
+                        prefs[priorityStreamSourcesKey] = "PenguPlay"
+                    }
+                    if (prefs[subtitleSizeKey] == 100 || prefs[subtitleSizeKey] == 120) prefs[subtitleSizeKey] = 140
+                    if (prefs[subtitleVerticalOffsetKey] == 5) prefs[subtitleVerticalOffsetKey] = 10
+                    if (prefs[subtitleBackgroundColorKey] == 0) prefs[subtitleBackgroundColorKey] = 0x4D000000
+                    prefs[migrationExportedSettingsDefaultsDoneKey] = true
                 }
 
                 val min = prefs[minBufferMsKey]
@@ -1135,11 +1288,20 @@ class PlayerSettingsDataStore @Inject constructor(
                 pauseOverlayEnabled = prefs[pauseOverlayEnabledKey] ?: true,
                 osdClockEnabled = prefs[osdClockEnabledKey] ?: true,
                 skipIntroEnabled = prefs[skipIntroEnabledKey] ?: true,
+                skipButtonEnabled = prefs[skipButtonEnabledKey] ?: true,
+                skipButtonLengthSeconds = prefs[skipButtonLengthSecondsKey] ?: 30,
+                priorityStreamSources = prefs[priorityStreamSourcesKey]
+                    ?.split("\n")?.filter { it.isNotBlank() } ?: listOf("PenguPlay"),
                 parentalGuideEnabled = prefs[parentalGuideEnabledKey] ?: true,
                 autoSkipSegmentTypes = prefs[autoSkipSegmentTypesKey]
                     ?.mapNotNull(AutoSkipSegmentType::fromStoredValue)
                     ?.toSet()
-                    ?: emptySet(),
+                    ?: setOf(
+                        AutoSkipSegmentType.INTRO,
+                        AutoSkipSegmentType.RECAP,
+                        AutoSkipSegmentType.OUTRO,
+                        AutoSkipSegmentType.MOVIE_CREDITS
+                    ),
                 dv5ToDv81Enabled = prefs[dv5ToDv81EnabledKey] ?: false,
                 dv7ToDv81PreserveMappingEnabled = prefs[dv7ToDv81PreserveMappingEnabledKey] ?: false,
                 dv7HandlingMode = when {
@@ -1161,13 +1323,15 @@ class PlayerSettingsDataStore @Inject constructor(
                 resolutionMatchingEnabled = prefs[resolutionMatchingEnabledKey] ?: false,
                 streamAutoPlayMode = prefs[streamAutoPlayModeKey]?.let {
                     runCatching { StreamAutoPlayMode.valueOf(it) }.getOrDefault(StreamAutoPlayMode.MANUAL)
-                } ?: StreamAutoPlayMode.MANUAL,
+                } ?: StreamAutoPlayMode.REGEX_MATCH,
                 streamAutoPlaySource = prefs[streamAutoPlaySourceKey]?.let {
                     runCatching { StreamAutoPlaySource.valueOf(it) }.getOrDefault(StreamAutoPlaySource.ALL_SOURCES)
                 } ?: StreamAutoPlaySource.ALL_SOURCES,
                 streamAutoPlaySelectedAddons = prefs[streamAutoPlaySelectedAddonsKey] ?: emptySet(),
                 streamAutoPlaySelectedPlugins = prefs[streamAutoPlaySelectedPluginsKey] ?: emptySet(),
-                streamAutoPlayRegex = prefs[streamAutoPlayRegexKey] ?: "",
+                streamAutoPlayRegex = prefs[streamAutoPlayRegexKey] ?: PlayerSettings.DEFAULT_STREAM_AUTO_PLAY_REGEX,
+                streamAutoPlayMaxQuality = prefs[streamAutoPlayMaxQualityKey] ?: "1080p",
+                streamAutoPlayMaxSizeMb = prefs[streamAutoPlayMaxSizeMbKey] ?: 2560L,
                 postPlayRecommendationsEnabled = prefs[postPlayRecommendationsEnabledKey] ?: true,
                 postPlayMovieThresholdPercent = (prefs[postPlayMovieThresholdPercentKey]
                     ?: PlayerSettings.DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT).coerceIn(
@@ -1176,7 +1340,16 @@ class PlayerSettingsDataStore @Inject constructor(
                 ),
                 streamAutoPlayNextEpisodeEnabled = prefs[streamAutoPlayNextEpisodeEnabledKey] ?: false,
                 streamAutoPlayNextEpisodeFallbackEnabled = prefs[streamAutoPlayNextEpisodeFallbackEnabledKey] ?: true,
-                streamAutoPlayFallbackOnFailure = prefs[streamAutoPlayFallbackOnFailureKey] ?: false,
+                streamAutoPlayFallbackOnFailure = prefs[streamAutoPlayFallbackOnFailureKey] ?: true,
+                streamAutoPlayRankedAudioLanguages = prefs[streamAutoPlayAudioRankingKey]
+                    ?.split(",")
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.take(3)
+                    ?: prefs[streamAutoPlayAudioLanguagesKey]?.let { legacy ->
+                        AUTO_PLAY_AUDIO_LANGUAGE_LABELS.filter { it in legacy }.take(3)
+                    }
+                    ?: emptyList(),
                 streamAutoPlayFallbackMaxSources = prefs[streamAutoPlayFallbackMaxSourcesKey]
                     ?.coerceIn(
                         PlayerSettings.MIN_SOURCE_FALLBACK_MAX_SOURCES,
@@ -1196,7 +1369,8 @@ class PlayerSettingsDataStore @Inject constructor(
                 streamAutoPlayTimeoutSeconds = PlayerSettings.applyLegacyTimeoutSentinelMigration(
                     prefs[streamAutoPlayTimeoutSecondsKey]
                 ),
-                preloadNextEpisodeSources = prefs[preloadNextEpisodeSourcesKey] ?: false,
+                preloadNextEpisodeSources = prefs[preloadNextEpisodeSourcesKey] ?: true,
+                openExternalStreamsInBrowser = prefs[openExternalStreamsInBrowserKey] ?: false,
                 stillWatchingEnabled = prefs[stillWatchingEnabledKey] ?: false,
                 stillWatchingEpisodeThreshold = prefs[stillWatchingEpisodeThresholdKey]
                     ?.coerceIn(
@@ -1205,8 +1379,8 @@ class PlayerSettingsDataStore @Inject constructor(
                     )
                     ?: PlayerSettings.DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD,
                 nextEpisodeThresholdMode = prefs[nextEpisodeThresholdModeKey]?.let {
-                    runCatching { NextEpisodeThresholdMode.valueOf(it) }.getOrDefault(NextEpisodeThresholdMode.PERCENTAGE)
-                } ?: NextEpisodeThresholdMode.PERCENTAGE,
+                    runCatching { NextEpisodeThresholdMode.valueOf(it) }.getOrDefault(NextEpisodeThresholdMode.MINUTES_BEFORE_END)
+                } ?: NextEpisodeThresholdMode.MINUTES_BEFORE_END,
                 nextEpisodeThresholdPercent = normalizeHalfStep(
                     value = prefs[nextEpisodeThresholdPercentKey]
                         ?: prefs[nextEpisodeThresholdPercentLegacyKey]?.toFloat()
@@ -1217,12 +1391,12 @@ class PlayerSettingsDataStore @Inject constructor(
                 nextEpisodeThresholdMinutesBeforeEnd = normalizeHalfStep(
                     value = prefs[nextEpisodeThresholdMinutesBeforeEndKey]
                         ?: prefs[nextEpisodeThresholdMinutesBeforeEndLegacyKey]?.toFloat()
-                        ?: 2f,
+                        ?: 1f,
                     min = 0f,
                     max = 3.5f
                 ),
-                streamReuseLastLinkEnabled = prefs[streamReuseLastLinkEnabledKey] ?: false,
-                streamReuseLastLinkCacheHours = (prefs[streamReuseLastLinkCacheHoursKey] ?: 24).coerceIn(1, 168),
+                streamReuseLastLinkEnabled = prefs[streamReuseLastLinkEnabledKey] ?: true,
+                streamReuseLastLinkCacheHours = (prefs[streamReuseLastLinkCacheHoursKey] ?: 168).coerceIn(1, 168),
                 externalPlayerForwardSubtitles = prefs[externalPlayerForwardSubtitlesKey] ?: false,
                 externalPlayerSendSkipSegments = prefs[externalPlayerSendSkipSegmentsKey] ?: false,
                 subtitleOrganizationMode = parseSubtitleOrganizationMode(prefs[subtitleOrganizationModeKey]),
@@ -1232,7 +1406,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 } ?: PlayerSettings.DEFAULT_VOD_CACHE_SIZE_MODE,
                 vodCacheSizeMb = (prefs[vodCacheSizeMbKey] ?: PlayerSettings.DEFAULT_VOD_CACHE_SIZE_MB).coerceIn(PlayerSettings.MIN_VOD_CACHE_SIZE_MB, PlayerSettings.MAX_VOD_CACHE_SIZE_MB),
                 useParallelConnections = prefs[useParallelConnectionsKey] ?: PlayerSettings.DEFAULT_USE_PARALLEL_CONNECTIONS,
-                bufferEngineEnabled = prefs[bufferEngineEnabledKey] ?: false,
+                bufferEngineEnabled = prefs[bufferEngineEnabledKey] ?: true,
                 parallelNetworkEnabled = prefs[parallelNetworkEnabledKey] ?: false,
                 allowLargeTargetBuffer = prefs[allowLargeTargetBufferKey] ?: PlayerSettings.DEFAULT_ALLOW_LARGE_TARGET_BUFFER,
                 bufferBudgetManaged = prefs[bufferBudgetManagedKey] ?: PlayerSettings.DEFAULT_BUFFER_BUDGET_MANAGED,
@@ -1272,11 +1446,11 @@ class PlayerSettingsDataStore @Inject constructor(
                             prefs[subtitleSecondaryLanguageKey]?.let(::normalizeSelectableLanguageCode) == SUBTITLE_LANGUAGE_FORCED,
                         showOnlyPreferredLanguages = prefs[subtitleShowOnlyPreferredLanguagesKey] ?: false,
                         stripSdh = prefs[subtitleStripSdhKey] ?: false,
-                        size = prefs[subtitleSizeKey] ?: 100,
-                        verticalOffset = prefs[subtitleVerticalOffsetKey] ?: 5,
-                        bold = prefs[subtitleBoldKey] ?: false,
+                        size = prefs[subtitleSizeKey] ?: 140,
+                        verticalOffset = prefs[subtitleVerticalOffsetKey] ?: 10,
+                        bold = prefs[subtitleBoldKey] ?: true,
                         textColor = prefs[subtitleTextColorKey] ?: Color.White.toArgb(),
-                        backgroundColor = prefs[subtitleBackgroundColorKey] ?: Color.Transparent.toArgb(),
+                        backgroundColor = prefs[subtitleBackgroundColorKey] ?: 0x4D000000,
                         outlineEnabled = prefs[subtitleOutlineEnabledKey] ?: true,
                         outlineColor = prefs[subtitleOutlineColorKey] ?: Color.Black.toArgb(),
                         outlineWidth = (prefs[subtitleOutlineWidthKey] ?: SubtitleStyleSettings.OUTLINE_WIDTH_DEFAULT)
@@ -1286,7 +1460,7 @@ class PlayerSettingsDataStore @Inject constructor(
                         hdrBrightness = prefs[subtitleHdrBrightnessKey] ?: SubtitleStyleSettings.HDR_BRIGHTNESS_DEFAULT,
                         hdrDimPlayerControls = prefs[subtitleHdrDimPlayerControlsKey] ?: false,
                         fontId = prefs[subtitleFontIdKey] ?: SubtitleFonts.DEFAULT,
-                        backgroundRadius = (prefs[subtitleBackgroundRadiusKey] ?: 0)
+                        backgroundRadius = (prefs[subtitleBackgroundRadiusKey] ?: 24)
                             .coerceIn(0, SubtitleStyleSettings.BACKGROUND_RADIUS_MAX),
                         shadowEnabled = prefs[subtitleShadowEnabledKey] ?: false,
                         shadowOpacity = (prefs[subtitleShadowOpacityKey] ?: SubtitleStyleSettings.SHADOW_OPACITY_DEFAULT)
@@ -1500,6 +1674,24 @@ class PlayerSettingsDataStore @Inject constructor(
         }
     }
 
+    suspend fun setSkipButtonEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[skipButtonEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setSkipButtonLengthSeconds(seconds: Int) {
+        store().edit { prefs ->
+            prefs[skipButtonLengthSecondsKey] = seconds
+        }
+    }
+
+    suspend fun setPriorityStreamSources(sources: List<String>) {
+        store().edit { prefs ->
+            prefs[priorityStreamSourcesKey] = sources.distinct().joinToString("\n")
+        }
+    }
+
     suspend fun setParentalGuideEnabled(enabled: Boolean) {
         store().edit { prefs ->
             prefs[parentalGuideEnabledKey] = enabled
@@ -1590,6 +1782,18 @@ class PlayerSettingsDataStore @Inject constructor(
         }
     }
 
+    suspend fun setStreamAutoPlayMaxQuality(quality: String) {
+        store().edit { prefs ->
+            prefs[streamAutoPlayMaxQualityKey] = quality.trim().uppercase()
+        }
+    }
+
+    suspend fun setStreamAutoPlayMaxSizeMb(sizeMb: Long) {
+        store().edit { prefs ->
+            prefs[streamAutoPlayMaxSizeMbKey] = sizeMb.coerceAtLeast(0L)
+        }
+    }
+
     suspend fun setPostPlayRecommendationsEnabled(enabled: Boolean) {
         store().edit { prefs ->
             prefs[postPlayRecommendationsEnabledKey] = enabled
@@ -1620,6 +1824,14 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setStreamAutoPlayFallbackOnFailure(enabled: Boolean) {
         store().edit { prefs ->
             prefs[streamAutoPlayFallbackOnFailureKey] = enabled
+        }
+    }
+
+    suspend fun setStreamAutoPlayAudioLanguages(languages: List<String>) {
+        val ranked = languages.take(3)
+        store().edit { prefs ->
+            prefs[streamAutoPlayAudioRankingKey] = ranked.joinToString(",")
+            prefs[streamAutoPlayAudioLanguagesKey] = ranked.toSet()
         }
     }
 
@@ -1662,6 +1874,12 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setPreloadNextEpisodeSources(enabled: Boolean) {
         store().edit { prefs ->
             prefs[preloadNextEpisodeSourcesKey] = enabled
+        }
+    }
+
+    suspend fun setOpenExternalStreamsInBrowser(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[openExternalStreamsInBrowserKey] = enabled
         }
     }
 
@@ -1983,8 +2201,8 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun resetSubtitleAppearance(resetHdrText: Boolean = false) {
         val defaults = SubtitleStyleSettings()
         store().edit { prefs ->
-            prefs[subtitleSizeKey] = defaults.size
-            prefs[subtitleVerticalOffsetKey] = defaults.verticalOffset
+            prefs[subtitleSizeKey] = 140
+            prefs[subtitleVerticalOffsetKey] = 10
             prefs[subtitleBoldKey] = defaults.bold
             if (resetHdrText) {
                 prefs[subtitleHdrTextColorKey] = defaults.hdrTextColor
@@ -1992,7 +2210,7 @@ class PlayerSettingsDataStore @Inject constructor(
             } else {
                 prefs[subtitleTextColorKey] = defaults.textColor
             }
-            prefs[subtitleBackgroundColorKey] = defaults.backgroundColor
+            prefs[subtitleBackgroundColorKey] = 0x4D000000
             prefs[subtitleOutlineEnabledKey] = defaults.outlineEnabled
             prefs[subtitleOutlineColorKey] = defaults.outlineColor
             prefs[subtitleOutlineWidthKey] = defaults.outlineWidth
@@ -2073,7 +2291,7 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setBufferMinBufferMs(ms: Int) {
         store().edit { prefs ->
             val isNativeMemory = isNativeMemoryActive(prefs)
-            val maxLimit = if (isNativeMemory) 1_200_000 else 120_000
+            val maxLimit = if (isNativeMemory) 1_200_000 else 600_000
             val newMin = ms.coerceIn(5_000, maxLimit)
             prefs[minBufferMsKey] = newMin
             val currentMax = prefs[maxBufferMsKey] ?: BufferSettings.DEFAULT_MAX_BUFFER_MS
@@ -2083,7 +2301,7 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setBufferMaxBufferMs(ms: Int) {
         store().edit { prefs ->
             val isNativeMemory = isNativeMemoryActive(prefs)
-            val maxLimit = if (isNativeMemory) 1_200_000 else 120_000
+            val maxLimit = if (isNativeMemory) 1_200_000 else 600_000
             val currentMin = prefs[minBufferMsKey] ?: BufferSettings.DEFAULT_MIN_BUFFER_MS
             prefs[maxBufferMsKey] = ms.coerceIn(currentMin, maxLimit)
         }

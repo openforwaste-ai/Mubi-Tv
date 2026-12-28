@@ -1,5 +1,7 @@
 package com.nuvio.tv.data.local
 
+import kotlinx.coroutines.flow.first
+
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -34,6 +36,14 @@ class AuthSessionNoticeDataStore @Inject constructor(
     private val traktExplicitLogoutKey = booleanPreferencesKey("trakt_explicit_logout")
     private val pendingTraktNoticeKey = booleanPreferencesKey("pending_trakt_notice")
 
+
+    suspend fun preferencesSnapshot(): Map<String, Any?> =
+        SettingsBackupCodec.preferencesToMap(context.authSessionNoticeDataStore.data.first())
+
+    suspend fun restorePreferencesSnapshot(values: Map<String, Any?>) {
+        val current = preferencesSnapshot()
+        context.authSessionNoticeDataStore.edit { prefs -> prefs.applyImportedSettings(values, current) }
+    }
     val pendingNotice: Flow<StartupAuthNotice?> = context.authSessionNoticeDataStore.data.map { preferences ->
         when {
             preferences[pendingNuvioNoticeKey] == true -> StartupAuthNotice.NUVIO

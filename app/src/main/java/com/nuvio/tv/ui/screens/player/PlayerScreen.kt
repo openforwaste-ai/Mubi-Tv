@@ -9,6 +9,7 @@ import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.SolidColor
@@ -45,12 +46,14 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -65,6 +68,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
@@ -99,6 +103,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -110,6 +117,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -134,6 +142,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -164,10 +173,14 @@ import com.nuvio.tv.core.party.PartyAction
 import com.nuvio.tv.core.party.PartyMedia
 import com.nuvio.tv.core.party.PartyNotice
 import com.nuvio.tv.core.party.PartySync
+import com.nuvio.tv.core.network.isNetworkOnline
+import com.nuvio.tv.core.network.observeNetworkOnline
 import com.nuvio.tv.ui.screens.party.ConfirmDialog
 import com.nuvio.tv.ui.screens.party.PartyPanel
 import com.nuvio.tv.ui.screens.party.PartyStatusPill
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_LABELS
 import com.nuvio.tv.core.player.PlayerWindowBackdrop
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.util.keepLtr
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import com.nuvio.tv.data.local.InternalPlayerEngine
@@ -192,6 +205,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.media3.exoplayer.ExoPlayer
 import com.nuvio.tv.libass.media.widget.AssSubtitleSurfaceView
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
@@ -245,10 +259,48 @@ fun PlayerScreen(
         }
     }
     val postPlayRecommendationState by viewModel.postPlayRecommendationUiState.collectAsState()
+    val panelRecommendations by viewModel.panelRecommendations.collectAsState()
+    LaunchedEffect(Unit) { viewModel.loadPanelRecommendations() }
     val effectiveAutoplayEnabled by viewModel.effectiveAutoplayEnabled.collectAsState(initial = false)
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val isRtl = isRtlLayout()
+    // Offline playback: cached/buffered playback keeps going without a
+    // network; once it stalls (or errors) with no connectivity, the
+    // player shows a connect-to-network popup instead of a dead buffer.
+    var isNetworkOnline by remember { mutableStateOf(context.isNetworkOnline()) }
+    LaunchedEffect(context) {
+        context.observeNetworkOnline().collect { isNetworkOnline = it }
+    }
+    // Connection lost mid-playback: the error popup stays until the
+    // network returns, then the SAME stream restarts in place (OnRetry
+    // replays the current source) instead of searching for a new one.
+    var wasOfflineWithError by remember { mutableStateOf(false) }
+    LaunchedEffect(isNetworkOnline, uiState.error) {
+        if (!isNetworkOnline && uiState.error != null) {
+            wasOfflineWithError = true
+        } else if (isNetworkOnline && wasOfflineWithError && uiState.error != null) {
+            wasOfflineWithError = false
+            viewModel.onEvent(PlayerEvent.OnRetry)
+        } else if (isNetworkOnline) {
+            wasOfflineWithError = false
+        }
+    }
+    var hasReachedPlayback by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        viewModel.playbackTimeline.collect { timeline ->
+            if (timeline.currentPosition > 0L) hasReachedPlayback = true
+        }
+    }
+    var showOfflineStallDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.isBuffering, isNetworkOnline, uiState.error, hasReachedPlayback) {
+        if (uiState.isBuffering && !isNetworkOnline && uiState.error == null && hasReachedPlayback) {
+            delay(8_000L)
+            showOfflineStallDialog = true
+        } else {
+            showOfflineStallDialog = false
+        }
+    }
     val containerFocusRequester = remember { FocusRequester() }
     val playPauseFocusRequester = remember { FocusRequester() }
     val progressBarFocusRequester = remember { FocusRequester() }
@@ -277,6 +329,9 @@ fun PlayerScreen(
     var reportCodeVisible by remember { mutableStateOf(false) }
     var exitDispatched by remember { mutableStateOf(false) }
     var externalHandoffInProgress by remember { mutableStateOf(false) }
+    // Touch true-fullscreen (reference-style): the windowed box expands to
+    // fill the screen and the below-box panel hides. Back exits it first.
+    var touchFullscreen by remember { mutableStateOf(false) }
     val autoPlayEnabledForBack = playerBackTreatsSkipAsAutoPlay(
         streamAutoPlayMode = uiState.streamAutoPlayMode,
         preferBingeGroupForNextEpisode = uiState.streamAutoPlayPreferBingeGroupForNextEpisode
@@ -314,6 +369,22 @@ fun PlayerScreen(
     }
 
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
+    // Episode prev/next transport buttons: the VM sets nextEpisodeNavTarget; the
+    // screen dispatches the host exit (same shape as natural playback-end autoplay).
+    LaunchedEffect(uiState.nextEpisodeNavTarget) {
+        val target = uiState.nextEpisodeNavTarget ?: return@LaunchedEffect
+        viewModel.clearNextEpisodeNavTarget()
+        if (!exitDispatched) {
+            exitDispatched = true
+            viewModel.stopAndRelease()
+            currentOnPlaybackEnded?.invoke(
+                target.videoId,
+                target.season,
+                target.episode,
+                null
+            ) ?: onBackPress(target.videoId, target.season, target.episode, autoPlayEnabledForBack, false)
+        }
+    }
     val currentOnBackPress by rememberUpdatedState(onBackPress)
     val currentOnPlayRecommendation by rememberUpdatedState(onPlayRecommendation)
     val currentOnOpenRecommendationDetails by rememberUpdatedState(onOpenRecommendationDetails)
@@ -383,6 +454,10 @@ fun PlayerScreen(
             returnToDetailsFromEndPrompt()
         } else if (uiState.error != null) {
             exitPlayerFromError()
+        } else if (showOfflineStallDialog) {
+            // The no-connection popup: back leaves the player instead of being
+            // swallowed by the touch player's fullscreen handling.
+            exitPlayerFromError()
         } else if (uiState.subtitleSyncPanel != null && uiState.showSubtitleOverlay) {
             viewModel.onEvent(PlayerEvent.OnDismissSubtitleSyncPanel)
         } else if (uiState.showAudioOverlay || uiState.showSubtitleOverlay) {
@@ -437,6 +512,10 @@ fun PlayerScreen(
             viewModel.onEvent(PlayerEvent.OnDismissSkipIntro)
         } else if (uiState.postPlayMode is PostPlayMode.StillWatching) {
             viewModel.onEvent(PlayerEvent.OnDismissStillWatchingPrompt)
+        } else if (touchFullscreen) {
+            // Safety net (TouchPlayerControls' BackHandler normally claims
+            // back first): leave fullscreen, never exit the player from here.
+            touchFullscreen = false
         } else if (uiState.showControls) {
             viewModel.hideControls()
         } else {
@@ -507,15 +586,27 @@ fun PlayerScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
-                    viewModel.pauseForLifecycle()
+                    // In picture-in-picture (mobiletest flavor only) the
+                    // activity pauses while the video keeps playing in
+                    // the PiP window — don't pause there.
+                    val hostActivity = context as? androidx.activity.ComponentActivity
+                    if (!com.nuvio.tv.ui.mobile.isPipFlavorBuild || hostActivity?.isInPictureInPictureMode != true) {
+                        viewModel.pauseForLifecycle()
+                    }
                 }
                 Lifecycle.Event.ON_STOP -> {
                     // This back stack entry also stops when the player is navigated away from or
                     // exited, where the normal release has to run; only act when the app itself
                     // left the foreground.
                     val hostActivity = context as? androidx.activity.ComponentActivity
+                    // Never release the player for a background stop
+                    // while actually in PiP: some OEMs deliver stop
+                    // inside the PiP window, and releasing there
+                    // kills the floating video.
+                    val inPip = com.nuvio.tv.ui.mobile.isPipFlavorBuild &&
+                        hostActivity?.isInPictureInPictureMode == true
                     if (
-                        hostActivity != null &&
+                        hostActivity != null && !inPip &&
                         isAppBackgroundStop(
                             isFinishing = hostActivity.isFinishing,
                             isChangingConfigurations = hostActivity.isChangingConfigurations,
@@ -893,6 +984,12 @@ fun PlayerScreen(
                         postPlayRecommendationState.isVisible ||
                         uiState.error != null
                 if (panelOrDialogOpen) return@onKeyEvent false
+                // TV builds use the custom touch player, which handles D-pad keys itself.
+                if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && keyEvent.nativeKeyEvent.keyCode in intArrayOf(
+                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER
+                    )) return@onKeyEvent false
 
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_UP) {
                     when (keyEvent.nativeKeyEvent.keyCode) {
@@ -1140,27 +1237,119 @@ fun PlayerScreen(
             }
         }
         val fallbackSubtitleLiftPx = with(LocalDensity.current) { SUBTITLE_CONTROLS_LIFT.toPx() }
-        val playerSurfaceModifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(end = postPlayRecommendationPlayerPadding, top = postPlayRecommendationPlayerPadding)
-            .fillMaxWidth(postPlayRecommendationPlayerWidth)
-            .aspectRatio(16f / 9f)
-            .clip(playerSurfaceShape)
-            .border(
-                BorderStroke(1.dp, Color.White.copy(alpha = postPlayRecommendationPlayerBorderAlpha)),
-                playerSurfaceShape
-            )
-            .then(
-                if (transparentLetterbox && playerSurfaceIsFullscreen) Modifier
-                else Modifier.background(Color.Black)
-            )
-            .zIndex(
-                if (postPlayRecommendationState.isVisible || postPlayRecommendationPlayerWidth < 0.999f) {
-                    2.2f
+        // Touch (phone/tablet, NOT TV) windowed mode, like the reference
+        // player, in portrait AND landscape: a 16:9 video box at the top of
+        // the screen with the detail/episodes panel below it. Portrait: the
+        // box spans the full width. Landscape: the box height is capped at
+        // 60% of the screen height (width follows the 16:9 ratio, centred).
+        // TV (leanback) and the post-play shrink keep existing behaviour.
+        // Touch-capable includes leanback TVs with a touchscreen:
+        // they get the phone touch player (bottom bar,
+        // sources button, touch panels), not the old TV layout.
+        val isTouchUi = com.nuvio.tv.ui.mobile.isTouchCapableDevice()
+        // TV builds mirror the phone/tablet app: same custom touch player,
+        // always fullscreen (never the windowed portrait mode).
+        val tvBuild = com.nuvio.tv.ui.mobile.isTvFlavorBuild
+        val useCustomPlayer = isTouchUi || tvBuild
+        val windowedConfig = androidx.compose.ui.platform.LocalConfiguration.current
+        val windowedIsPortrait = windowedConfig.orientation ==
+            android.content.res.Configuration.ORIENTATION_PORTRAIT
+        val windowedBoxWidthDp = if (windowedIsPortrait) {
+            windowedConfig.screenWidthDp.dp
+        } else {
+            minOf(
+                windowedConfig.screenWidthDp.toFloat(),
+                windowedConfig.screenHeightDp * 0.60f * (16f / 9f)
+            ).dp
+        }
+        val windowedBoxHeightDp = windowedBoxWidthDp * 9f / 16f
+        // True fullscreen (touch): sensor-landscape, surface fills the
+        // screen and the panel hides; leaving restores unspecified.
+        DisposableEffect(touchFullscreen) {
+            if (isTouchUi) {
+                activity?.requestedOrientation = if (touchFullscreen) {
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 } else {
-                    0f
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 }
-            )
+            }
+            onDispose {
+                if (isTouchUi) {
+                    activity?.requestedOrientation =
+                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            }
+        }
+        val touchWindowed = isTouchUi && !touchFullscreen && !tvBuild &&
+            !postPlayRecommendationState.isVisible &&
+            postPlayRecommendationPlayerWidth >= 0.999f
+        // Confines full-screen popups (audio/subtitles/settings) to the video
+        // box while windowed; plain fillMaxSize otherwise.
+        val windowedOverlayBox = if (touchWindowed) {
+            Modifier.align(Alignment.TopCenter)
+                .width(windowedBoxWidthDp)
+                .height(windowedBoxHeightDp)
+                .clipToBounds()
+        } else {
+            Modifier.fillMaxSize()
+        }
+        // Bottom-section counterpart: popups opened from the panel below
+        // the video box (sources/episodes) stay below the box while
+        // windowed instead of sliding over the whole screen.
+        val windowedBottomOverlayBox = if (touchWindowed) {
+            Modifier.align(Alignment.TopStart)
+                .padding(top = windowedBoxHeightDp)
+                .fillMaxSize()
+                .clipToBounds()
+        } else {
+            Modifier.fillMaxSize()
+        }
+        // Large settings panels (audio/subtitles/style) are far taller and
+        // wider than the windowed video box on a phone: confining them to
+        // it clips most controls off-screen. On touch they present
+        // full-screen instead; the panels themselves scroll/adapt.
+        val panelOverlayBox = if (isTouchUi) Modifier.fillMaxSize() else windowedOverlayBox
+        val playerSurfaceModifier = if (touchWindowed) {
+            Modifier.align(Alignment.TopCenter)
+                .width(windowedBoxWidthDp)
+                .height(windowedBoxHeightDp)
+                .clip(playerSurfaceShape)
+                .then(
+                    if (transparentLetterbox) Modifier else Modifier.background(Color.Black)
+                )
+                .zIndex(0f)
+        } else if (touchFullscreen && !postPlayRecommendationState.isVisible &&
+            postPlayRecommendationPlayerWidth >= 0.999f) {
+            // True fullscreen: surface fills the whole screen (no panel).
+            Modifier.fillMaxSize()
+                .clip(playerSurfaceShape)
+                .then(
+                    if (transparentLetterbox) Modifier else Modifier.background(Color.Black)
+                )
+                .zIndex(0f)
+        } else {
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(end = postPlayRecommendationPlayerPadding, top = postPlayRecommendationPlayerPadding)
+                .fillMaxWidth(postPlayRecommendationPlayerWidth)
+                .aspectRatio(16f / 9f)
+                .clip(playerSurfaceShape)
+                .border(
+                    BorderStroke(1.dp, Color.White.copy(alpha = postPlayRecommendationPlayerBorderAlpha)),
+                    playerSurfaceShape
+                )
+                .then(
+                    if (transparentLetterbox && playerSurfaceIsFullscreen) Modifier
+                    else Modifier.background(Color.Black)
+                )
+                .zIndex(
+                    if (postPlayRecommendationState.isVisible || postPlayRecommendationPlayerWidth < 0.999f) {
+                        2.2f
+                    } else {
+                        0f
+                    }
+                )
+        }
 
         if (!exitDispatched &&
             !postPlayRecommendationState.isTrailerPlaying &&
@@ -1324,7 +1513,20 @@ fun PlayerScreen(
                 if (!postPlayRecommendationState.isVisible) {
                     val styledSubtitleCues by viewModel.controller.styledSubtitles.cues.collectAsState()
                     val fallbackSubtitleTextSizePx = with(LocalDensity.current) {
-                        (SUBTITLE_BASE_TEXT_SP * renderedSubtitleStyle.size / 100f).sp.toPx()
+                        val basePx = (SUBTITLE_BASE_TEXT_SP * renderedSubtitleStyle.size / 100f).sp.toPx()
+                        // Mirror the native path's height scaling so the
+                        // styled (MPV) cues match in windowed and
+                        // fullscreen boxes.
+                        val shortSideDp = minOf(
+                            windowedConfig.screenWidthDp,
+                            windowedConfig.screenHeightDp
+                        ).toFloat()
+                        val heightFactor = if (touchWindowed && shortSideDp > 0f) {
+                            (windowedBoxHeightDp.value / shortSideDp).coerceIn(0.3f, 1f)
+                        } else {
+                            1f
+                        }
+                        basePx * heightFactor
                     }
                     StyledSubtitleOverlay(
                         cues = styledSubtitleCues,
@@ -1395,20 +1597,42 @@ fun PlayerScreen(
         }
 
         LoadingOverlay(
+            // Windowed: the streams panel lives below the box, so the box
+            // still shows its spinner/message while a source is searched,
+            // picked, or the next episode prepares.
             visible = (uiState.showLoadingOverlay || uiState.showEpisodeAutoPlayLoadingOverlay) &&
-                uiState.error == null && !postPlayRecommendationState.isVisible,
+                uiState.error == null &&
+                // Fullscreen next-episode taps run a manual-selection
+                // search that sets showEpisodeStreams=true while the
+                // episodes panel itself stays closed — without this
+                // exemption the overlay hid and the released surface
+                // showed bare black for the whole search/prepare. When
+                // the panel really is open it keeps its own loading UI.
+                (!uiState.showEpisodeStreams || touchWindowed || !uiState.showEpisodesPanel) &&
+                !postPlayRecommendationState.isVisible,
             backdropUrl = uiState.backdrop,
             logoUrl = uiState.logo,
             title = uiState.title,
             message = if (uiState.isEpisodeAutoPlaySearching) {
-                stringResource(R.string.stream_finding_source).takeIf { uiState.showPlayerLoadingStatus }
+                stringResource(R.string.stream_finding_source).takeIf { touchWindowed || touchFullscreen || uiState.showPlayerLoadingStatus }
             } else {
-                uiState.loadingMessage.takeIf { uiState.showPlayerLoadingStatus || uiState.isTorrentStream }
+                // Windowed (half-screen) player: the "Preparing stream..."
+                // message and spinner live inside the video box, not below it.
+                uiState.loadingMessage.takeIf { touchWindowed || touchFullscreen || uiState.showPlayerLoadingStatus || uiState.isTorrentStream }
             },
+            // Touch fullscreen follows the windowed (AniLife-style) progress
+            // UI — spinner + status message — instead of a bare black
+            // surface while the next episode's source is searched/prepared.
+            // TV keeps the minimal overlay (setting-gated message only).
+            spinner = touchWindowed || touchFullscreen,
             progress = uiState.loadingProgress.takeUnless { uiState.isEpisodeAutoPlaySearching },
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(2f)
+            // While windowed the loading page stays inside the video box;
+            // the panel below (incl. the Now playing row) remains visible.
+            modifier = if (touchWindowed) {
+                windowedOverlayBox.zIndex(2f)
+            } else {
+                Modifier.fillMaxSize().zIndex(2f)
+            }
         )
 
         if (uiState.playbackIssueReportsEnabled &&
@@ -1423,17 +1647,66 @@ fun PlayerScreen(
                 reportId = uiState.playbackIssueReportId,
                 reportError = uiState.playbackIssueReportError,
                 onReport = { viewModel.onEvent(PlayerEvent.OnReportPlaybackIssue) },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 72.dp)
-                    .zIndex(2.4f)
+                modifier = if (touchWindowed) {
+                    Modifier.align(Alignment.TopCenter)
+                        .padding(top = windowedBoxHeightDp - 64.dp)
+                        .zIndex(2.4f)
+                } else {
+                    Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = 72.dp)
+                        .zIndex(2.4f)
+                }
             )
         }
 
-        if (com.nuvio.tv.ui.mobile.isTouchDevice()) TouchPlayerControls(viewModel) { exitPlayer() }
+        if (useCustomPlayer) {
+            // AniLife-style windowed player (phones/tablets, portrait AND
+            // landscape): touch chrome confined to the 16:9 video box at the
+            // top, detail/episodes panel laid out below it in normal flow
+            // (always visible, independently scrollable). TV: full-screen only.
+            LaunchedEffect(Unit) { viewModel.loadEpisodes() }
+            CompositionLocalProvider(
+                com.nuvio.tv.ui.mobile.LocalPlayerControlsScale provides
+                    uiState.playerControlsScale.coerceIn(0.7f, 2.0f)
+            ) {
+            TouchPlayerControls(
+                viewModel = viewModel,
+                onExit = { exitPlayer() },
+                offlineStallVisible = showOfflineStallDialog,
+                windowed = touchWindowed,
+                isFullscreen = touchFullscreen,
+                onToggleFullscreen = { touchFullscreen = !touchFullscreen },
+                modifier = if (touchWindowed) {
+                    Modifier.align(Alignment.TopCenter)
+                        .width(windowedBoxWidthDp)
+                        .height(windowedBoxHeightDp)
+                        .clipToBounds()
+                } else {
+                    Modifier.fillMaxSize()
+                }
+            )
+            }
+            if (touchWindowed && uiState.error == null) {
+                Column(
+                    Modifier.align(Alignment.TopStart)
+                        .padding(top = windowedBoxHeightDp)
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    PortraitPlayerPanel(
+                        state = uiState,
+                        send = { ev -> viewModel.onEvent(ev) },
+                        onEpisodeClick = { video -> viewModel.playEpisodeFromPanel(video) },
+                        recommendations = panelRecommendations,
+                        onRecommendationClick = { rec -> onPlayRecommendation(rec, false) }
+                    )
+                    Spacer(Modifier.height(32.dp))
+                }
+            }
+        }
 
         PauseOverlay(
-            visible = !com.nuvio.tv.ui.mobile.isTouchDevice() && uiState.showPauseOverlay && uiState.error == null &&
+            visible = !com.nuvio.tv.ui.mobile.isTouchDevice() && !tvBuild && uiState.showPauseOverlay && uiState.error == null &&
                 !uiState.showLoadingOverlay && !postPlayRecommendationState.isVisible,
             onClose = { viewModel.onEvent(PlayerEvent.OnDismissPauseOverlay) },
             title = uiState.title,
@@ -1498,17 +1771,20 @@ fun PlayerScreen(
         // of the entire PlayerScreen.
         PlayerBufferingIndicator(
             isBuffering = uiState.isBuffering && !postPlayRecommendationState.isVisible,
+            suppressForSeek = uiState.isSeekBuffering,
             showLoadingOverlay = uiState.showLoadingOverlay,
             isTorrentStream = uiState.isTorrentStream,
             torrentBufferingMessage = uiState.torrentBufferingMessage,
             torrentBufferingProgress = uiState.torrentBufferingProgress,
-            modifier = playerControlsDim
+            // Buffering spinner stays inside the video box while windowed.
+            modifier = if (touchWindowed) windowedOverlayBox.then(playerControlsDim) else playerControlsDim
         )
 
         // Error state
         if (uiState.error != null) {
             ErrorOverlay(
                 message = uiState.error!!,
+                offline = !isNetworkOnline,
                 showPlayWithoutAudioAction = uiState.canPlayWithoutAudio,
                 onPlayWithoutAudio = { viewModel.onEvent(PlayerEvent.OnPlayWithoutAudio) },
                 showSwitchToMpvAction = uiState.showSwitchToMpvErrorAction &&
@@ -1519,6 +1795,17 @@ fun PlayerScreen(
                 reportId = uiState.playbackIssueReportId,
                 reportError = uiState.playbackIssueReportError,
                 onReport = { viewModel.onEvent(PlayerEvent.OnReportPlaybackIssue) },
+                onBack = exitPlayerFromError
+            )
+        } else if (showOfflineStallDialog) {
+            ErrorOverlay(
+                message = "",
+                offline = true,
+                showReportAction = false,
+                reportStatus = PlaybackIssueReportStatus.Idle,
+                reportId = null,
+                reportError = null,
+                onReport = {},
                 onBack = exitPlayerFromError
             )
         }
@@ -1550,7 +1837,7 @@ fun PlayerScreen(
             subtitleOverlayVisible = uiState.showSubtitleOverlay,
         )
         SkipIntroButton(
-            interval = if (uiState.showPauseOverlay || uiState.showLoadingOverlay || postPlayRecommendationState.isVisible ||
+            interval = if (com.nuvio.tv.ui.mobile.isTouchDevice() || tvBuild || uiState.showPauseOverlay || uiState.showLoadingOverlay || postPlayRecommendationState.isVisible ||
                 // Cinema menus open where the pill is.
                 cinemaStyle && (uiState.showMoreDialog || uiState.showAudioOverlay || uiState.showSubtitleOverlay)
             ) {
@@ -1597,6 +1884,32 @@ fun PlayerScreen(
                 .zIndex(2.1f)
                 .then(playerControlsDim)
                 .reportSubtitleClearance(subtitleClearanceGapPx) { skipClearancePx = it }
+        )
+        // Next-episode tab where the skip pill sits: from 90% of the episode,
+        // visible for the first 5 seconds, then only with the control panel.
+        val nextEpisodeTabTimeline = viewModel.playbackTimeline.value
+        val nextEpisodeTabReached = !com.nuvio.tv.ui.mobile.isTouchDevice() && !tvBuild &&
+            uiState.nextEpisode?.hasAired == true &&
+            uiState.postPlayMode == null &&
+            !uiState.playbackEnded &&
+            !uiState.showPauseOverlay &&
+            !uiState.showLoadingOverlay &&
+            !postPlayRecommendationState.isVisible &&
+            !(cinemaStyle && (uiState.showMoreDialog || uiState.showAudioOverlay || uiState.showSubtitleOverlay)) &&
+            nextEpisodeTabTimeline.duration > 0L &&
+            nextEpisodeTabTimeline.currentPosition * 10L >= nextEpisodeTabTimeline.duration * 9L
+        NextEpisodeTabButton(
+            visible = nextEpisodeTabReached,
+            controlsVisible = uiState.showControls,
+            episodeKey = uiState.nextEpisode?.videoId ?: uiState.currentVideoId,
+            suppressFocus = uiState.postPlayMode is PostPlayMode.AutoPlay,
+            onClick = { viewModel.onEvent(PlayerEvent.OnPlayNextEpisode) },
+            modifier = Modifier
+                .align(if (skipOnRight) Alignment.BottomEnd else Alignment.BottomStart)
+                .padding(horizontal = if (cinemaStyle) CinemaTokens.SideMargin else NuvioTheme.spacing.xxl)
+                .padding(bottom = skipButtonBottomPadding + if (skipButtonActuallyVisible) 64.dp else 0.dp)
+                .zIndex(2.1f)
+                .then(playerControlsDim)
         )
         PostPlayOverlay(
             mode = postPlayOverlayMode,
@@ -1649,6 +1962,7 @@ fun PlayerScreen(
 
         val showClockOverlay = uiState.showControls &&
             uiState.osdClockEnabled &&
+            !isTouchUi && !tvBuild &&
             uiState.error == null &&
             !uiState.showLoadingOverlay &&
             !uiState.showPauseOverlay &&
@@ -1681,7 +1995,7 @@ fun PlayerScreen(
 
         // Controls overlay
         AnimatedVisibility(
-            visible = playerControlsVisible && !com.nuvio.tv.ui.mobile.isTouchDevice(),
+            visible = playerControlsVisible && !com.nuvio.tv.ui.mobile.isTouchDevice() && !tvBuild,
             enter = fadeIn(animationSpec = controlsFade),
             exit = fadeOut(animationSpec = controlsFade),
             modifier = playerControlsDim
@@ -1885,6 +2199,9 @@ fun PlayerScreen(
                 syncLineFocusRequester = subtitleDelaySyncLineFocusRequester,
                 onResetFocused = { subtitleDelayFocusTarget = SubtitleDelayFocusTarget.RESET },
                 onSyncLineFocused = { subtitleDelayFocusTarget = SubtitleDelayFocusTarget.SYNC_LINE },
+                onDelayChange = { targetMs ->
+                    viewModel.onEvent(PlayerEvent.OnAdjustSubtitleDelay(targetMs - uiState.subtitleDelayMs))
+                },
                 onResetDelay = {
                     viewModel.onEvent(PlayerEvent.OnResetSubtitleDelay())
                     subtitleDelayFocusTarget = SubtitleDelayFocusTarget.SLIDER
@@ -1899,7 +2216,7 @@ fun PlayerScreen(
         }
 
         AnimatedVisibility(
-            visible = seekOverlayVisible && !com.nuvio.tv.ui.mobile.isTouchDevice(),
+            visible = seekOverlayVisible && !com.nuvio.tv.ui.mobile.isTouchDevice() && !tvBuild,
             enter = fadeIn(animationSpec = tween(150)),
             exit = fadeOut(animationSpec = tween(150)),
             modifier = Modifier
@@ -1925,9 +2242,11 @@ fun PlayerScreen(
             exit = fadeOut(animationSpec = tween(120))
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = panelOverlayBox
                     .background(Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { viewModel.onEvent(PlayerEvent.OnDismissChaptersPanel) })
+                    }
             )
         }
         AnimatedVisibility(
@@ -1937,7 +2256,7 @@ fun PlayerScreen(
             modifier = playerControlsDim
         ) {
             val chaptersTimeline by viewModel.playbackTimeline.collectAsState()
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = panelOverlayBox) {
                 ChaptersSidePanel(
                     chapters = uiState.chapters,
                     positionMs = chaptersTimeline.currentPosition,
@@ -1971,9 +2290,11 @@ fun PlayerScreen(
         ) {
             // Scrim (fades in/out, no slide)
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = windowedBottomOverlayBox
                     .background(Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { viewModel.onEvent(PlayerEvent.OnDismissEpisodesPanel) })
+                    }
             )
         }
 
@@ -1985,7 +2306,7 @@ fun PlayerScreen(
             exit = sheetExit,
             modifier = playerControlsDim
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = windowedBottomOverlayBox) {
                 com.nuvio.tv.ui.components.CinemaMenuScroll {
                 EpisodesSidePanel(
                     uiState = uiState,
@@ -2001,7 +2322,10 @@ fun PlayerScreen(
                         viewModel.onEvent(PlayerEvent.OnEpisodeSelected(it, manualSelection = true))
                     },
                     onStreamSelected = { viewModel.onEvent(PlayerEvent.OnEpisodeStreamSelected(it)) },
-                    modifier = Modifier.align(Alignment.CenterEnd)
+                    bottomAnchored = touchWindowed,
+                    touchControls = useCustomPlayer,
+                    modifier = if (touchWindowed) Modifier.align(Alignment.BottomCenter)
+                        else Modifier.align(Alignment.CenterEnd)
                 )
                 }
             }
@@ -2014,9 +2338,11 @@ fun PlayerScreen(
             exit = fadeOut(animationSpec = tween(120))
 ) {
     Box(
-        modifier = Modifier
-            .fillMaxSize()
+        modifier = windowedBottomOverlayBox
                     .background(Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { viewModel.onEvent(PlayerEvent.OnDismissSourcesPanel) })
+                    }
             )
         }
 
@@ -2027,7 +2353,7 @@ fun PlayerScreen(
             exit = sheetExit,
             modifier = playerControlsDim
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = windowedBottomOverlayBox) {
                 com.nuvio.tv.ui.components.CinemaMenuScroll {
                 StreamSourcesSidePanel(
                     uiState = uiState,
@@ -2044,7 +2370,9 @@ fun PlayerScreen(
                     onAddonFilterSelected = { viewModel.onEvent(PlayerEvent.OnSourceAddonFilterSelected(it)) },
                     onStreamSelected = { viewModel.onEvent(PlayerEvent.OnSourceStreamSelected(it)) },
                     onExpandStreams = { viewModel.controller.expandSourceFilteredStreamsIfNeeded() },
-                    modifier = Modifier.align(Alignment.CenterEnd)
+                    onPlayNextBestSource = { viewModel.onEvent(PlayerEvent.OnForgetRememberedStream) },
+                    modifier = if (touchWindowed) Modifier.align(Alignment.BottomEnd)
+                        else Modifier.align(Alignment.CenterEnd)
                 )
                 }
             }
@@ -2056,9 +2384,11 @@ fun PlayerScreen(
             exit = fadeOut(animationSpec = tween(120))
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = panelOverlayBox
                     .background(Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { viewModel.onEvent(PlayerEvent.OnDismissPartyPanel) })
+                    }
             )
         }
 
@@ -2074,7 +2404,7 @@ fun PlayerScreen(
             ),
             modifier = playerControlsDim
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = panelOverlayBox) {
                 PartyPanel(
                     state = partyState,
                     profile = partyProfile,
@@ -2120,9 +2450,11 @@ fun PlayerScreen(
             exit = fadeOut(animationSpec = tween(120))
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = panelOverlayBox
                     .background(Color.Black.copy(alpha = 0.35f))
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { viewModel.onEvent(PlayerEvent.OnDismissSubtitleStylePanel) })
+                    }
             )
         }
 
@@ -2140,7 +2472,7 @@ fun PlayerScreen(
             modifier = playerControlsDim
         ) {
             Box(
-                modifier = Modifier.fillMaxSize()
+                modifier = panelOverlayBox
             ) {
                 val isUsingMpv = uiState.internalPlayerEngine == InternalPlayerEngine.MVP_PLAYER
                 val supportsAssStyleCustomization = uiState.isAssSubtitleSelected && isUsingMpv
@@ -2166,8 +2498,7 @@ fun PlayerScreen(
 
         // Audio track dialog
         if (cinemaStyle) {
-            val menuPlacement = Modifier
-                .fillMaxSize()
+            val menuPlacement = panelOverlayBox
                 .zIndex(2.6f)
                 .then(playerControlsDim)
             CinemaAudioMenu(uiState, { viewModel.onEvent(it) }, menuPlacement)
@@ -2186,6 +2517,9 @@ fun PlayerScreen(
                 nightMode = uiState.nightMode,
                 isNightModeAvailable = uiState.isNightModeAvailable,
                 onTrackSelected = { viewModel.onEvent(PlayerEvent.OnSelectAudioTrack(it)) },
+                desiredLanguages = if (isMobileTestBuild) AUTO_PLAY_AUDIO_LANGUAGE_LABELS else emptyList(),
+                selectedDesiredLanguage = uiState.desiredAudioLanguages.firstOrNull(),
+                onDesiredLanguageSelected = { viewModel.onEvent(PlayerEvent.OnSelectDesiredAudioLanguage(it)) },
                 onAudioDelayChange = { viewModel.onEvent(PlayerEvent.OnSetAudioDelayMs(it)) },
                 onAmplificationChange = { viewModel.onEvent(PlayerEvent.OnSetAudioAmplificationDb(it)) },
                 onPersistAmplificationChange = {
@@ -2195,9 +2529,10 @@ fun PlayerScreen(
                     viewModel.onEvent(PlayerEvent.OnSetCenterMixLevelDb(it))
                 },
                 onNightModeChange = { viewModel.onEvent(PlayerEvent.OnSetNightMode(it)) },
+                currentSpeed = uiState.playbackSpeed,
+                onSpeedClick = { viewModel.onEvent(PlayerEvent.OnShowSpeedDialog) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = panelOverlayBox
                     .zIndex(2.6f)
                     .then(playerControlsDim)
             )
@@ -2226,8 +2561,7 @@ fun PlayerScreen(
                 onOpenSyncPanel = { viewModel.onEvent(PlayerEvent.OnOpenSubtitleSyncPanel) },
                 onEvent = { viewModel.onEvent(it) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = panelOverlayBox
                     .zIndex(2.6f)
                     .then(playerControlsDim)
             )
@@ -2244,7 +2578,18 @@ fun PlayerScreen(
                 .then(playerControlsDim)
         ) {
             val subtitleSyncTimeline by viewModel.playbackTimeline.collectAsState()
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = panelOverlayBox) {
+                // Tap empty space to close just this panel, back to the
+                // subtitle overlay (same as its close button).
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = {
+                                viewModel.onEvent(PlayerEvent.OnDismissSubtitleSyncPanel)
+                            })
+                        }
+                )
                 lastSubtitleSyncPanel?.let { panel ->
                     SubtitleSyncSidePanel(
                         panel = panel,
@@ -2275,11 +2620,11 @@ fun PlayerScreen(
                 !(uiState.showSpeedDialog || uiState.showDiscTitlesDialog) &&
                 !uiState.showMoreDialog,
             onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissSubtitleTimingDialog) },
-            modifier = Modifier
-                .fillMaxSize()
+            modifier = panelOverlayBox
                 .zIndex(2.35f)
                 .then(playerControlsDim),
             captureKeys = false,
+            dismissOnBackgroundClick = true,
             contentPadding = PaddingValues(top = 44.dp)
         ) {
             SubtitleTimingDialogHost(
@@ -2304,7 +2649,10 @@ fun PlayerScreen(
                 titles = uiState.discTitles,
                 currentTitle = uiState.currentDiscTitle,
                 onTitleSelected = { viewModel.onEvent(PlayerEvent.OnSelectDiscTitle(it)) },
-                onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) }
+                onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
+                windowedOverlayModifier = if (touchWindowed) panelOverlayBox else null,
+                windowedMaxWidth = if (touchWindowed) windowedConfig.screenWidthDp.dp else windowedBoxWidthDp,
+                windowedMaxHeight = if (touchWindowed) windowedConfig.screenHeightDp.dp else windowedBoxHeightDp
             )
         }
 
@@ -2313,7 +2661,10 @@ fun PlayerScreen(
                 currentSpeed = uiState.playbackSpeed,
                 onSpeedSelected = { viewModel.onEvent(PlayerEvent.OnSetPlaybackSpeed(it)) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                brightness = uiState.playerControlsBrightness
+                brightness = uiState.playerControlsBrightness,
+                windowedOverlayModifier = if (touchWindowed) panelOverlayBox else null,
+                windowedMaxWidth = if (touchWindowed) windowedConfig.screenWidthDp.dp else windowedBoxWidthDp,
+                windowedMaxHeight = if (touchWindowed) windowedConfig.screenHeightDp.dp else windowedBoxHeightDp
             )
         }
     }
@@ -2567,7 +2918,18 @@ private fun ExoPlayerSurface(
     DisposableEffect(playerView) {
         val callback: (SubtitleTextMetrics?) -> Unit = { latestMetricsCallback(it) }
         playerView.setTag(R.id.player_view_subtitle_metrics_callback_tag, callback)
+        // Windowed <-> fullscreen resizes change the subtitle height
+        // factor without touching style keys, so re-apply on layout.
+        val layoutListener = android.view.View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            playerView.applySubtitleStyleIfNeeded(
+                latestSubtitleStyle,
+                latestAssSubtitleStyle,
+                latestSubtitleLiftPx
+            )
+        }
+        playerView.addOnLayoutChangeListener(layoutListener)
         onDispose {
+            playerView.removeOnLayoutChangeListener(layoutListener)
             playerView.setTag(R.id.player_view_subtitle_metrics_callback_tag, null)
         }
     }
@@ -2673,8 +3035,25 @@ private data class SubtitleAppliedConfig(
     val style: SubtitleStyleSettings,
     val assSize: Int,
     val isAss: Boolean,
-    val liftPx: Float
+    val liftPx: Float,
+    // Rendered player height the size was computed for: windowed and
+    // fullscreen boxes must re-apply when the height changes.
+    val heightPx: Int = 0
 )
+
+/**
+ * Subtitle text scales with the rendered player height instead of a
+ * fixed SP size, so the same percentage looks proportionally identical
+ * in the windowed (half-screen) and fullscreen boxes. The reference is
+ * the fullscreen player height (screen short side): fullscreen keeps
+ * the familiar size (factor 1), smaller boxes shrink proportionally.
+ */
+private fun subtitleHeightScaleFactor(viewHeightPx: Int, displayMetrics: android.util.DisplayMetrics): Float {
+    if (viewHeightPx <= 0) return 1f
+    val referencePx = minOf(displayMetrics.widthPixels, displayMetrics.heightPixels)
+    if (referencePx <= 0) return 1f
+    return (viewHeightPx.toFloat() / referencePx.toFloat()).coerceIn(0.3f, 1f)
+}
 
 private val SUBTITLE_CONTROLS_LIFT = 130.dp
 private val SUBTITLE_CONTROLS_GAP = 8.dp
@@ -2710,7 +3089,13 @@ private fun PlayerView.applySubtitleStyleIfNeeded(
     force: Boolean = false
 ) {
     val isAss = isAssOrSsaSubtitleSelected()
-    val config = SubtitleAppliedConfig(subtitleStyle, assSubtitleStyle.size, isAss, liftPx)
+    val config = SubtitleAppliedConfig(
+        subtitleStyle,
+        assSubtitleStyle.size,
+        isAss,
+        liftPx,
+        heightPx = subtitleView?.height ?: height
+    )
     if (!force && getTag(R.id.player_view_subtitle_style_tag) == config) {
         return
     }
@@ -2728,8 +3113,13 @@ private fun PlayerView.applySubtitleStyleIfNeeded(
     }
     setTag(R.id.player_view_subtitle_style_tag, config)
     subView.apply {
-        val scaledFontSize = SUBTITLE_BASE_TEXT_SP * (subtitleStyle.size / 100f)
-        setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, scaledFontSize)
+        val baseFontSizePx = android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_SP,
+            SUBTITLE_BASE_TEXT_SP * (subtitleStyle.size / 100f),
+            resources.displayMetrics
+        )
+        val scaledFontSizePx = baseFontSizePx * subtitleHeightScaleFactor(height, resources.displayMetrics)
+        setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, scaledFontSizePx)
         setApplyEmbeddedFontSizes(false)
 
         val typeface = if (subtitleStyle.bold) {
@@ -2782,7 +3172,7 @@ private fun PlayerView.exoSubtitleTextMetrics(): SubtitleTextMetrics? {
         android.util.TypedValue.COMPLEX_UNIT_SP,
         SUBTITLE_BASE_TEXT_SP * (applied.style.size / 100f),
         resources.displayMetrics
-    )
+    ) * subtitleHeightScaleFactor(applied.heightPx, resources.displayMetrics)
     val innerPaddingPx = textSizePx * EXO_SUBTITLE_INNER_PADDING_RATIO
     val location = IntArray(2)
     subView.getLocationInWindow(location)
@@ -3041,6 +3431,10 @@ private fun PlayerControlsOverlay(
                 resetHideTimer = onResetHideTimer,
                 hide = onHideControls
             )
+            CompositionLocalProvider(
+                com.nuvio.tv.ui.mobile.LocalPlayerControlsScale provides
+                    uiState.playerControlsScale.coerceIn(0.7f, 2.0f)
+            ) {
             CinemaPlayerControls(
                 onResumeTitle = onResumeTitle,
                 uiState = uiState,
@@ -3052,6 +3446,7 @@ private fun PlayerControlsOverlay(
                 pillFocus = progressBarUpFocusRequester,
                 modifier = controlsPlacement
             )
+            }
             CinemaMoreMenu(
                 uiState = uiState,
                 isLive = isLivePlayback,
@@ -4106,6 +4501,7 @@ private fun SubtitleDelayOverlay(
     isSyncLineButtonFocused: Boolean,
     isSliderFocused: Boolean,
     onResetDelay: () -> Unit,
+    onDelayChange: (Int) -> Unit = {},
     onOpenSyncByLine: () -> Unit,
     resetFocusRequester: FocusRequester,
     syncLineFocusRequester: FocusRequester,
@@ -4115,6 +4511,7 @@ private fun SubtitleDelayOverlay(
     val fraction = ((subtitleDelayMs - SUBTITLE_DELAY_MIN_MS).toFloat() /
         (SUBTITLE_DELAY_MAX_MS - SUBTITLE_DELAY_MIN_MS).toFloat()).coerceIn(0f, 1f)
     val sliderAccent = if (isSliderFocused) Color(0xFF4AA3FF) else Color.White
+    val latestOnDelayChange by rememberUpdatedState(onDelayChange)
 
     Column(
         modifier = Modifier
@@ -4146,6 +4543,30 @@ private fun SubtitleDelayOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(NuvioTheme.spacing.xl)
+                // Touch: tap or drag anywhere on the track to scrub the
+                // delay (the slider was D-pad-only before). Snapped to the
+                // same 100ms step the remote uses.
+                .pointerInput(Unit) {
+                    fun targetFromX(x: Float): Int {
+                        val f = if (size.width > 0) (x / size.width).coerceIn(0f, 1f) else 0f
+                        val raw = SUBTITLE_DELAY_MIN_MS + f * (SUBTITLE_DELAY_MAX_MS - SUBTITLE_DELAY_MIN_MS)
+                        return ((raw / SUBTITLE_DELAY_STEP_MS).roundToInt() * SUBTITLE_DELAY_STEP_MS)
+                            .coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS)
+                    }
+                    detectTapGestures { offset -> latestOnDelayChange(targetFromX(offset.x)) }
+                }
+                .pointerInput(Unit) {
+                    fun targetFromX(x: Float): Int {
+                        val f = if (size.width > 0) (x / size.width).coerceIn(0f, 1f) else 0f
+                        val raw = SUBTITLE_DELAY_MIN_MS + f * (SUBTITLE_DELAY_MAX_MS - SUBTITLE_DELAY_MIN_MS)
+                        return ((raw / SUBTITLE_DELAY_STEP_MS).roundToInt() * SUBTITLE_DELAY_STEP_MS)
+                            .coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS)
+                    }
+                    detectHorizontalDragGestures { change, _ ->
+                        change.consume()
+                        latestOnDelayChange(targetFromX(change.position.x))
+                    }
+                }
         ) {
             val thumbWidth = 22.dp
             val thumbOffset = (maxWidth - thumbWidth) * fraction
@@ -4335,6 +4756,7 @@ private fun ErrorOverlay(
     reportStatus: PlaybackIssueReportStatus,
     reportId: String?,
     reportError: String?,
+    offline: Boolean = false,
     onReport: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -4342,8 +4764,8 @@ private fun ErrorOverlay(
     val reportFocusRequester = remember { FocusRequester() }
     val mpvFocusRequester = remember { FocusRequester() }
     val playWithoutAudioFocusRequester = remember { FocusRequester() }
-    val onSwitchMpvAction = onSwitchToMpv.takeIf { showSwitchToMpvAction }
-    val onPlayWithoutAudioAction = onPlayWithoutAudio.takeIf { showPlayWithoutAudioAction }
+    val onSwitchMpvAction = onSwitchToMpv.takeIf { showSwitchToMpvAction && !offline }
+    val onPlayWithoutAudioAction = onPlayWithoutAudio.takeIf { showPlayWithoutAudioAction && !offline }
     val targetFocusRequester = when {
         onPlayWithoutAudioAction != null -> playWithoutAudioFocusRequester
         onSwitchMpvAction != null -> mpvFocusRequester
@@ -4392,13 +4814,13 @@ private fun ErrorOverlay(
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
         ) {
             Text(
-                text = stringResource(R.string.player_error_title),
+                text = stringResource(if (offline) R.string.network_offline_title else R.string.player_error_title),
                 style = MaterialTheme.typography.headlineMedium,
                 color = Color.White
             )
 
             Text(
-                text = message,
+                text = if (offline) stringResource(R.string.network_offline_message) else message,
                 style = MaterialTheme.typography.bodyLarge,
                 color = Color.White.copy(alpha = 0.7f),
                 textAlign = TextAlign.Center,
@@ -4446,7 +4868,7 @@ private fun ErrorOverlay(
                             .onFocusChanged { playWithoutAudioFocused = it.isFocused }
                             .focusProperties {
                                 if (onSwitchMpvAction != null) start = mpvFocusRequester
-                                end = if (showReportAction) reportFocusRequester else exitFocusRequester
+                                end = if (showReportAction && !offline) reportFocusRequester else exitFocusRequester
                             }
                     )
                 }
@@ -4462,13 +4884,13 @@ private fun ErrorOverlay(
                             .focusProperties {
                                 end = when {
                                     onPlayWithoutAudioAction != null -> playWithoutAudioFocusRequester
-                                    showReportAction -> reportFocusRequester
+                                    (showReportAction && !offline) -> reportFocusRequester
                                     else -> exitFocusRequester
                                 }
                             }
                     )
                 }
-                if (showReportAction) {
+                if (showReportAction && !offline) {
                     PlayerOverlayButton(
                         text = when (reportStatus) {
                             PlaybackIssueReportStatus.Sending -> stringResource(R.string.player_report_issue_sending_button)
@@ -4506,7 +4928,7 @@ private fun ErrorOverlay(
                         .onFocusChanged { exitFocused = it.isFocused }
                         .focusProperties {
                             start = when {
-                                showReportAction -> reportFocusRequester
+                                (showReportAction && !offline) -> reportFocusRequester
                                 onPlayWithoutAudioAction != null -> playWithoutAudioFocusRequester
                                 onSwitchMpvAction != null -> mpvFocusRequester
                                 else -> FocusRequester.Default
@@ -4526,33 +4948,52 @@ internal fun PlayerOverlayButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
+    // One foundation clickable drives every input: finger tap / mouse pointer
+    // up and D-pad Enter/Space while focused. The previous tv-material Button
+    // only responded reliably to the TV remote path on touch screens, leaving
+    // error-dialog buttons (Go Back etc.) dead to touch. Callers keep their
+    // focusRequester / focusProperties / onFocusChanged via [modifier], which
+    // stays outermost so D-pad traversal and auto-focus are unchanged.
     val shape = RoundedCornerShape(NuvioTheme.spacing.xxl)
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier,
-        colors = ButtonDefaults.colors(
-            containerColor = if (primary) Color.White else cinemaFill(NuvioTheme.colors.BackgroundCard),
-            focusedContainerColor = if (primary) Color.White else NuvioTheme.colors.Secondary,
-            contentColor = if (primary) Color.Black else NuvioTheme.colors.TextPrimary,
-            focusedContentColor = if (primary) Color.Black else NuvioTheme.colors.OnSecondary
-        ),
-        shape = ButtonDefaults.shape(shape = shape),
-        border = ButtonDefaults.border(
-            focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                shape = shape
+    var focused by remember { mutableStateOf(false) }
+    val containerColor = when {
+        !enabled -> if (primary) Color.White.copy(alpha = 0.38f)
+            else cinemaFill(NuvioTheme.colors.BackgroundCard).copy(alpha = 0.38f)
+        primary -> Color.White
+        focused -> NuvioTheme.colors.Secondary
+        else -> cinemaFill(NuvioTheme.colors.BackgroundCard)
+    }
+    val contentColor = when {
+        !enabled -> if (primary) Color.Black.copy(alpha = 0.38f)
+            else NuvioTheme.colors.TextPrimary.copy(alpha = 0.38f)
+        primary -> Color.Black
+        focused -> NuvioTheme.colors.OnSecondary
+        else -> NuvioTheme.colors.TextPrimary
+    }
+    Box(
+        modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
+            .graphicsLayer {
+                val scale = if (focused) 1.06f else 1f
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(containerColor, shape)
+            .border(
+                if (focused) NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
+                else BorderStroke(0.dp, Color.Transparent),
+                shape
             )
-        ),
-        contentPadding = PaddingValues(
-            horizontal = NuvioTheme.spacing.lg,
-            vertical = 14.dp
-        ),
-        scale = ButtonDefaults.scale()
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = text, onClick = onClick)
+            .defaultMinSize(minHeight = 48.dp)
+            .padding(horizontal = NuvioTheme.spacing.lg, vertical = 14.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelLarge,
+            color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -4564,7 +5005,10 @@ private fun SpeedSelectionDialog(
     currentSpeed: Float,
     onSpeedSelected: (Float) -> Unit,
     onDismiss: () -> Unit,
-    brightness: Float = 1f
+    brightness: Float = 1f,
+    windowedOverlayModifier: Modifier? = null,
+    windowedMaxWidth: Dp = Dp.Unspecified,
+    windowedMaxHeight: Dp = Dp.Unspecified
 ) {
     val selectedIndex = remember(currentSpeed) {
         PLAYBACK_SPEEDS.indices.minByOrNull { index ->
@@ -4580,12 +5024,18 @@ private fun SpeedSelectionDialog(
         runCatching { speedFocusRequesters[selectedIndex].requestFocus() }
     }
 
-    NuvioDialogWindow(onDismissRequest = onDismiss) {
+    NuvioDialogWindow(
+        onDismissRequest = onDismiss,
+        windowedOverlayModifier = windowedOverlayModifier,
+        windowedMaxWidth = windowedMaxWidth,
+        windowedMaxHeight = windowedMaxHeight
+    ) {
         // The dialog is its own window, so the player's controls dim does not reach it.
         Box(
             modifier = Modifier
                 .playerControlsBrightness(brightness)
-                .width(300.dp)
+                .widthIn(max = 300.dp)
+                .fillMaxWidth()
                 .cinemaPopIn()
                 .clip(RoundedCornerShape(NuvioTheme.radii.xl))
                 .overVideoPanel(NuvioTheme.colors.BackgroundElevated, RoundedCornerShape(NuvioTheme.radii.xl))
@@ -4624,7 +5074,10 @@ private fun DiscTitlesDialog(
     titles: List<DiscTitle>,
     currentTitle: String?,
     onTitleSelected: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    windowedOverlayModifier: Modifier? = null,
+    windowedMaxWidth: Dp = Dp.Unspecified,
+    windowedMaxHeight: Dp = Dp.Unspecified
 ) {
     val selectedIndex = remember(titles, currentTitle) {
         titles.indexOfFirst { it.name == currentTitle }.coerceAtLeast(0)
@@ -4636,10 +5089,16 @@ private fun DiscTitlesDialog(
         runCatching { focusRequesters[selectedIndex].requestFocus() }
     }
 
-    NuvioDialogWindow(onDismissRequest = onDismiss) {
+    NuvioDialogWindow(
+        onDismissRequest = onDismiss,
+        windowedOverlayModifier = windowedOverlayModifier,
+        windowedMaxWidth = windowedMaxWidth,
+        windowedMaxHeight = windowedMaxHeight
+    ) {
         Box(
             modifier = Modifier
-                .width(460.dp)
+                .widthIn(max = 460.dp)
+                .fillMaxWidth()
                 .cinemaPopIn()
                 .clip(RoundedCornerShape(NuvioTheme.radii.xl))
                 .overVideoPanel(NuvioTheme.colors.BackgroundElevated, RoundedCornerShape(NuvioTheme.radii.xl))
@@ -4745,9 +5204,17 @@ private fun MoreActionsDialog(
     onPlaybackSpeed: () -> Unit,
     onToggleAspectRatio: () -> Unit,
     onOpenInExternalPlayer: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    windowedOverlayModifier: Modifier? = null,
+    windowedMaxWidth: Dp = Dp.Unspecified,
+    windowedMaxHeight: Dp = Dp.Unspecified
 ) {
-    NuvioDialogWindow(onDismissRequest = onDismiss) {
+    NuvioDialogWindow(
+        onDismissRequest = onDismiss,
+        windowedOverlayModifier = windowedOverlayModifier,
+        windowedMaxWidth = windowedMaxWidth,
+        windowedMaxHeight = windowedMaxHeight
+    ) {
         Box(
             modifier = Modifier
                 .width(360.dp)
@@ -4933,12 +5400,16 @@ private fun formatSubtitleDelay(delayMs: Int): String {
 private fun PlayerBufferingIndicator(
     isBuffering: Boolean,
     showLoadingOverlay: Boolean,
+    suppressForSeek: Boolean = false,
     isTorrentStream: Boolean,
     torrentBufferingMessage: String?,
     torrentBufferingProgress: Float,
     modifier: Modifier = Modifier
 ) {
-    if (!isBuffering || showLoadingOverlay) return
+    // Seek-caused buffering (+/-10s, scrub) keeps the last frame silently:
+    // no centre spinner flash. Real stalls still show it once the seek
+    // flag clears (READY never came / failsafe timeout).
+    if (!isBuffering || showLoadingOverlay || suppressForSeek) return
 
     Box(
         modifier = modifier.fillMaxSize(),

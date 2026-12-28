@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.local
 
+import androidx.datastore.preferences.core.floatPreferencesKey
 import android.util.Log
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -58,7 +59,7 @@ class LayoutPreferenceDataStore @Inject constructor(
         private const val FEATURE = "layout_settings"
         private const val DEFAULT_POSTER_CARD_WIDTH_DP = 126
         private const val DEFAULT_POSTER_CARD_HEIGHT_DP = 189
-        private const val DEFAULT_POSTER_CARD_CORNER_RADIUS_DP = 12
+        private const val DEFAULT_POSTER_CARD_CORNER_RADIUS_DP = 16
         private const val DEFAULT_FOCUSED_POSTER_BACKDROP_EXPAND_DELAY_SECONDS = 3
         private const val MIN_FOCUSED_POSTER_BACKDROP_EXPAND_DELAY_SECONDS = 0
     }
@@ -68,6 +69,20 @@ class LayoutPreferenceDataStore @Inject constructor(
     private fun store(profileId: Int = profileManager.activeProfileId.value) =
         factory.get(profileId, FEATURE)
 
+    /**
+     * Profile whose store actually holds the home-catalog settings.
+     * Mirrors the resolution in the order/disabled flows below: secondary
+     * profiles that reuse the primary profile's addons read the primary
+     * store. Writers MUST use this — writing to the active profile's own
+     * store while readers look at the primary one made disabled-catalog
+     * toggles and reorder saves silently vanish on such profiles.
+     */
+    private fun effectiveCatalogProfileId(pid: Int = profileManager.activeProfileId.value): Int {
+        val profile = profileManager.profiles.value.find { it.id == pid }
+        val usePrimary = profile != null && !profile.isPrimary && profile.usesPrimaryAddons
+        return if (usePrimary) 1 else pid
+    }
+
     private val gson = Gson()
 
     private val layoutKey = stringPreferencesKey("selected_layout")
@@ -76,8 +91,26 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val heroCatalogKeysKey = stringPreferencesKey("hero_catalog_keys")
     private val homeCatalogOrderKeysKey = stringPreferencesKey("home_catalog_order_keys")
     private val disabledHomeCatalogKeysKey = stringPreferencesKey("disabled_home_catalog_keys")
+    private val tmdbDiscoverDefaultAppliedKey = booleanPreferencesKey("tmdb_discover_home_default_applied")
+    private val tmdbDiscoverClipBoxOrderAppliedKey = booleanPreferencesKey("tmdb_discover_clipbox_order_applied")
+    private val tmdbDiscoverClipBoxOrderV2AppliedKey = booleanPreferencesKey("tmdb_discover_clipbox_order_v2_applied")
+    private val tmdbDiscoverClipBoxOrderV3AppliedKey = booleanPreferencesKey("tmdb_discover_clipbox_order_v3_applied")
+    private val tmdbDiscoverPopularMoviesLastDisabledV4AppliedKey = booleanPreferencesKey("tmdb_discover_popular_movies_last_disabled_v4_applied")
     private val customCatalogTitlesKey = stringPreferencesKey("custom_catalog_titles")
     private val sidebarCollapsedKey = booleanPreferencesKey("sidebar_collapsed_by_default")
+    private val bottomBarWidthScaleKey = floatPreferencesKey("bottom_bar_width_scale")
+    private val bottomBarHeightScaleKey = floatPreferencesKey("bottom_bar_height_scale")
+    private val sidebarWidthScaleKey = floatPreferencesKey("sidebar_width_scale")
+    private val sidebarHeightScaleKey = floatPreferencesKey("sidebar_height_scale")
+    private val topBarWidthScaleKey = floatPreferencesKey("top_bar_width_scale")
+    private val topBarHeightScaleKey = floatPreferencesKey("top_bar_height_scale")
+    private val hiddenSidebarRoutesKey = stringSetPreferencesKey("hidden_sidebar_routes")
+    private val phoneFontScaleKey = floatPreferencesKey("phone_font_scale")
+    private val playerControlsScaleKey = floatPreferencesKey("player_controls_scale")
+    private val pipEnabledKey = booleanPreferencesKey("pip_enabled")
+    private val pipOnBackKey = booleanPreferencesKey("pip_on_back")
+    private val pipOnHomeKey = booleanPreferencesKey("pip_on_home")
+    private val sidebarTabOrderKey = stringPreferencesKey("sidebar_tab_order")
     private val modernSidebarEnabledKey = booleanPreferencesKey("modern_sidebar_enabled")
     private val legacyModernSidebarEnabledKey = booleanPreferencesKey("glass_sidepanel_enabled")
     private val modernSidebarBlurEnabledKey = booleanPreferencesKey("modern_sidebar_blur_enabled")
@@ -167,11 +200,11 @@ class LayoutPreferenceDataStore @Inject constructor(
         value?.takeIf { it > 0 } ?: defaultValue
 
     val selectedLayout: Flow<HomeLayout> = profileFlow { prefs ->
-        val layoutName = prefs[layoutKey] ?: HomeLayout.CINEMA.name
+        val layoutName = prefs[layoutKey] ?: HomeLayout.CLASSIC.name
         try {
             HomeLayout.valueOf(layoutName)
         } catch (e: IllegalArgumentException) {
-            HomeLayout.CINEMA
+            HomeLayout.CLASSIC
         }
     }
 
@@ -195,7 +228,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     val hasChosenLayout: Flow<Boolean> = profileFlow { prefs ->
-        prefs[hasChosenKey] ?: false
+        prefs[hasChosenKey] ?: true
     }
 
     val heroCatalogSelections: Flow<List<String>> = profileFlow { prefs ->
@@ -216,19 +249,13 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     val homeCatalogOrderKeys: Flow<List<String>> = profileManager.activeProfileId.flatMapLatest { pid ->
-        val profile = profileManager.profiles.value.find { it.id == pid }
-        val usePrimary = profile != null && !profile.isPrimary && profile.usesPrimaryAddons
-        val effectivePid = if (usePrimary) 1 else pid
-        factory.get(effectivePid, FEATURE).data.map { prefs ->
+        factory.get(effectiveCatalogProfileId(pid), FEATURE).data.map { prefs ->
             parseCatalogKeys(prefs.getStringOrMigrateSet(homeCatalogOrderKeysKey))
         }
     }
 
     val disabledHomeCatalogKeys: Flow<List<String>> = profileManager.activeProfileId.flatMapLatest { pid ->
-        val profile = profileManager.profiles.value.find { it.id == pid }
-        val usePrimary = profile != null && !profile.isPrimary && profile.usesPrimaryAddons
-        val effectivePid = if (usePrimary) 1 else pid
-        factory.get(effectivePid, FEATURE).data.map { prefs ->
+        factory.get(effectiveCatalogProfileId(pid), FEATURE).data.map { prefs ->
             parseCatalogKeys(prefs.getStringOrMigrateSet(disabledHomeCatalogKeysKey))
         }
     }
@@ -244,6 +271,68 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     val sidebarCollapsedByDefault: Flow<Boolean> = profileFlow { prefs ->
         prefs[sidebarCollapsedKey] ?: false
+    }
+
+    /**
+     * Navigation size scales (1f = Original, the size everything ships at).
+     * Widths run Tiny..XXX Large (70%-200%); heights stop at 175% so a bar
+     * never grows comically tall — the UI additionally damps height growth.
+     */
+    val bottomBarWidthScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[bottomBarWidthScaleKey] ?: 1f).coerceIn(0.7f, 2.0f)
+    }
+
+    val bottomBarHeightScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[bottomBarHeightScaleKey] ?: 1f).coerceIn(0.7f, 1.75f)
+    }
+
+    val sidebarWidthScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[sidebarWidthScaleKey] ?: 1f).coerceIn(0.7f, 2.0f)
+    }
+
+    val topBarWidthScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[topBarWidthScaleKey] ?: 1f).coerceIn(0.7f, 2.0f)
+    }
+
+    val topBarHeightScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[topBarHeightScaleKey] ?: 1f).coerceIn(0.7f, 1.75f)
+    }
+
+    val sidebarHeightScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[sidebarHeightScaleKey] ?: 1f).coerceIn(0.7f, 1.75f)
+    }
+
+    val hiddenSidebarRoutes: Flow<Set<String>> = profileFlow { prefs ->
+        prefs[hiddenSidebarRoutesKey] ?: emptySet()
+    }
+
+    val sidebarTabOrder: Flow<List<String>> = profileFlow { prefs ->
+        prefs[sidebarTabOrderKey]?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
+    }
+
+    /** Player controls size (1f = Original). Applies to touch and cinema/TV controls. */
+    val playerControlsScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[playerControlsScaleKey] ?: 1f).coerceIn(0.70f, 2.00f)
+    }
+
+    /** Phone/tablet only text scale (TV builds ignore it). */
+    val phoneFontScale: Flow<Float> = profileFlow { prefs ->
+        (prefs[phoneFontScaleKey] ?: 1f).coerceIn(0.70f, 2.00f)
+    }
+
+    /** Master PiP switch. Only honoured in the mobiletest flavor. */
+    val pipEnabled: Flow<Boolean> = profileFlow { prefs ->
+        prefs[pipEnabledKey] ?: true
+    }
+
+    /** When true, Back in the player opens PiP instead of leaving it. */
+    val pipOnBack: Flow<Boolean> = profileFlow { prefs ->
+        prefs[pipOnBackKey] ?: false
+    }
+
+    /** When true, the system Home button opens PiP from the player. */
+    val pipOnHome: Flow<Boolean> = profileFlow { prefs ->
+        prefs[pipOnHomeKey] ?: false
     }
 
     val modernSidebarEnabled: Flow<Boolean> = profileFlow { prefs ->
@@ -299,7 +388,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     val classicFocusGradientEnabled: Flow<Boolean> = profileFlow { prefs ->
-        prefs[classicFocusGradientEnabledKey] ?: false
+        prefs[classicFocusGradientEnabledKey] ?: true
     }
 
     val focusedPosterBackdropExpandEnabled: Flow<Boolean> = profileFlow { prefs ->
@@ -346,7 +435,7 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     val cardDepthStyle: Flow<CardDepthStyle> = profileFlow { prefs ->
         CardDepthStyle(
-            enabled = prefs[cardDepthEnabledKey] ?: false,
+            enabled = prefs[cardDepthEnabledKey] ?: true,
             edgeStrength = (prefs[cardDepthEdgeStrengthKey]
                 ?: DEFAULT_CARD_DEPTH_EDGE_STRENGTH).coerceIn(0, 100),
             sheenStrength = (prefs[cardDepthSheenStrengthKey]
@@ -424,7 +513,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     val hideCalendar: Flow<Boolean> = profileFlow { prefs ->
-        prefs[hideCalendarKey] ?: false
+        prefs[hideCalendarKey] ?: true
     }
 
     val nextUpFromFurthestEpisode: StateFlow<Boolean> = profileFlow { prefs ->
@@ -585,7 +674,7 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     suspend fun setHomeCatalogOrderKeys(keys: List<String>) {
         val normalizedKeys = normalizeCatalogOrderKeys(keys)
-        store().edit { prefs ->
+        store(effectiveCatalogProfileId()).edit { prefs ->
             if (normalizedKeys.isEmpty()) {
                 prefs.remove(homeCatalogOrderKeysKey)
             } else {
@@ -594,9 +683,59 @@ class LayoutPreferenceDataStore @Inject constructor(
         }
     }
 
+    /** One-time marker: TMDB Discover home-default setup already applied. */
+    val tmdbDiscoverDefaultApplied: Flow<Boolean> =
+        profileManager.activeProfileId.flatMapLatest { pid ->
+            factory.get(pid, FEATURE).data.map { it[tmdbDiscoverDefaultAppliedKey] ?: false }
+        }
+
+    suspend fun setTmdbDiscoverDefaultApplied() {
+        store().edit { prefs -> prefs[tmdbDiscoverDefaultAppliedKey] = true }
+    }
+
+    /** One-time marker: Discover pack rows reordered to ClipBox order. */
+    val tmdbDiscoverClipBoxOrderApplied: Flow<Boolean> =
+        profileManager.activeProfileId.flatMapLatest { pid ->
+            factory.get(pid, FEATURE).data.map { it[tmdbDiscoverClipBoxOrderAppliedKey] ?: false }
+        }
+
+    suspend fun setTmdbDiscoverClipBoxOrderApplied() {
+        store().edit { prefs -> prefs[tmdbDiscoverClipBoxOrderAppliedKey] = true }
+    }
+
+    /** One-time marker: Discover rows re-sequenced to the full ClipBox order (v2). */
+    val tmdbDiscoverClipBoxOrderV2Applied: Flow<Boolean> =
+        profileManager.activeProfileId.flatMapLatest { pid ->
+            factory.get(pid, FEATURE).data.map { it[tmdbDiscoverClipBoxOrderV2AppliedKey] ?: false }
+        }
+
+    suspend fun setTmdbDiscoverClipBoxOrderV2Applied() {
+        store().edit { prefs -> prefs[tmdbDiscoverClipBoxOrderV2AppliedKey] = true }
+    }
+
+    /** One-time marker: network/studio rows moved to the end of the Discover order (v3). */
+    val tmdbDiscoverClipBoxOrderV3Applied: Flow<Boolean> =
+        profileManager.activeProfileId.flatMapLatest { pid ->
+            factory.get(pid, FEATURE).data.map { it[tmdbDiscoverClipBoxOrderV3AppliedKey] ?: false }
+        }
+
+    suspend fun setTmdbDiscoverClipBoxOrderV3Applied() {
+        store().edit { prefs -> prefs[tmdbDiscoverClipBoxOrderV3AppliedKey] = true }
+    }
+
+    /** One-time marker: Popular Movies moved to the end of the Discover order and disabled (v4). */
+    val tmdbDiscoverPopularMoviesLastDisabledV4Applied: Flow<Boolean> =
+        profileManager.activeProfileId.flatMapLatest { pid ->
+            factory.get(pid, FEATURE).data.map { it[tmdbDiscoverPopularMoviesLastDisabledV4AppliedKey] ?: false }
+        }
+
+    suspend fun setTmdbDiscoverPopularMoviesLastDisabledV4Applied() {
+        store().edit { prefs -> prefs[tmdbDiscoverPopularMoviesLastDisabledV4AppliedKey] = true }
+    }
+
     suspend fun setDisabledHomeCatalogKeys(keys: List<String>) {
         val normalizedKeys = normalizeCatalogOrderKeys(keys)
-        store().edit { prefs ->
+        store(effectiveCatalogProfileId()).edit { prefs ->
             if (normalizedKeys.isEmpty()) {
                 prefs.remove(disabledHomeCatalogKeysKey)
             } else {
@@ -609,6 +748,58 @@ class LayoutPreferenceDataStore @Inject constructor(
         store().edit { prefs ->
             prefs[sidebarCollapsedKey] = collapsed
         }
+    }
+
+    suspend fun setBottomBarWidthScale(scale: Float) {
+        store().edit { prefs -> prefs[bottomBarWidthScaleKey] = scale.coerceIn(0.7f, 2.0f) }
+    }
+
+    suspend fun setBottomBarHeightScale(scale: Float) {
+        store().edit { prefs -> prefs[bottomBarHeightScaleKey] = scale.coerceIn(0.7f, 1.75f) }
+    }
+
+    suspend fun setSidebarWidthScale(scale: Float) {
+        store().edit { prefs -> prefs[sidebarWidthScaleKey] = scale.coerceIn(0.7f, 2.0f) }
+    }
+
+    suspend fun setSidebarHeightScale(scale: Float) {
+        store().edit { prefs -> prefs[sidebarHeightScaleKey] = scale.coerceIn(0.7f, 1.75f) }
+    }
+
+    suspend fun setTopBarWidthScale(scale: Float) {
+        store().edit { prefs -> prefs[topBarWidthScaleKey] = scale.coerceIn(0.7f, 2.0f) }
+    }
+
+    suspend fun setTopBarHeightScale(scale: Float) {
+        store().edit { prefs -> prefs[topBarHeightScaleKey] = scale.coerceIn(0.7f, 1.75f) }
+    }
+
+    suspend fun setHiddenSidebarRoutes(routes: Set<String>) {
+        store().edit { prefs -> prefs[hiddenSidebarRoutesKey] = routes }
+    }
+
+    suspend fun setSidebarTabOrder(order: List<String>) {
+        store().edit { prefs -> prefs[sidebarTabOrderKey] = order.joinToString(",") }
+    }
+
+    suspend fun setPlayerControlsScale(scale: Float) {
+        store().edit { prefs -> prefs[playerControlsScaleKey] = scale.coerceIn(0.70f, 2.00f) }
+    }
+
+    suspend fun setPhoneFontScale(scale: Float) {
+        store().edit { prefs -> prefs[phoneFontScaleKey] = scale.coerceIn(0.70f, 2.00f) }
+    }
+
+    suspend fun setPipEnabled(enabled: Boolean) {
+        store().edit { prefs -> prefs[pipEnabledKey] = enabled }
+    }
+
+    suspend fun setPipOnBack(enabled: Boolean) {
+        store().edit { prefs -> prefs[pipOnBackKey] = enabled }
+    }
+
+    suspend fun setPipOnHome(enabled: Boolean) {
+        store().edit { prefs -> prefs[pipOnHomeKey] = enabled }
     }
 
     suspend fun setModernSidebarEnabled(enabled: Boolean) {
@@ -988,7 +1179,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     internal suspend fun getHomeCatalogSettingsState(): LocalHomeCatalogSettingsState {
-        return readHomeCatalogSettingsState(store().data.first())
+        return readHomeCatalogSettingsState(store(effectiveCatalogProfileId()).data.first())
     }
 
     internal suspend fun exportCatalogSettingsToSyncPayload(
@@ -1018,7 +1209,7 @@ class LayoutPreferenceDataStore @Inject constructor(
             key to item.customTitle
         }.filterValues { it.isNotBlank() }
 
-        store().edit { prefs ->
+        store(effectiveCatalogProfileId()).edit { prefs ->
             val local = readHomeCatalogSettingsState(prefs)
             val orderKeys = remoteOrderKeys.withLocalServerKeys(local.orderKeys)
             val disabledKeys = remoteDisabledKeys + local.disabledKeys.filter(ServerCatalog::isServerKey)

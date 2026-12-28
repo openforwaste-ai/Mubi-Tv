@@ -17,7 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * The opening animation, like the Apple TV app's launch: on black, our "nuvio tv" wordmark with a
+ * The opening animation, like the Apple TV app's launch: on black, our "mubi tv" wordmark with a
  * small circular spinner turning below it. The lockup and spinner fade together when Home is ready.
  *
  * It sits above the app as a plain view, so it costs nothing to set up, never holds loading back,
@@ -32,7 +32,7 @@ internal class OpeningAnimation private constructor(private val activity: Activi
         val density = activity.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
 
-        // Apple-style launch: just the "nuvio tv" name in white, centered on black — no play-mark, no tile.
+        // Apple-style launch: just the "mubi tv" name in white, centered on black — no play-mark, no tile.
         val wordmark = ImageView(activity).apply {
             setImageResource(R.drawable.app_logo_wordmark_name)
             adjustViewBounds = true
@@ -132,7 +132,7 @@ internal class OpeningAnimation private constructor(private val activity: Activi
     }
 
     companion object {
-        private const val WORDMARK_DP = 340
+        private const val WORDMARK_DP = 420
         private const val SPINNER_DELAY_MS = 600L
         private const val FADE_MS = 240L
         private const val LONGEST_MS = 6_000L

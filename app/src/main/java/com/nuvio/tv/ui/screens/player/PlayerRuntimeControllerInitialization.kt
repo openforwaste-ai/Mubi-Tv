@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncTaps
 import android.content.Context
 import android.content.res.Resources
@@ -62,6 +63,9 @@ import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.nuvio.tv.R
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_CODES
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_MULTI_LABEL
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_ORIGINAL_LABEL
 import com.nuvio.tv.core.player.DolbyVisionCodecFallback
 import com.nuvio.tv.core.player.DolbyVisionBaseLayerPolicy
 import com.nuvio.tv.core.player.BitrateAwareLoadControl
@@ -198,6 +202,10 @@ internal fun PlayerRuntimeController.initializePlayer(
         _uiState.update { it.copy(error = context.getString(R.string.player_error_no_stream_url), showLoadingOverlay = false) }
         return
     }
+    // Eagerly load the episode list for series so the below-player panel (and
+    // prev/next) have data as soon as playback starts, without opening the
+    // episodes panel first. Guarded inside (series only, once).
+    loadEpisodesIfNeeded()
     mpvMediaLoadPrepared = false
     styledSubtitles.clear()
     val afrPreflightToken = afrPreflightGate.token()
@@ -267,7 +275,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                 preferredAudioLanguage = playerSettings.preferredAudioLanguage,
                 secondaryPreferredAudioLanguage = playerSettings.secondaryPreferredAudioLanguage,
                 deviceLanguages = resolveDeviceAudioLanguages(),
-                contentOriginalLanguage = contentLanguage
+                contentOriginalLanguage = contentLanguage,
+                rankedAudioLabels = playerSettings.streamAutoPlayRankedAudioLanguages
             )
             mpvPreferredAudioLanguages = preferredAudioLanguages
             mpvHi10pGnextSoftwareFallbackEnabledSetting =
@@ -277,6 +286,16 @@ internal fun PlayerRuntimeController.initializePlayer(
             if (clearKeysNeedExoPlayer) effectiveInternalPlayerEngine = InternalPlayerEngine.EXOPLAYER
             if (effectiveInternalPlayerEngine == InternalPlayerEngine.AUTO) {
                 effectiveInternalPlayerEngine = resolveAutoInternalPlayerEngine()
+            }
+            // Test build (ClipBox parity): ClipBox plays everything
+            // on Media3 ExoPlayer, which prepares faster than libmpv.
+            // Start every source on ExoPlayer; the existing startup
+            // engine failover still retries the same source on MPV
+            // when ExoPlayer cannot play it, and an explicit
+            // in-player engine switch (a non-null override) always
+            // wins over this default.
+            if (isMobileTestBuild && overrideInternalPlayerEngine == null) {
+                effectiveInternalPlayerEngine = InternalPlayerEngine.EXOPLAYER
             }
             runtimeInternalPlayerEngineOverride = overrideInternalPlayerEngine
             if (overrideInternalPlayerEngine == null && playerSettings.internalPlayerEngine == InternalPlayerEngine.AUTO) {
@@ -623,6 +642,10 @@ internal fun PlayerRuntimeController.initializePlayer(
                             "(1.5s back buffer, no VOD cache) host=${url.safeHost()}"
                 )
                 DefaultLoadControl.Builder()
+                    // Keep ~500s buffered ahead so playback never stalls for the
+                    // network; playback itself starts after the small
+                    // buffer-for-playback threshold (ASAP start).
+                    .setBufferDurationsMs(15_000, 500_000, 5_000, 3_000)
                     .setBackBuffer(1_500, /* retainBackBufferFromKeyframe = */ true)
                     .build()
             }
@@ -1193,6 +1216,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     audioDelayUsProvider = audioDelayUs::get,
                     mediaMetadata = buildMediaSessionMetadata(),
                     cacheKey = currentStreamCacheKey,
+                    cacheContentKey = vodCacheContentKey(),
                     bluray = currentStreamBluray,
                     clearKeys = currentClearKeys
                 )
@@ -1207,7 +1231,7 @@ internal fun PlayerRuntimeController.initializePlayer(
 
                 setLoadingStatus(
                     phase = "starting_stream",
-                    message = context.getString(R.string.player_loading_starting)
+                    message = context.getString(R.string.player_loading_starting_stream, sourceFallbackAttempts + 1)
                 )
                 val isTunneledPlayback = tunnelingActive
                 // Hold playWhenReady=false through prepare() so audio does not race ahead
@@ -1292,6 +1316,11 @@ internal fun PlayerRuntimeController.initializePlayer(
                                 isBuffering = if (NuvioExoPlayerPerformanceHelper.shouldSuppressBufferingUi(
                                     suppressBufferingUiForSeek, seekBufferingUiDeferred, isBuffering
                                 )) false else isBuffering,
+                                isSeekBuffering = if (playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED) {
+                                    false
+                                } else {
+                                    it.isSeekBuffering
+                                },
                                 playbackEnded = naturalEnded
                             )
                         }
@@ -1780,10 +1809,15 @@ internal fun PlayerRuntimeController.initializePlayer(
                         if (attemptAutoRetry(error, detailedError)) {
                             return
                         }
-                        if (tryServerFallback()) {
+                        if (tryServerFallback(detailedError)) {
                             return
                         }
                         if (!audioDrmFailure && tryNextStream(detailedError)) return
+
+                        // Last resort before the error screen: automatic
+                        // source selection (any pick origin, any setting),
+                        // skipping sources already tried in this session.
+                        if (tryFallbackToNextSourceAfterError(detailedError, force = true)) return
 
                         if (rebufferStartedAtMs != 0L) {
                             val lastRebufferMs = (SystemClock.elapsedRealtime() - rebufferStartedAtMs).coerceAtLeast(0L)
@@ -2116,8 +2150,10 @@ internal suspend fun PlayerRuntimeController.resolveAutoInternalPlayerEngine(): 
 
         if (hasAnimeId) return InternalPlayerEngine.MVP_PLAYER
 
+        // The meta genres only steer the anime/MPV engine choice; in
+        // the test build never stall startup waiting for it.
         metaFetchJob?.let { job ->
-            withTimeoutOrNull(3000L) { job.join() }
+            withTimeoutOrNull(if (isMobileTestBuild) 300L else 3000L) { job.join() }
         }
 
         val hasAnimeGenre = metaGenres.any { it.equals("anime", ignoreCase = true) }
@@ -2134,7 +2170,8 @@ internal fun resolvePreferredAudioLanguages(
     preferredAudioLanguage: String,
     secondaryPreferredAudioLanguage: String?,
     deviceLanguages: List<String>,
-    contentOriginalLanguage: String? = null
+    contentOriginalLanguage: String? = null,
+    rankedAudioLabels: List<String> = emptyList()
 ): List<String> {
     fun normalize(language: String?): String? {
         val normalized = language?.trim()?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
@@ -2147,7 +2184,7 @@ internal fun resolvePreferredAudioLanguages(
         }
     }
 
-    return when (preferredAudioLanguage.trim().lowercase()) {
+    val basePreferences = when (preferredAudioLanguage.trim().lowercase()) {
         AudioLanguageOption.DEFAULT -> listOfNotNull(
             normalize(secondaryPreferredAudioLanguage)
         ).distinct()
@@ -2176,6 +2213,24 @@ internal fun resolvePreferredAudioLanguages(
             normalize(secondaryPreferredAudioLanguage)
         ).distinct()
     }
+
+    // Manually ranked languages (autoplay settings) play first: #1, then
+    // #2, then #3, then the regular primary/secondary preferences, then
+    // anything the stream offers.
+    if (rankedAudioLabels.isEmpty()) return basePreferences
+    val rankedCodes = rankedAudioLabels.take(3).mapNotNull { label ->
+        when {
+            label.equals(AUTO_PLAY_AUDIO_ORIGINAL_LABEL, ignoreCase = true) ->
+                normalize(contentOriginalLanguage)
+            label.equals(AUTO_PLAY_AUDIO_MULTI_LABEL, ignoreCase = true) -> null
+            else -> AUTO_PLAY_AUDIO_LANGUAGE_CODES[label]
+                ?.trim()
+                ?.lowercase()
+                ?.takeIf { it.isNotBlank() }
+        }
+    }
+    if (rankedCodes.isEmpty()) return basePreferences
+    return (rankedCodes + basePreferences).distinct()
 }
 
 internal fun resolveDeviceAudioLanguages(): List<String> {

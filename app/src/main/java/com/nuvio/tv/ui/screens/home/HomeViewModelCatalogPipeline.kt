@@ -1,14 +1,25 @@
 package com.nuvio.tv.ui.screens.home
 
+import com.nuvio.tv.domain.model.TmdbCollectionMediaType
+
 import android.util.Log
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.R
 import com.nuvio.tv.core.network.NetworkResult
+import com.nuvio.tv.core.network.isNetworkOnline
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.CatalogDescriptor
 import com.nuvio.tv.domain.model.CatalogRow
 import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.model.HomeLayout
+import com.nuvio.tv.domain.model.TmdbCollectionSource
+import com.nuvio.tv.domain.model.TmdbCollectionSort
+import com.nuvio.tv.domain.model.TmdbCollectionSourceType
+import com.nuvio.tv.core.sync.disableAllAddonCatalogsOnHome
+import com.nuvio.tv.core.tmdb.tmdbDiscoverRowKey
+import com.nuvio.tv.domain.model.CollectionFolder
+import com.nuvio.tv.domain.model.FolderViewMode
+import com.nuvio.tv.domain.model.tmdbDiscoverPresetSources
 import com.nuvio.tv.domain.model.catalogRowStableKey
 import com.nuvio.tv.domain.model.enabledAddons
 import com.nuvio.tv.domain.model.legacyKey
@@ -23,6 +34,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.collectLatest
@@ -64,12 +76,411 @@ internal fun HomeViewModel.observeCollectionsPipeline() {
                 // Deduplicate by collection ID (keep last occurrence) to prevent
                 // duplicate LazyColumn keys when users import overlapping collections.
                 val deduplicated = collections.associateBy { it.id }.values.toList()
+                // Seed/heal the TMDB Discover default even when this
+                // emission is a duplicate: on a fresh install the cache
+                // starts empty and the first emission is empty too, so
+                // the dedup return below made seeding unreachable on the
+                // very first run (rows only appeared after a manual add).
+                maybeSeedTmdbDiscoverHome()
                 if (deduplicated == collectionsCache) return@collectLatest
                 collectionsCache = deduplicated
                 rebuildCatalogOrder(addonsCache)
                 scheduleUpdateCatalogRows()
+                refreshTmdbHomeRowsPipeline()
             }
     }
+}
+
+/** Sorts that count as "latest" for the hero pool (new releases/premieres). */
+private val LATEST_DISCOVER_SORTS = setOf(
+    TmdbCollectionSort.RELEASE_DATE_DESC.value,
+    TmdbCollectionSort.FIRST_AIR_DATE_DESC.value
+)
+
+/** Popularity-sort fallback, used only when no latest rows exist at all. */
+private val POPULAR_DISCOVER_SORTS = setOf(
+    TmdbCollectionSort.POPULAR_DESC.value
+)
+
+/**
+ * Latest/trending Discover source for the given sort set, for movies and
+ * series alike. Popularity alone is NOT enough: evergreen hits (a 1990
+ * soap still topping popularity) must not headline the hero.
+ */
+private fun TmdbCollectionSource.isLatestOrTrendingDiscover(sorts: Set<String>): Boolean =
+    sourceType == TmdbCollectionSourceType.DISCOVER && sortBy in sorts
+
+/** True when every source in this collection is a TMDB source. */
+private fun Collection.isAllTmdbSources(): Boolean {
+    val all = folders.flatMap { it.sources }
+    return all.isNotEmpty() && all.all { it is TmdbCollectionSource }
+}
+
+/**
+ * Resolve every all-TMDB collection (the auto-created Discover pack) into
+ * regular catalog rows cached in [tmdbHomeRowsCache], so Home itself shows
+ * the Discover feed in whichever layout is active instead of a folder chip.
+ */
+internal fun HomeViewModel.refreshTmdbHomeRowsPipeline() {
+    val resolver = tmdbCollectionSourceResolver ?: return
+    val sources = collectionsCache
+        .flatMap { it.folders }
+        .flatMap { it.sources }
+        .filterIsInstance<TmdbCollectionSource>()
+        .distinctBy { resolver.sourceKey(it) }
+    if (sources.isEmpty()) {
+        if (tmdbHomeRowsCache.isNotEmpty()) {
+            tmdbHomeRowsCache = emptyMap()
+            scheduleUpdateCatalogRows()
+        }
+        return
+    }
+    val wantedKeys = sources.map { resolver.sourceKey(it) }.toSet()
+    if (wantedKeys == tmdbHomeRowsCache.keys) return
+    tmdbHomeRowsJob?.cancel()
+    tmdbHomeRowsJob = viewModelScope.launch {
+        // Transient failures (offline first launch, slow TMDB) must not
+        // stick until some unrelated change retriggers a refresh: retry a
+        // few times before giving up for this cycle.
+        // Keep retrying with backoff and publish partial results as they
+        // land: cold-start network failures must not leave Home without
+        // TMDB rows until some unrelated change retriggers a refresh
+        // (previously: 3 attempts, then stuck empty).
+        val merged = linkedMapOf<String, CatalogRow>()
+        var attempt = 0
+        while (attempt < 10 && merged.size < wantedKeys.size) {
+            attempt++
+            // Resolve sources concurrently and publish each row the moment
+            // it lands: sequentially awaiting ~20 TMDB sources left Home
+            // on a black/empty screen for seconds at launch even though
+            // the first rows were ready almost immediately.
+            val pendingSources = sources.filter { resolver.sourceKey(it) !in merged }
+            coroutineScope {
+                pendingSources.forEach { source ->
+                    launch {
+                        val row = runCatching {
+                            // resolve() emits Loading first — take the terminal result.
+                            val result = resolver.resolve(source, 1)
+                                .first { it is NetworkResult.Success || it is NetworkResult.Error }
+                            (result as? NetworkResult.Success)?.data
+                        }.getOrNull() ?: return@launch
+                        // Home paging goes through addon catalogs; TMDB rows page via the
+                        // filter page instead, so never offer skip-based load-more here.
+                        merged[row.catalogId] = row.copy(supportsSkip = false)
+                        tmdbHomeRowsCache = merged.toMap()
+                        scheduleUpdateCatalogRows()
+                    }
+                }
+            }
+            if (merged.size < wantedKeys.size && attempt < 10) {
+                kotlinx.coroutines.delay(minOf(2000L * attempt, 15000L))
+            }
+        }
+    }
+}
+
+/**
+ * Default home = TMDB Discover. On a truly fresh profile (no collections
+ * at all) the Discover pack is seeded automatically; whenever the pack
+ * appears later (seed or manual add from Collections), every addon
+ * catalog is disabled on Home by default so the Discover rows are the
+ * home feed. Users can re-enable individual catalogs in Reorder Home
+ * Catalogs — the persisted disabled set is only unioned here.
+ */
+internal fun HomeViewModel.maybeSeedTmdbDiscoverHome() {
+    viewModelScope.launch {
+        // One-time setup gated by a persisted marker: transition-detection
+        // between debounced emissions raced (the pack could land inside
+        // the debounce window and the disable step never ran). Every step
+        // below is idempotent and self-healing, so a setup that landed
+        // half-applied (marker set but keys written where Home never
+        // reads them, pack present but not pinned) converges on a later
+        // launch instead of sticking forever.
+        // One-time (v2): reorder saved Discover row keys into the full
+        // ClipBox preset order (networks, studios, Trending Now,
+        // Popular Movies/TV, Anime/Action/Comedy/Horror/Sci-Fi/Drama/
+        // Animation/Romance/Thriller, then Top Rated/Latest/Adventure/
+        // Crime extras), keeping every non-Discover key in its existing
+        // slot. Runs once; the user's own Reorder adjustments
+        // afterwards are respected.
+        if (!layoutPreferenceDataStore.tmdbDiscoverClipBoxOrderV2Applied.first()) {
+            runCatching {
+                val savedKeys = layoutPreferenceDataStore.homeCatalogOrderKeys.first()
+                if (savedKeys.isNotEmpty()) {
+                    val presetRowKeys = tmdbDiscoverPresetSources.map { (_, source) ->
+                        tmdbDiscoverRowKey(source)
+                    }
+                    val presetRowKeySet = presetRowKeys.toSet()
+                    val presentTmdbKeys = savedKeys.filter { it in presetRowKeySet }.toSet()
+                    if (presentTmdbKeys.isNotEmpty()) {
+                        val sortedTmdbKeys = presetRowKeys.filter { it in presentTmdbKeys }
+                        var tmdbIndex = 0
+                        var reorderedKeys = savedKeys.map { key ->
+                            if (key in presetRowKeySet) sortedTmdbKeys[tmdbIndex++] else key
+                        }
+                        // Slot preset keys missing from the saved order
+                        // (e.g. Trending Now, added by this sequence)
+                        // before the first later preset key, instead of
+                        // leaving them to append at the end.
+                        for (missingKey in presetRowKeys.filter { it !in presentTmdbKeys }) {
+                            val missingIndex = presetRowKeys.indexOf(missingKey)
+                            val insertAt = reorderedKeys.indexOfFirst { key ->
+                                presetRowKeys.indexOf(key) > missingIndex
+                            }
+                            reorderedKeys = if (insertAt >= 0) {
+                                reorderedKeys.toMutableList().apply { add(insertAt, missingKey) }
+                            } else {
+                                reorderedKeys + missingKey
+                            }
+                        }
+                        if (reorderedKeys != savedKeys) {
+                            layoutPreferenceDataStore.setHomeCatalogOrderKeys(reorderedKeys)
+                        }
+                    }
+                }
+                layoutPreferenceDataStore.setTmdbDiscoverClipBoxOrderV2Applied()
+            }
+        }
+        // One-time (v3): same saved-key re-sequencing as v2, for the
+        // updated preset order with network/studio rows at the end.
+        // Pack sources re-order themselves via the preset-order heal
+        // below; this only fixes already-saved Home row keys.
+        if (!layoutPreferenceDataStore.tmdbDiscoverClipBoxOrderV3Applied.first()) {
+            runCatching {
+                val savedKeys = layoutPreferenceDataStore.homeCatalogOrderKeys.first()
+                if (savedKeys.isNotEmpty()) {
+                    val presetRowKeys = tmdbDiscoverPresetSources.map { (_, source) ->
+                        tmdbDiscoverRowKey(source)
+                    }
+                    val presetRowKeySet = presetRowKeys.toSet()
+                    val presentTmdbKeys = savedKeys.filter { it in presetRowKeySet }.toSet()
+                    if (presentTmdbKeys.isNotEmpty()) {
+                        val sortedTmdbKeys = presetRowKeys.filter { it in presentTmdbKeys }
+                        var tmdbIndex = 0
+                        var reorderedKeys = savedKeys.map { key ->
+                            if (key in presetRowKeySet) sortedTmdbKeys[tmdbIndex++] else key
+                        }
+                        for (missingKey in presetRowKeys.filter { it !in presentTmdbKeys }) {
+                            val missingIndex = presetRowKeys.indexOf(missingKey)
+                            val insertAt = reorderedKeys.indexOfFirst { key ->
+                                presetRowKeys.indexOf(key) > missingIndex
+                            }
+                            reorderedKeys = if (insertAt >= 0) {
+                                reorderedKeys.toMutableList().apply { add(insertAt, missingKey) }
+                            } else {
+                                reorderedKeys + missingKey
+                            }
+                        }
+                        if (reorderedKeys != savedKeys) {
+                            layoutPreferenceDataStore.setHomeCatalogOrderKeys(reorderedKeys)
+                        }
+                    }
+                }
+                layoutPreferenceDataStore.setTmdbDiscoverClipBoxOrderV3Applied()
+            }
+        }
+        // One-time (v4): Popular Movies moves to the end of the Discover
+        // preset order and starts disabled — Trending Now carries the same
+        // titles, so the duplicate row only led Home and cost a fetch.
+        // The user's own toggles afterwards are respected.
+        if (!layoutPreferenceDataStore.tmdbDiscoverPopularMoviesLastDisabledV4Applied.first()) {
+            runCatching {
+                val savedKeys = layoutPreferenceDataStore.homeCatalogOrderKeys.first()
+                if (savedKeys.isNotEmpty()) {
+                    val presetRowKeys = tmdbDiscoverPresetSources.map { (_, source) ->
+                        tmdbDiscoverRowKey(source)
+                    }
+                    val presetRowKeySet = presetRowKeys.toSet()
+                    val presentTmdbKeys = savedKeys.filter { it in presetRowKeySet }.toSet()
+                    if (presentTmdbKeys.isNotEmpty()) {
+                        val sortedTmdbKeys = presetRowKeys.filter { it in presentTmdbKeys }
+                        var tmdbIndex = 0
+                        val reorderedKeys = savedKeys.map { key ->
+                            if (key in presetRowKeySet) sortedTmdbKeys[tmdbIndex++] else key
+                        }
+                        if (reorderedKeys != savedKeys) {
+                            layoutPreferenceDataStore.setHomeCatalogOrderKeys(reorderedKeys)
+                        }
+                    }
+                }
+                val popularSource = tmdbDiscoverPresetSources.map { it.second }.firstOrNull { source ->
+                    source.title == "Popular Movies" &&
+                        source.mediaType == TmdbCollectionMediaType.MOVIE
+                }
+                if (popularSource != null) {
+                    val popularKey = tmdbDiscoverRowKey(popularSource)
+                    val disabledKeys = layoutPreferenceDataStore.disabledHomeCatalogKeys.first()
+                    if (popularKey !in disabledKeys) {
+                        layoutPreferenceDataStore.setDisabledHomeCatalogKeys(disabledKeys + popularKey)
+                    }
+                }
+                layoutPreferenceDataStore.setTmdbDiscoverPopularMoviesLastDisabledV4Applied()
+            }
+        }
+        val packTitle = appContext.getString(R.string.collections_tmdb_pack_title)
+        val pack = collectionsDataStore.collections.first()
+            .firstOrNull { it.title == packTitle }
+        if (pack == null) {
+            if (!layoutPreferenceDataStore.tmdbDiscoverDefaultApplied.first()) {
+                seedTmdbDiscoverPackOnce(packTitle)
+            }
+            return@launch
+        }
+        if (!pack.pinToTop) {
+            runCatching { collectionsDataStore.updateCollection(pack.copy(pinToTop = true)) }
+        }
+        // Packs seeded before the Latest presets existed have no
+        // latest rows for Home/hero to draw from: append them once.
+        val packSources = pack.folders.flatMap { it.sources }
+            .filterIsInstance<TmdbCollectionSource>()
+        val hasLatestSource = packSources.any { source ->
+            source.sourceType == TmdbCollectionSourceType.DISCOVER &&
+                source.sortBy in LATEST_DISCOVER_SORTS
+        }
+        val missingLatestSources = if (!hasLatestSource && pack.folders.isNotEmpty()) {
+            tmdbDiscoverPresetSources.map { it.second }
+                .filter { it.sortBy in LATEST_DISCOVER_SORTS }
+                .filter { candidate -> packSources.none { it == candidate } }
+        } else {
+            emptyList()
+        }
+        // Packs seeded before Trending Now existed: insert it once;
+        // the preset-order heal below then slots it after Studios.
+        val missingTrendingSources = if (pack.folders.isNotEmpty()) {
+            tmdbDiscoverPresetSources.map { it.second }
+                .filter { it.sortBy == TmdbCollectionSort.TRENDING.value }
+                .filter { candidate -> packSources.none { it == candidate } }
+        } else {
+            emptyList()
+        }
+        val missingPresetSources = missingLatestSources + missingTrendingSources
+        if (pack.folders.size == 1) {
+            // Feed the seeded Discover pack in ClipBox preset order:
+            // preset sources in preset order first, any custom sources
+            // after them in their existing relative order. Idempotent
+            // once applied (no write when already ordered).
+            val presetSources = tmdbDiscoverPresetSources.map { it.second }
+            val withMissingPresets = pack.folders[0].sources + missingPresetSources
+            val reorderedSources = presetSources.filter { it in withMissingPresets } +
+                withMissingPresets.filter { it !in presetSources }
+            if (reorderedSources != pack.folders[0].sources) {
+                val updated = pack.copy(
+                    folders = listOf(pack.folders[0].copy(sources = reorderedSources))
+                )
+                runCatching { collectionsDataStore.updateCollection(updated) }
+            }
+        } else if (missingPresetSources.isNotEmpty()) {
+            val augmented = pack.copy(
+                folders = pack.folders.mapIndexed { index, folder ->
+                    if (index == 0) folder.copy(sources = folder.sources + missingPresetSources) else folder
+                }
+            )
+            runCatching { collectionsDataStore.updateCollection(augmented) }
+        }
+        if (layoutPreferenceDataStore.tmdbDiscoverDefaultApplied.first()) {
+            // Heal a stuck setup: marker applied but no addon catalog is
+            // disabled at all — the disable write never landed where Home
+            // reads it. Re-running only unions keys, so it is safe.
+            var disabledKeys = layoutPreferenceDataStore.disabledHomeCatalogKeys.first().toSet()
+            // Heal a seeded Discover pack that ended up disabled on Home
+            // (legacy bulk write): the default home feed must come back
+            // without a manual trip through Reorder/Settings. The pack
+            // key is always restored; its row keys are restored only
+            // when every row is disabled (deliberate per-row toggles in
+            // Reorder stay respected).
+            val packKey = "collection_${pack.id}"
+            val packRowKeys = packSources.map { tmdbDiscoverRowKey(it) }.toSet()
+            val healKeys = buildSet {
+                if (packKey in disabledKeys) add(packKey)
+                if (packRowKeys.isNotEmpty() && packRowKeys.all { it in disabledKeys }) {
+                    addAll(packRowKeys)
+                }
+            }
+            if (healKeys.isNotEmpty()) {
+                disabledKeys = disabledKeys - healKeys
+                runCatching {
+                    layoutPreferenceDataStore.setDisabledHomeCatalogKeys(disabledKeys.toList())
+                }
+            }
+            val hasDisabledAddonCatalog = disabledKeys.any { key ->
+                !key.startsWith("collection_") && !key.startsWith("tmdbdiscover_")
+            }
+            if (!hasDisabledAddonCatalog) disableAddonCatalogsForTmdbDiscover()
+            return@launch
+        }
+        disableAddonCatalogsForTmdbDiscover()
+        layoutPreferenceDataStore.setTmdbDiscoverDefaultApplied()
+    }
+}
+
+private fun HomeViewModel.seedTmdbDiscoverPackOnce(packTitle: String) {
+    if (tmdbDiscoverSeedAttempted) return
+    tmdbDiscoverSeedAttempted = true
+    viewModelScope.launch {
+        if (collectionsDataStore.collections.first().any { it.title == packTitle }) return@launch
+        val seeded = runCatching {
+            collectionsDataStore.addCollection(
+            Collection(
+                id = collectionsDataStore.generateId(),
+                title = packTitle,
+                pinToTop = true,
+                viewMode = FolderViewMode.ROWS,
+                showAllTab = false,
+                folders = listOf(
+                    CollectionFolder(
+                        id = collectionsDataStore.generateId(),
+                        title = packTitle,
+                        sources = tmdbDiscoverPresetSources.map { it.second }
+                    )
+                )
+            )
+        )
+        }
+        if (seeded.isFailure) tmdbDiscoverSeedAttempted = false
+    }
+}
+
+private suspend fun HomeViewModel.disableAddonCatalogsForTmdbDiscover() {
+    val addons = addonRepository.getInstalledAddons().first().enabledAddons() +
+        serverCatalog.addons.first()
+    disableAllAddonCatalogsOnHome(addons, layoutPreferenceDataStore)
+}
+
+/**
+ * Resolved TMDB catalog rows for a collection's TMDB sources, in folder
+ * order, or null while none have resolved yet. Callers hide the folder
+ * chip entirely only when every source in the collection is TMDB.
+ */
+internal fun HomeViewModel.tmdbHomeRowsOrNull(collection: Collection): List<CatalogRow>? {
+    val resolver = tmdbCollectionSourceResolver ?: return null
+    val sources = collection.folders.flatMap { it.sources }
+        .filterIsInstance<TmdbCollectionSource>()
+    if (sources.isEmpty()) return null
+    // Discover headings follow Reorder Home Catalogs: skip rows disabled
+    // there, and order the rest by their saved order positions.
+    val orderIndex = homeCatalogOrderKeys.withIndex().associate { (index, key) -> key to index }
+    val rows = sources
+        .filter { tmdbDiscoverRowKey(it) !in disabledHomeCatalogKeys }
+        .mapNotNull { tmdbHomeRowsCache[resolver.sourceKey(it)] }
+        .sortedBy { row ->
+            val source = sources.firstOrNull { resolver.sourceKey(it) == row.catalogId }
+            val key = source?.let { tmdbDiscoverRowKey(it) }
+            orderIndex[key] ?: Int.MAX_VALUE
+        }
+    if (rows.isNotEmpty()) return rows
+    // All rows resolved but every one disabled in Reorder: render nothing
+    // instead of the folder fallback. Still loading -> null (fallback).
+    val anyResolved = sources.any { tmdbHomeRowsCache.containsKey(resolver.sourceKey(it)) }
+    return if (anyResolved) emptyList() else null
+}
+
+internal fun HomeViewModel.tmdbSourceForCatalogId(catalogId: String): TmdbCollectionSource? {
+    val resolver = tmdbCollectionSourceResolver ?: return null
+    return collectionsCache.asSequence()
+        .flatMap { it.folders.asSequence() }
+        .flatMap { it.sources.asSequence() }
+        .filterIsInstance<TmdbCollectionSource>()
+        .firstOrNull { resolver.sourceKey(it) == catalogId }
 }
 
 internal fun HomeViewModel.loadHomeCatalogOrderPreferencePipeline() {
@@ -143,6 +554,9 @@ internal fun HomeViewModel.observeTmdbSettingsPipeline() {
                 }
                 if (settingsChanged) {
                     scheduleUpdateCatalogRows()
+                    // A settings visit (e.g. toggling TMDB) must also heal
+                    // a stuck-empty TMDB row cache immediately.
+                    refreshTmdbHomeRowsPipeline()
                 }
             }
     }
@@ -172,6 +586,30 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
     forceReload: Boolean = false,
     installedAddonsLoaded: Boolean = addonRepository.installedAddonsLoaded.value
 ) {
+    if (!appContext.isNetworkOnline()) {
+        // Offline: never blank the home. Show the last loaded catalog
+        // snapshot (plus local CW/collections); with nothing at all to
+        // show, surface a connect-to-network error instead of spinning.
+        restoreHomeSnapshotIfNeeded()
+        val state = _uiState.value
+        val hasLocalContent = state.catalogRows.isNotEmpty() ||
+            state.heroItems.isNotEmpty() ||
+            state.continueWatchingItems.isNotEmpty() ||
+            collectionsCache.isNotEmpty()
+        catalogsLoadInProgress = false
+        lastHomeCatalogRefreshAtMs = android.os.SystemClock.elapsedRealtime()
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                error = if (hasLocalContent) null
+                else appContext.getString(R.string.home_offline_no_connection)
+            )
+        }
+        return
+    }
+    // Show the last loaded snapshot immediately while fresh catalogs load.
+    restoreHomeSnapshotIfNeeded()
+
     val signature = buildHomeCatalogLoadSignature(addons)
     val hasActiveLoads = synchronized(activeCatalogLoadJobs) { activeCatalogLoadJobs.any { it.isActive } }
     if (!forceReload &&
@@ -435,6 +873,70 @@ internal fun HomeViewModel.releaseStartupFlushHoldAndFlush(
     if (pendingCatalogLoads > 0 && wasHolding) {
         Log.d(HomeViewModel.TAG, "Startup flush ($reason): pending=$pendingCatalogLoads — forcing UI update")
         scheduleUpdateCatalogRows(immediate = true)
+    }
+}
+
+internal suspend fun HomeViewModel.restoreHomeSnapshotIfNeeded() {
+    if (_uiState.value.catalogRows.isNotEmpty()) return
+    // Read on the caller's dispatcher: the snapshot is capped small
+    // (<= 40 rows x 40 items) and this only runs while home is empty,
+    // so the one-off read is cheap -- and hopping dispatchers here
+    // would stall the pipeline start behind the hop.
+    val snapshot = runCatching {
+        loadHomeSnapshot(appContext, profileManager.activeProfileId.value)
+    }.getOrNull() ?: return
+    if (snapshot.rows.isEmpty()) return
+    homeSnapshotProtectingRows = true
+    _uiState.update { state ->
+        if (state.catalogRows.isNotEmpty()) {
+            state
+        } else {
+            state.copy(
+                catalogRows = snapshot.rows,
+                heroItems = snapshot.heroItems,
+                gridItems = buildRestoredHomeGridItems(snapshot.rows, snapshot.heroItems)
+            )
+        }
+    }
+}
+
+private fun buildRestoredHomeGridItems(
+    rows: List<com.nuvio.tv.domain.model.CatalogRow>,
+    heroItems: List<com.nuvio.tv.domain.model.MetaPreview>
+): List<GridItem> = buildList {
+    if (heroItems.isNotEmpty()) {
+        add(GridItem.Hero(heroItems))
+    }
+    rows.forEach { row ->
+        if (row.items.isEmpty()) return@forEach
+        add(
+            GridItem.SectionDivider(
+                catalogName = row.catalogName,
+                catalogId = row.catalogId,
+                addonBaseUrl = row.addonBaseUrl,
+                addonId = row.addonId,
+                type = row.apiType
+            )
+        )
+        row.items.forEach { item ->
+            add(
+                GridItem.Content(
+                    item = item,
+                    addonBaseUrl = row.addonBaseUrl,
+                    catalogId = row.catalogId,
+                    catalogName = row.catalogName,
+                    addonId = row.addonId
+                )
+            )
+        }
+        add(
+            GridItem.SeeAll(
+                catalogId = row.catalogId,
+                addonId = row.addonId,
+                addonBaseUrl = row.addonBaseUrl,
+                type = row.apiType
+            )
+        )
     }
 }
 
@@ -814,20 +1316,29 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
         val fallbackHeroItemsFromSelectedCatalogs = slotShuffled(
             selectedHeroRows, { true }, currentHeroOrder
         )
-        // When orderedRows is empty (all catalogs disabled), include any
-        // hero-only loaded catalogs as fallback hero sources.
-        val allHeroFallbackRows = if (orderedRows.isNotEmpty()) {
-            orderedRows
+        // Hero fallback pool: TMDB LATEST rows only (release-date sorted
+        // Discover, movies + series). Popularity-sorted rows are used
+        // solely when no latest rows exist — evergreen popular titles
+        // from decades ago must not headline the hero. Addon catalogs
+        // are never hero fallbacks. Explicit hero catalog selections
+        // above still win when the user configured them.
+        fun tmdbRowsForSorts(sorts: Set<String>): List<CatalogRow> {
+            val keys = collectionsCache
+                .flatMap { it.folders }
+                .flatMap { it.sources }
+                .filterIsInstance<TmdbCollectionSource>()
+                .filter { it.isLatestOrTrendingDiscover(sorts) }
+                .mapNotNull { tmdbCollectionSourceResolver?.sourceKey(it) }
+                .toSet()
+            return tmdbHomeRowsCache.filterKeys { it in keys }.values.toList()
+        }
+        val latestHeroRows = tmdbRowsForSorts(LATEST_DISCOVER_SORTS)
+        val tmdbHeroRows = latestHeroRows.ifEmpty { tmdbRowsForSorts(POPULAR_DISCOVER_SORTS) }
+        val allHeroFallbackRows = if (hideUnreleased) {
+            val today = LocalDate.now()
+            tmdbHeroRows.map { it.filterReleasedItems(today) }
         } else {
-            val nonOrderedRows = catalogSnapshot.keys
-                .filter { it !in orderedKeySet }
-                .mapNotNull { catalogSnapshot[it] }
-            if (hideUnreleased) {
-                val today = LocalDate.now()
-                nonOrderedRows.map { it.filterReleasedItems(today) }
-            } else {
-                nonOrderedRows
-            }
+            tmdbHeroRows
         }
         val fallbackHeroItemsWithArtwork = slotShuffled(
             allHeroFallbackRows, { it.hasHeroArtwork() }, currentHeroOrder
@@ -836,7 +1347,6 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
         val computedHeroItems = when {
             heroItemsFromSelectedCatalogs.isNotEmpty() -> heroItemsFromSelectedCatalogs
             fallbackHeroItemsFromSelectedCatalogs.isNotEmpty() -> fallbackHeroItemsFromSelectedCatalogs
-            selectedHeroCatalogSet.isNotEmpty() -> emptyList()
             fallbackHeroItemsWithArtwork.isNotEmpty() -> fallbackHeroItemsWithArtwork
             else -> emptyList()
         }
@@ -890,7 +1400,16 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
             collectionsCache.forEach { collection ->
                 val key = "collection_${collection.id}"
             if (collection.pinToTop && key !in disabledHomeCatalogKeys && addedCollectionIds.add(collection.id)) {
-                add(HomeRow.CollectionRow(collection))
+                val tmdbRows = tmdbHomeRowsOrNull(collection)
+                if (tmdbRows != null) {
+                    tmdbRows.forEach { add(HomeRow.Catalog(it)) }
+                }
+                // All-TMDB collections render only their resolved rows:
+                // while rows are still resolving, show nothing instead of
+                // flashing the folder tile (the "DI" poster) on Home.
+                if (!collection.isAllTmdbSources()) {
+                    add(HomeRow.CollectionRow(collection))
+                }
             }
         }
         for (key in orderedKeys) {
@@ -898,7 +1417,13 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
             val collectionEntry = collectionsSnapshot[key]
             if (collectionEntry != null) {
                 if (!collectionEntry.pinToTop && addedCollectionIds.add(collectionEntry.id)) {
-                    add(HomeRow.CollectionRow(collectionEntry))
+                    val tmdbRows = tmdbHomeRowsOrNull(collectionEntry)
+                    if (tmdbRows != null) {
+                        tmdbRows.forEach { add(HomeRow.Catalog(it)) }
+                    }
+                    if (!collectionEntry.isAllTmdbSources()) {
+                        add(HomeRow.CollectionRow(collectionEntry))
+                    }
                 }
             } else {
                     val catalogRow = displayRowsByKey[key]
@@ -1064,13 +1589,54 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
 
     _uiState.update { state ->
         state.copy(
-            catalogRows = if (state.catalogRows == displayRows) state.catalogRows else displayRows,
-            heroItems = if (state.heroItems == resolvedHeroItems) state.heroItems else resolvedHeroItems,
-            gridItems = if (state.gridItems == resolvedGridItems) state.gridItems else resolvedGridItems,
-            homeRows = if (state.homeRows == computedHomeRows) state.homeRows else computedHomeRows,
+            catalogRows = if (displayRows.isEmpty() && homeSnapshotProtectingRows && state.catalogRows.isNotEmpty()) {
+                state.catalogRows
+            } else if (state.catalogRows == displayRows) {
+                state.catalogRows
+            } else {
+                displayRows
+            },
+            heroItems = if (resolvedHeroItems.isEmpty() && homeSnapshotProtectingRows && state.heroItems.isNotEmpty()) {
+                state.heroItems
+            } else if (state.heroItems == resolvedHeroItems) {
+                state.heroItems
+            } else {
+                resolvedHeroItems
+            },
+            gridItems = if (resolvedGridItems.isEmpty() && homeSnapshotProtectingRows && state.gridItems.isNotEmpty()) {
+                state.gridItems
+            } else if (state.gridItems == resolvedGridItems) {
+                state.gridItems
+            } else {
+                resolvedGridItems
+            },
+            homeRows = if (computedHomeRows.isEmpty() && homeSnapshotProtectingRows && state.homeRows.isNotEmpty()) {
+                state.homeRows
+            } else if (state.homeRows == computedHomeRows) {
+                state.homeRows
+            } else {
+                computedHomeRows
+            },
             isLoading = if (catalogsLoadInProgress && pendingCatalogLoads == 0) state.isLoading else false,
             error = if (hasContent) null else state.error
         )
+    }
+
+    if (displayRows.isNotEmpty()) {
+        homeSnapshotProtectingRows = false
+    }
+
+    if (hasContent && !catalogsLoadInProgress) {
+        // Persist the last good home so a cold start without network
+        // still shows what was already loaded.
+        val rowsToPersist = displayRows.filter { it.items.isNotEmpty() }
+        val heroToPersist = resolvedHeroItems
+        val persistProfileId = profileManager.activeProfileId.value
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                saveHomeSnapshot(appContext, persistProfileId, rowsToPersist, heroToPersist)
+            }
+        }
     }
 
     if (enrichmentSignature != null) {

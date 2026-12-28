@@ -10,6 +10,7 @@ import android.os.StrictMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -36,8 +37,11 @@ import com.nuvio.tv.core.sync.androidtv.AndroidTvChannelSyncService
 import com.nuvio.tv.core.network.IPv4FirstDns
 import com.nuvio.tv.core.network.NoDelaySocketFactory
 import com.nuvio.tv.core.network.imageConnectivityChecker
+import com.nuvio.tv.data.local.AddonPreferences
 import com.nuvio.tv.data.local.ImagePerformancePreferences
 import com.nuvio.tv.data.local.SentrySettingsDataStore
+import com.nuvio.tv.data.mediaserver.DefaultServerSeed
+import com.nuvio.tv.data.mediaserver.ServerRepository
 import com.nuvio.tv.data.mediaserver.ServerUserStateProjection
 import com.nuvio.tv.data.mediaserver.plex.PlexArtworkInterceptor
 import com.nuvio.tv.data.mediaserver.plex.PlexArtworkSigner
@@ -67,6 +71,86 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var plexArtworkSigner: Lazy<PlexArtworkSigner>
     @Inject lateinit var siloArtworkRefresher: Lazy<SiloArtworkRefresher>
     @Inject lateinit var homeCatalogPrefetcher: Lazy<HomeCatalogPrefetcher>
+    @Inject lateinit var pluginManager: com.nuvio.tv.core.plugin.PluginManager
+    @Inject lateinit var addonPreferences: AddonPreferences
+    @Inject lateinit var serverRepository: ServerRepository
+
+    /**
+     * One-time disable of the seeded PenguPlay Jellyfin connection
+     * (kept, not removed): playback now uses the PenguPlay addon, whose
+     * stable URLs also let the disk cache hit across sessions. Runs
+     * once, so manually re-enabling the server in settings is respected.
+     */
+    private fun disableSeededPenguPlayServer(prefs: android.content.SharedPreferences) {
+        if (prefs.getBoolean("penguplay_server_disabled_v1", false)) return
+        serverRepository.uiState.value.connections
+            .filter { it.providerId == DefaultServerSeed.PROVIDER_ID }
+            .forEach { serverRepository.setEnabled(it.id, enabled = false) }
+        prefs.edit().putBoolean("penguplay_server_disabled_v1", true).apply()
+    }
+
+    /**
+     * One-time first-launch sign-in to the personal default Jellyfin
+     * server (see [DefaultServerSeed]) so it is connected out of the
+     * box, then disabled once (see [disableSeededPenguPlayServer]) in
+     * favor of the PenguPlay addon. Runs at most once per install: the done-flag is
+     * persisted after the attempt, an already-connected server for the
+     * address is left untouched, and removing the server later in
+     * settings is never undone by re-seeding.
+     */
+    private suspend fun seedDefaultServerIfNeeded() {
+        val prefs = getSharedPreferences("server_seed", MODE_PRIVATE)
+        // The seeded PenguPlay server ships with its catalog-metadata (poster
+        // metadata) addon OFF. Connections seeded by older builds had it on,
+        // so switch it off once for installs that already seeded.
+        if (!prefs.getBoolean("penguplay_catalog_metadata_off_v1", false)) {
+            serverRepository.uiState.value.connections
+                .filter { it.providerId == DefaultServerSeed.PROVIDER_ID }
+                .forEach { serverRepository.setCatalogMetadata(it.id, enabled = false) }
+            prefs.edit().putBoolean("penguplay_catalog_metadata_off_v1", true).apply()
+        }
+        if (prefs.getBoolean("default_server_seeded_v3", false)) {
+            disableSeededPenguPlayServer(prefs)
+            return
+        }
+        val provider = serverRepository.providers
+            .firstOrNull { it.id == DefaultServerSeed.PROVIDER_ID } ?: return
+        // Retry a few times within this launch (first-launch network /
+        // profile races), then leave the flag unset so the next launch
+        // tries again. The flag is only persisted after a completed
+        // attempt — v2 burned its flag on the old mis-transcribed
+        // password, so corrected credentials ship under v3.
+        repeat(3) { attempt ->
+            try {
+                val alreadyConnected = serverRepository.uiState.value.connections.any { connection ->
+                    connection.providerId == DefaultServerSeed.PROVIDER_ID &&
+                        connection.address.trimEnd('/').equals(
+                            DefaultServerSeed.ADDRESS.trimEnd('/'), ignoreCase = true
+                        )
+                }
+                if (!alreadyConnected) {
+                    val connection = serverRepository.connect(
+                        provider = provider,
+                        address = DefaultServerSeed.ADDRESS,
+                        username = DefaultServerSeed.USERNAME,
+                        password = DefaultServerSeed.PASSWORD
+                    )
+                }
+                prefs.edit().putBoolean("default_server_seeded_v3", true).apply()
+                disableSeededPenguPlayServer(prefs)
+                return
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w(
+                    "NuvioApplication",
+                    "Default server seed attempt ${attempt + 1} failed " +
+                        "(${e.javaClass.simpleName}: ${e.message}); will retry"
+                )
+                if (attempt < 2) delay(15_000)
+            }
+        }
+    }
 
     private val appStartupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val deferredServicesStarted = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -130,6 +214,33 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         })
         SentryInitializer.start(this, sentrySettingsDataStore)
         PluginRuntimeHooks.onApplicationCreate(this)
+        // One-time install of the bundled default extension repository
+        // (user-removable from the Plugins screen; never re-added after removal).
+        appStartupScope.launch {
+            // One-time seeding of the fast torrent addons (test build
+            // only; the seed function itself no-ops in regular builds).
+            // Runs FIRST, before the plugin-repo seed below fetches
+            // over the network: on a fresh test-build install the
+            // first searches must already find the seeded addons, so
+            // tapping a poster and pressing Play works on the very
+            // first run with nothing to enable by hand. This is a
+            // fast local DataStore write, so nothing else waits on
+            // the network for it.
+            runCatching { addonPreferences.seedMobileTestFastAddonsIfNeeded() }
+                .onFailure { android.util.Log.w("NuvioApplication", "Mobiletest fast addon seed failed: ${it.message}") }
+            runCatching { pluginManager.seedDefaultRepositoryIfNeeded() }
+                .onFailure { android.util.Log.w("NuvioApplication", "Default repo seed failed: ${it.message}") }
+            // One-time removal of the custom MovieBox/NetMirror stream
+            // addons seeded by earlier builds.
+            runCatching { addonPreferences.removeCustomStreamAddonsIfNeeded() }
+                .onFailure { android.util.Log.w("NuvioApplication", "Custom stream addon removal failed: ${it.message}") }
+            // One-time seeding of the PenguPlay addon.
+            runCatching { addonPreferences.seedPenguPlayAddonIfNeeded() }
+                .onFailure { android.util.Log.w("NuvioApplication", "PenguPlay addon seed failed: ${it.message}") }
+            // One-time sign-in to the personal default Jellyfin server.
+            runCatching { seedDefaultServerIfNeeded() }
+                .onFailure { android.util.Log.w("NuvioApplication", "Default server seed failed: ${it.message}") }
+        }
         // Load locale synchronously so it's available before Activity.attachBaseContext.
         // SharedPreferences reads are fast (cached in memory after first access).
         val tag = getSharedPreferences("app_locale", Context.MODE_PRIVATE)

@@ -2,12 +2,20 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import androidx.compose.ui.graphics.graphicsLayer
+
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
+
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.util.keepLtr
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,7 +78,6 @@ import com.nuvio.tv.R
 private val StyleCardWidth = 220.dp
 private val StyleCardHeight = 102.dp
 private val StyleCardGap = NuvioTheme.spacing.md
-private val StyleGridWidth = (StyleCardWidth * 3) + (StyleCardGap * 2)
 
 @Composable
 internal fun SubtitleStyleSidePanel(
@@ -108,10 +116,12 @@ internal fun SubtitleStyleSidePanel(
 
     Column(
         modifier = modifier
-            .width(760.dp)
-            .height(330.dp)
+            .widthIn(max = 760.dp)
+            .fillMaxWidth()
+            .heightIn(max = 330.dp)
             .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
             .background(Color(0xFF101010))
+            .verticalScroll(rememberScrollState())
             .padding(start = NuvioTheme.spacing.lg, end = NuvioTheme.spacing.lg, top = 22.dp, bottom = 10.dp)
     ) {
         Box(
@@ -119,7 +129,7 @@ internal fun SubtitleStyleSidePanel(
             contentAlignment = Alignment.TopCenter
         ) {
             Row(
-                modifier = Modifier.width(StyleGridWidth),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -150,7 +160,9 @@ internal fun SubtitleStyleSidePanel(
         Spacer(modifier = Modifier.height(6.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(StyleCardGap, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.Top
         ) {
@@ -342,13 +354,11 @@ internal fun SubtitleStyleSidePanel(
                         .width(StyleCardWidth)
                         .height(StyleCardHeight)
                 ) {
-                    Card(
-                        onClick = { dispatchStyleEvent(PlayerEvent.OnResetSubtitleDefaults) },
-                        colors = CardDefaults.colors(
-                            containerColor = Color.White.copy(alpha = 0.1f),
-                            focusedContainerColor = Color.White.copy(alpha = 0.2f)
-                        ),
-                        shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(NuvioTheme.radii.md))
+                            .background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(NuvioTheme.radii.md))
+                            .clickable { dispatchStyleEvent(PlayerEvent.OnResetSubtitleDefaults) }
                     ) {
                         Text(
                             text = stringResource(R.string.subtitle_style_reset),
@@ -433,18 +443,30 @@ private fun SubtitleStyleStepperButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    IconButton(
-        onClick = onClick,
-        modifier = modifier.size(NuvioTheme.spacing.xxl),
-        colors = IconButtonDefaults.colors(
-            containerColor = Color.White.copy(alpha = 0.16f),
-            focusedContainerColor = Color.White.copy(alpha = 0.28f),
-            contentColor = Color.White,
-            focusedContentColor = Color.White
-        ),
-        shape = IconButtonDefaults.shape(shape = RoundedCornerShape(10.dp))
+    var isFocused by remember { mutableStateOf(false) }
+    val tvFocused = isTvFlavorBuild && isFocused
+    // Foundation clickable so touch taps register without D-pad focus.
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (tvFocused) Color.White else Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+            .then(if (tvFocused) Modifier.border(2.5.dp, Color.White, RoundedCornerShape(10.dp)) else Modifier)
+            .graphicsLayer {
+                val s = if (tvFocused) 1.18f else 1f
+                scaleX = s
+                scaleY = s
+            }
+            .clickable { onClick() }
+            .onFocusChanged { isFocused = it.isFocused },
+        contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(NuvioTheme.spacing.lg))
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = if (tvFocused) Color.Black else Color.White,
+            modifier = Modifier.size(NuvioTheme.spacing.lg)
+        )
     }
 }
 
@@ -484,10 +506,12 @@ private fun SubtitleStyleColorChip(
         else -> Modifier
     }
 
-    IconButton(
-        onClick = onClick,
+    // Foundation clickable (not a tv focus IconButton) so taps work.
+    Box(
         modifier = Modifier
             .size(30.dp)
+            .background(color, CircleShape)
+            .clickable { onClick() }
             .then(borderModifier)
             .clearAndSetSemantics {
                 contentDescription = swatchLabel
@@ -495,16 +519,15 @@ private fun SubtitleStyleColorChip(
                 this.selected = isSelected
             }
             .onFocusChanged { isFocused = it.isFocused },
-        colors = IconButtonDefaults.colors(
-            containerColor = color,
-            focusedContainerColor = color,
-            contentColor = if (isLight) Color.Black else Color.White,
-            focusedContentColor = if (isLight) Color.Black else Color.White
-        ),
-        shape = IconButtonDefaults.shape(shape = CircleShape)
+        contentAlignment = Alignment.Center
     ) {
         if (isSelected) {
-            Icon(CinemaGlyphs.Tick, contentDescription = null, modifier = Modifier.size(15.dp))
+            Icon(
+                CinemaGlyphs.Tick,
+                contentDescription = null,
+                tint = if (isLight) Color.Black else Color.White,
+                modifier = Modifier.size(15.dp)
+            )
         }
     }
 }
@@ -514,23 +537,34 @@ private fun SubtitleStyleToggleButton(
     isEnabled: Boolean,
     onClick: () -> Unit
 ) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.semantics {
-            role = Role.Switch
-            toggleableState = if (isEnabled) ToggleableState.On else ToggleableState.Off
-        },
-        colors = CardDefaults.colors(
-            containerColor = if (isEnabled) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f),
-            focusedContainerColor = Color.White.copy(alpha = 0.28f)
-        ),
-        shape = CardDefaults.shape(RoundedCornerShape(10.dp))
+    var isFocused by remember { mutableStateOf(false) }
+    val tvFocused = isTvFlavorBuild && isFocused
+    // Foundation clickable so touch taps register without D-pad focus.
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (tvFocused) Color.White
+                else if (isEnabled) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f),
+                RoundedCornerShape(10.dp)
+            )
+            .graphicsLayer {
+                val s = if (tvFocused) 1.12f else 1f
+                scaleX = s
+                scaleY = s
+            }
+            .clickable { onClick() }
+            .onFocusChanged { isFocused = it.isFocused }
+            .semantics {
+                role = Role.Switch
+                toggleableState = if (isEnabled) ToggleableState.On else ToggleableState.Off
+            }
     ) {
         Text(
             text = if (isEnabled) stringResource(R.string.subtitle_style_on) else stringResource(R.string.subtitle_style_off),
             style = MaterialTheme.typography.bodySmall,
-            color = if (isEnabled) Color.White else Color.White.copy(alpha = 0.55f),
-            modifier = Modifier.padding(horizontal = NuvioTheme.spacing.md, vertical = 6.dp)
+            color = if (tvFocused) Color.Black else if (isEnabled) Color.White else Color.White.copy(alpha = 0.55f),
+            modifier = Modifier.padding(horizontal = NuvioTheme.spacing.md, vertical = 9.dp)
         )
     }
 }

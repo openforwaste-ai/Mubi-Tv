@@ -2,6 +2,8 @@ package com.nuvio.tv.ui.navigation
 
 import android.os.SystemClock
 import java.net.URLEncoder
+import com.nuvio.tv.domain.model.TmdbCollectionSource
+import com.nuvio.tv.domain.model.TmdbCollectionSourceType
 
 sealed class Screen(val route: String) {
     data object Home : Screen("home")
@@ -148,6 +150,7 @@ sealed class Screen(val route: String) {
     data object Search : Screen("search")
     data object Discover : Screen("discover")
     data object Library : Screen("library")
+    data object History : Screen("history")
     data object Calendar : Screen("calendar")
     data object Settings : Screen("settings")
     data object Tracking : Screen("trakt")
@@ -252,4 +255,5 @@ sealed class Screen(val route: String) {
             return "tmdb_entity_browse/${encode(entityKind)}/$entityId/${encode(entityName)}?sourceType=${encode(sourceType)}"
         }
     }
+
 }

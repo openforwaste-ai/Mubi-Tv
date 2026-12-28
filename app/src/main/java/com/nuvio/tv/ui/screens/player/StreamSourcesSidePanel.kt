@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +64,11 @@ import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import androidx.compose.ui.platform.LocalContext
+import com.nuvio.tv.ui.screens.stream.CinemaSource
+import com.nuvio.tv.ui.screens.stream.SourceFilterPills
+import com.nuvio.tv.ui.screens.stream.SourceListFilters
+import com.nuvio.tv.ui.screens.stream.applySourceFilters
+import com.nuvio.tv.ui.screens.stream.cinemaSources
 
 @Composable
 internal fun StreamSourcesSidePanel(
@@ -74,6 +80,7 @@ internal fun StreamSourcesSidePanel(
     onAddonFilterSelected: (String?) -> Unit,
     onStreamSelected: (Stream) -> Unit,
     onExpandStreams: () -> Unit = {},
+    onPlayNextBestSource: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isRtl = isRtlLayout()
@@ -107,9 +114,25 @@ internal fun StreamSourcesSidePanel(
         }
     }
 
-    val streamKeys = remember(uiState.sourceFilteredStreams) {
+    // Panel filters always start from "All" so opening the panel shows
+    // every loaded stream; persisted filter picks must never silently
+    // trim this list (refresh keeps them, which read as broken loading).
+    var sourceFilters by remember { mutableStateOf(SourceListFilters()) }
+    val knownPanelSources = remember { HashMap<Stream, CinemaSource>() }
+    val allPanelSources = remember(uiState.sourceFilteredStreams) {
+        cinemaSources(uiState.sourceFilteredStreams, knownPanelSources)
+    }
+    val displayedPanelSources = remember(allPanelSources, sourceFilters) {
+        allPanelSources.applySourceFilters(sourceFilters)
+    }
+    val displayedStreams = remember(displayedPanelSources) {
+        displayedPanelSources.map { it.stream }
+    }
+    val firstFilterFocusRequester = remember { FocusRequester() }
+
+    val streamKeys = remember(displayedStreams) {
         val seen = mutableMapOf<String, Int>()
-        uiState.sourceFilteredStreams.map { stream ->
+        displayedStreams.map { stream ->
             val base = stream.stableKey(0)
             val count = seen.getOrDefault(base, 0)
             seen[base] = count + 1
@@ -118,7 +141,7 @@ internal fun StreamSourcesSidePanel(
     }
     val firstStreamKey = streamKeys.firstOrNull()
     val currentStreamIndex = remember(
-        uiState.sourceFilteredStreams,
+        displayedStreams,
         uiState.currentStreamInfoHash,
         uiState.currentStreamFileIdx,
         uiState.currentStreamAddonName,
@@ -128,7 +151,7 @@ internal fun StreamSourcesSidePanel(
         currentFilename
     ) {
         findCurrentStreamIndex(
-            streams = uiState.sourceFilteredStreams,
+            streams = displayedStreams,
             currentStreamInfoHash = uiState.currentStreamInfoHash,
             currentStreamFileIdx = uiState.currentStreamFileIdx,
             currentStreamAddonName = uiState.currentStreamAddonName,
@@ -375,6 +398,22 @@ internal fun StreamSourcesSidePanel(
 
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
 
+            SourceFilterPills(
+                filters = sourceFilters,
+                onFilters = { sourceFilters = it },
+                sources = allPanelSources,
+                maxSizeMb = uiState.sourceMaxSizeMb,
+                firstPillFocusRequester = firstFilterFocusRequester,
+                onUpKey = {
+                    val idx = if (uiState.sourceSelectedAddonFilter == null) 1
+                        else (orderedAddonNames.indexOf(uiState.sourceSelectedAddonFilter) + 2).coerceAtLeast(1)
+                    requestChipFocus(idx)
+                },
+                onPlayNextBestSource = onPlayNextBestSource
+            )
+
+            Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
+
             when {
                 uiState.sourceStreamsError != null -> {
                     Text(
@@ -401,6 +440,31 @@ internal fun StreamSourcesSidePanel(
                         style = MaterialTheme.typography.bodyLarge,
                         color = Color.White.copy(alpha = 0.7f)
                     )
+                }
+
+                displayedStreams.isEmpty() -> {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.sources_no_streams_matching_filters),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White.copy(alpha = 0.7f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(NuvioTheme.radii.md))
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .clickable { sourceFilters = SourceListFilters() }
+                                .padding(horizontal = NuvioTheme.spacing.lg, vertical = NuvioTheme.spacing.md)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.sources_clear_filters),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White
+                            )
+                        }
+                    }
                 }
 
                 else -> {
@@ -488,7 +552,7 @@ internal fun StreamSourcesSidePanel(
                                 }
                             }
                     ) {
-                        itemsIndexed(uiState.sourceFilteredStreams, key = { index, _ ->
+                        itemsIndexed(displayedStreams, key = { index, _ ->
                             streamKeys[index]
                         }) { index, stream ->
                             StreamItem(
@@ -511,10 +575,14 @@ internal fun StreamSourcesSidePanel(
                                         firstCardHasFocus = focused
                                     }
                                 },
-                                onUpKey = if (index == 0 && chipFocusRequesters.isNotEmpty()) {{
-                                    val idx = if (uiState.sourceSelectedAddonFilter == null) 1
-                                              else orderedAddonNames.indexOf(uiState.sourceSelectedAddonFilter) + 2
-                                    requestChipFocus(idx)
+                                onUpKey = if (index == 0) {{
+                                    try {
+                                        firstFilterFocusRequester.requestFocus()
+                                    } catch (_: Exception) {
+                                        val idx = if (uiState.sourceSelectedAddonFilter == null) 1
+                                                  else orderedAddonNames.indexOf(uiState.sourceSelectedAddonFilter) + 2
+                                        requestChipFocus(idx.coerceAtLeast(1))
+                                    }
                                 }} else null
                             )
                         }

@@ -10,9 +10,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +37,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.Border
@@ -73,14 +77,20 @@ fun LayoutSelectionScreen(
         continueFocusRequester.requestFocus()
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
     ) {
+        // Portrait (phones, tablets held upright) gets a 2x2 grid and
+        // narrower margins so cards never stretch into tall columns.
+        val isPortrait = maxWidth < maxHeight
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 80.dp, vertical = NuvioTheme.spacing.xxxl),
+                .padding(
+                    horizontal = if (isPortrait) 24.dp else 80.dp,
+                    vertical = NuvioTheme.spacing.xxxl
+                ),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Header
@@ -100,40 +110,55 @@ fun LayoutSelectionScreen(
 
             Spacer(modifier = Modifier.height(40.dp))
 
-            // Layout cards
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xxl, Alignment.CenterHorizontally)
-            ) {
-                LayoutOptionCard(
-                    layout = HomeLayout.CINEMA,
-                    isSelected = selectedLayout == HomeLayout.CINEMA,
-                    onSelect = { selectedLayout = HomeLayout.CINEMA },
-                    modifier = Modifier.weight(1f)
-                )
-
-                LayoutOptionCard(
-                    layout = HomeLayout.MODERN,
-                    isSelected = selectedLayout == HomeLayout.MODERN,
-                    onSelect = { selectedLayout = HomeLayout.MODERN },
-                    modifier = Modifier.weight(1f)
-                )
-
-                LayoutOptionCard(
-                    layout = HomeLayout.GRID,
-                    isSelected = selectedLayout == HomeLayout.GRID,
-                    onSelect = { selectedLayout = HomeLayout.GRID },
-                    modifier = Modifier.weight(1f)
-                )
-
-                LayoutOptionCard(
-                    layout = HomeLayout.CLASSIC,
-                    isSelected = selectedLayout == HomeLayout.CLASSIC,
-                    onSelect = { selectedLayout = HomeLayout.CLASSIC },
-                    modifier = Modifier.weight(1f)
-                )
+            // Layout cards: 2x2 grid in portrait, one row of four when wide.
+            val layoutOptions = listOf(
+                HomeLayout.CINEMA, HomeLayout.MODERN, HomeLayout.GRID, HomeLayout.CLASSIC
+            )
+            if (isPortrait) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
+                ) {
+                    layoutOptions.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
+                        ) {
+                            pair.forEach { layout ->
+                                LayoutOptionCard(
+                                    layout = layout,
+                                    isSelected = selectedLayout == layout,
+                                    onSelect = { selectedLayout = layout },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xxl, Alignment.CenterHorizontally)
+                ) {
+                    layoutOptions.forEach { layout ->
+                        LayoutOptionCard(
+                            layout = layout,
+                            isSelected = selectedLayout == layout,
+                            onSelect = { selectedLayout = layout },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.xl))
@@ -195,27 +220,32 @@ private fun LayoutOptionCard(
             focusedContainerColor = NuvioTheme.colors.BackgroundCard
         ),
         border = CardDefaults.border(
-            border = Border.None,
+            border = Border(
+                border = BorderStroke(1.dp, NuvioTheme.colors.Border),
+                shape = RoundedCornerShape(NuvioTheme.radii.xl)
+            ),
             focusedBorder = Border(
                 border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
                 shape = RoundedCornerShape(NuvioTheme.radii.xl)
             )
         ),
         shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.xl)),
-        scale = CardDefaults.scale(focusedScale = 1.03f)
+        // No focus scale: a growing card breaks the grid the user picked from.
+        scale = CardDefaults.scale(focusedScale = 1f)
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .padding(NuvioTheme.spacing.lg),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Animated preview
+                // Animated preview fills the space the texts leave, so every
+                // card in the row/grid has the same preview height.
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(200.dp)
+                        .weight(1f)
                 ) {
                     when (layout) {
                         HomeLayout.CINEMA -> CinemaLayoutPreview(
@@ -243,7 +273,10 @@ private fun LayoutOptionCard(
                         HomeLayout.MODERN -> stringResource(R.string.layout_modern)
                     },
                     style = MaterialTheme.typography.titleLarge,
-                    color = if (isSelected || isFocused) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary
+                    color = if (isSelected || isFocused) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
                 )
 
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
@@ -256,7 +289,10 @@ private fun LayoutOptionCard(
                     HomeLayout.MODERN -> stringResource(R.string.layout_modern_desc)
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = NuvioTheme.colors.TextTertiary
+                color = NuvioTheme.colors.TextTertiary,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
             }
 

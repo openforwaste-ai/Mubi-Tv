@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.settings
 
+import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -13,6 +14,9 @@ import com.nuvio.tv.data.local.PlayerSettings
 internal fun PlaybackPlayerSection(
     settings: PlayerSettings,
     releaseDecoderOnBackground: Boolean,
+    pipEnabled: Boolean = true,
+    pipOnBack: Boolean = false,
+    pipOnHome: Boolean = false,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit
 ) {
@@ -53,6 +57,32 @@ internal fun PlaybackPlayerSection(
             subtitle = stringResource(R.string.playback_release_decoder_on_background_sub),
             checked = releaseDecoderOnBackground,
             onToggle = { onUpdate { setReleaseDecoderOnBackground(!releaseDecoderOnBackground) } }
+        )
+    }
+
+    // Picture-in-picture (mobiletest flavor only). The master switch
+    // gates everything: off hides the player PiP button and stops the
+    // Back/Home triggers.
+    if (com.nuvio.tv.ui.mobile.isPipFlavorBuild) {
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_pip_enable),
+            subtitle = stringResource(R.string.layout_pip_enable_sub),
+            checked = pipEnabled,
+            onToggle = { onUpdate { setPipEnabled(!pipEnabled) } }
+        )
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_pip_back),
+            subtitle = stringResource(R.string.layout_pip_back_sub),
+            checked = pipOnBack,
+            enabled = pipEnabled,
+            onToggle = { onUpdate { setPipOnBack(!pipOnBack) } }
+        )
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_pip_home),
+            subtitle = stringResource(R.string.layout_pip_home_sub),
+            checked = pipOnHome,
+            enabled = pipEnabled,
+            onToggle = { onUpdate { setPipOnHome(!pipOnHome) } }
         )
     }
 
@@ -149,7 +179,9 @@ private fun AutoSkipToggle(
 @Composable
 internal fun PlaybackPlayerInterfaceSection(
     settings: PlayerSettings,
-    onUpdate: PlaybackSettingsUpdate
+    playerControlsScale: Float = 1f,
+    onUpdate: PlaybackSettingsUpdate,
+    onOpenDialog: (PlaybackDialog) -> Unit
 ) {
     val internalPlayer = settings.playerPreference != PlayerPreference.EXTERNAL
 
@@ -178,6 +210,28 @@ internal fun PlaybackPlayerInterfaceSection(
         subtitle = stringResource(R.string.playback_show_clock_sub),
         checked = settings.osdClockEnabled,
         onToggle = { onUpdate { setOsdClockEnabled(!settings.osdClockEnabled) } },
+        enabled = internalPlayer
+    )
+    SettingsToggleRow(
+        title = stringResource(R.string.playback_skip_button),
+        subtitle = stringResource(R.string.playback_skip_button_sub),
+        checked = settings.skipButtonEnabled,
+        onToggle = { onUpdate { setSkipButtonEnabled(!settings.skipButtonEnabled) } },
+        enabled = internalPlayer
+    )
+    SettingsActionRow(
+        title = stringResource(R.string.playback_skip_button_length),
+        subtitle = stringResource(R.string.playback_skip_button_length_sub),
+        value = "${settings.skipButtonLengthSeconds}s",
+        enabled = internalPlayer && settings.skipButtonEnabled,
+        onClick = { onOpenDialog(PlaybackDialog.SKIP_BUTTON_LENGTH) }
+    )
+    NamedSizeSettingsRow(
+        title = stringResource(R.string.playback_controls_size),
+        subtitle = stringResource(R.string.playback_controls_size_sub),
+        percent = (playerControlsScale * 100).roundToInt(),
+        stops = NamedSizeWidthStops,
+        onSelectPercent = { percent -> onUpdate { setPlayerControlsScale(percent / 100f) } },
         enabled = internalPlayer
     )
     SettingsToggleRow(
@@ -270,6 +324,27 @@ internal fun InternalPlayerEngineDialog(
         options = options,
         selectedValue = currentEngine,
         onOptionSelected = onEngineSelected,
+        onDismiss = onDismiss,
+        width = 420.dp,
+        maxHeight = 320.dp
+    )
+}
+
+@Composable
+internal fun SkipButtonLengthDialog(
+    currentSeconds: Int,
+    onSecondsSelected: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf(10, 20, 30, 45, 60, 90, 120).map { seconds ->
+        SettingsPickerOption(seconds, "${seconds}s")
+    }
+
+    SettingsSingleChoiceDialog(
+        title = stringResource(R.string.playback_skip_button_length),
+        options = options,
+        selectedValue = currentSeconds,
+        onOptionSelected = onSecondsSelected,
         onDismiss = onDismiss,
         width = 420.dp,
         maxHeight = 320.dp

@@ -58,7 +58,7 @@ internal val discoverLocationMigration = object : DataMigration<Preferences> {
 
 @Singleton
 class ProfileDataStoreFactory @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext internal val context: Context
 ) {
     private val cache = ConcurrentHashMap<String, ScopedDataStore>()
     private val deletedProfileIds = ConcurrentHashMap.newKeySet<Int>()
@@ -131,6 +131,23 @@ class ProfileDataStoreFactory @Inject constructor(
             }
         }
     }
+
+    /**
+     * Feature names with a live DataStore for [profileId] in the cache —
+     * used by settings backup to include stores opened since boot even if
+     * they are not in the known-features list.
+     */
+    fun cachedFeatureNames(profileId: Int): List<String> = synchronized(lock) {
+        cache.keys.mapNotNull { fileName ->
+            if (profileId == 1) {
+                fileName.takeIf { !profileSuffixRegex.containsMatchIn(it) }
+            } else {
+                fileName.takeIf { it.endsWith("_p$profileId") }?.removeSuffix("_p$profileId")
+            }
+        }
+    }
+
+    private val profileSuffixRegex = Regex("_p\\d+$")
 
     fun isProfileDeleted(profileId: Int): Boolean = profileId in deletedProfileIds
 

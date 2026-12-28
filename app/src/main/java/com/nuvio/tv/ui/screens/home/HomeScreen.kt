@@ -39,6 +39,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -72,6 +73,21 @@ private data class HomePosterOptionsTarget(
 
 private const val HOME_STABLE_GATE_TIMEOUT_MS = 5_000L
 
+/**
+ * Centered loading wheel shown while Home has no content yet (catalogs
+ * still resolving). Replaces the old blank/black wait so the page reads
+ * as loading instead of empty.
+ */
+@Composable
+private fun HomeLoadingWheel() {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        CircularProgressIndicator(color = NuvioTheme.colors.TextPrimary)
+    }
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun HomeScreen(
@@ -93,6 +109,7 @@ fun HomeScreen(
     onContinueWatchingStartFromBeginning: (ContinueWatchingItem) -> Unit = onContinueWatchingClick,
     onContinueWatchingPlayManually: (ContinueWatchingItem) -> Unit = onContinueWatchingClick,
     onNavigateToCatalogSeeAll: (String, String, String) -> Unit = { _, _, _ -> },
+    onOpenTmdbBrowse: (com.nuvio.tv.domain.model.TmdbCollectionSource) -> Unit = {},
     onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
     onPlayItem: (MetaPreview) -> Unit = {},
     onOpenGenre: (genre: String, name: String, colour: Int) -> Unit = { _, _, _ -> },
@@ -185,7 +202,18 @@ fun HomeScreen(
     }
     val onContinueWatchingStartFromBeginningStable = remember(onContinueWatchingStartFromBeginning) { onContinueWatchingStartFromBeginning }
     val onContinueWatchingPlayManuallyStable = remember(onContinueWatchingPlayManually) { onContinueWatchingPlayManually }
-    val onNavigateToCatalogSeeAllStable = remember(onNavigateToCatalogSeeAll) { onNavigateToCatalogSeeAll }
+    val onNavigateToCatalogSeeAllStable = remember(onNavigateToCatalogSeeAll, onOpenTmdbBrowse, viewModel) {
+        { catalogId: String, addonId: String, type: String ->
+            // TMDB home rows open the ClipBox-style filter page, seeded from
+            // the row's source, instead of the addon catalog page.
+            val tmdbSource = if (addonId == "tmdb") viewModel.tmdbSourceForCatalogId(catalogId) else null
+            if (tmdbSource != null) {
+                onOpenTmdbBrowse(tmdbSource)
+            } else {
+                onNavigateToCatalogSeeAll(catalogId, addonId, type)
+            }
+        }
+    }
     val onNavigateToFolderDetailStable = remember(onNavigateToFolderDetail) { onNavigateToFolderDetail }
     val onRemoveContinueWatchingStable = remember(viewModel) {
         { contentId: String, season: Int?, episode: Int?, isNextUp: Boolean ->
@@ -278,45 +306,26 @@ fun HomeScreen(
     ) {
         when {
             !uiState.layoutPreferencesReady -> {
-                Unit
+                // Show the loader from the very first frame: on a cold
+                // start the layout preferences (profile-scoped) take a
+                // moment to settle, and a blank screen reads as broken.
+                HomeLoadingWheel()
             }
 
             uiState.isLoading && !hasAnyContent -> {
-                Unit
+                HomeLoadingWheel()
             }
 
             uiState.error == noAddonsError && uiState.catalogRows.isEmpty() -> {
-                if (!effectiveGateReleased) {
-                    Unit
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(R.string.home_no_addons),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = NuvioTheme.colors.TextSecondary
-                        )
-                    }
-                }
+                // No "no addons" message: keep spinning until catalogs
+                // actually arrive (e.g. first-run manifest fetch).
+                HomeLoadingWheel()
             }
 
             uiState.error == noCatalogAddonsError && uiState.catalogRows.isEmpty() && !hasCollectionContent && !hasHeroContent -> {
-                if (!effectiveGateReleased) {
-                    Unit
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(R.string.home_no_catalog_addons),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = NuvioTheme.colors.TextSecondary
-                        )
-                    }
-                }
+                // No "no catalogs" message: keep spinning until catalogs
+                // actually arrive (e.g. first-run manifest fetch).
+                HomeLoadingWheel()
             }
 
             uiState.error != null && uiState.catalogRows.isEmpty() -> {
@@ -327,22 +336,10 @@ fun HomeScreen(
             }
 
             !uiState.isLoading && !hasAnyContent -> {
-                // Don't show "no catalogs" until the stable gate has released —
-                // addons may still be loading from remote after a cache clear.
-                if (!effectiveGateReleased) {
-                    Unit
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(R.string.web_no_catalogs),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = NuvioTheme.colors.TextSecondary
-                        )
-                    }
-                }
+                // Spinner instead of a "no catalogs" message: on a first
+                // run addons may still be loading from remote after a
+                // cache clear, and the wheel covers that wait.
+                HomeLoadingWheel()
             }
 
             else -> {
@@ -389,6 +386,7 @@ fun HomeScreen(
                                 onContinueWatchingPlayManually = onContinueWatchingPlayManuallyStable,
                                 showContinueWatchingManualPlayOption = effectiveAutoplayEnabled,
                                 onNavigateToCatalogSeeAll = onNavigateToCatalogSeeAllStable,
+                                onOpenTmdbBrowse = onOpenTmdbBrowse,
                                 onNavigateToFolderDetail = onNavigateToFolderDetailStable,
                                 isCatalogItemWatched = isCatalogItemWatched,
                                 onCatalogItemLongPress = onCatalogItemLongPress,
@@ -411,6 +409,7 @@ fun HomeScreen(
                                 onContinueWatchingPlayManually = onContinueWatchingPlayManuallyStable,
                                 showContinueWatchingManualPlayOption = effectiveAutoplayEnabled,
                                 onNavigateToCatalogSeeAll = onNavigateToCatalogSeeAllStable,
+                                onOpenTmdbBrowse = onOpenTmdbBrowse,
                                 onNavigateToFolderDetail = onNavigateToFolderDetailStable,
                                 isCatalogItemWatched = isCatalogItemWatched,
                                 onCatalogItemLongPress = onCatalogItemLongPress
@@ -425,8 +424,10 @@ fun HomeScreen(
                                 onContinueWatchingPlayManually = onContinueWatchingPlayManuallyStable,
                                 showContinueWatchingManualPlayOption = effectiveAutoplayEnabled,
                                 onNavigateToFolderDetail = onNavigateToFolderDetailStable,
+                                onNavigateToCatalogSeeAll = onNavigateToCatalogSeeAllStable,
                                 isCatalogItemWatched = isCatalogItemWatched,
-                                onCatalogItemLongPress = onCatalogItemLongPress
+                                onCatalogItemLongPress = onCatalogItemLongPress,
+                                onPlayItem = onPlayItem
                             )
                         }
                     }
@@ -554,6 +555,7 @@ private fun ClassicHomeRoute(
     onContinueWatchingPlayManually: (ContinueWatchingItem) -> Unit,
     showContinueWatchingManualPlayOption: Boolean,
     onNavigateToCatalogSeeAll: (String, String, String) -> Unit,
+    onOpenTmdbBrowse: (com.nuvio.tv.domain.model.TmdbCollectionSource) -> Unit = {},
     onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
     isCatalogItemWatched: (MetaPreview) -> Boolean,
     onCatalogItemLongPress: (MetaPreview, String) -> Unit,
@@ -590,6 +592,7 @@ private fun ClassicHomeRoute(
         onContinueWatchingPlayManually = onContinueWatchingPlayManually,
         showContinueWatchingManualPlayOption = showContinueWatchingManualPlayOption,
         onNavigateToCatalogSeeAll = onNavigateToCatalogSeeAll,
+        onOpenTmdbBrowse = onOpenTmdbBrowse,
         onNavigateToFolderDetail = onNavigateToFolderDetail,
         onMarkContinueWatchingWatched = remember(viewModel) {
             { item -> viewModel.onEvent(HomeEvent.OnMarkContinueWatchingWatched(item)) }
@@ -630,6 +633,7 @@ private fun GridHomeRoute(
     onContinueWatchingPlayManually: (ContinueWatchingItem) -> Unit,
     showContinueWatchingManualPlayOption: Boolean,
     onNavigateToCatalogSeeAll: (String, String, String) -> Unit,
+    onOpenTmdbBrowse: (com.nuvio.tv.domain.model.TmdbCollectionSource) -> Unit = {},
     onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
     isCatalogItemWatched: (MetaPreview) -> Boolean,
     onCatalogItemLongPress: (MetaPreview, String) -> Unit
@@ -650,6 +654,7 @@ private fun GridHomeRoute(
         onContinueWatchingPlayManually = onContinueWatchingPlayManually,
         showContinueWatchingManualPlayOption = showContinueWatchingManualPlayOption,
         onNavigateToCatalogSeeAll = onNavigateToCatalogSeeAll,
+        onOpenTmdbBrowse = onOpenTmdbBrowse,
         onNavigateToFolderDetail = onNavigateToFolderDetail,
         onMarkContinueWatchingWatched = remember(viewModel) {
             { item -> viewModel.onEvent(HomeEvent.OnMarkContinueWatchingWatched(item)) }
@@ -684,8 +689,10 @@ private fun ModernHomeRoute(
     onContinueWatchingPlayManually: (ContinueWatchingItem) -> Unit,
     showContinueWatchingManualPlayOption: Boolean,
     onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
+    onNavigateToCatalogSeeAll: (String, String, String) -> Unit = { _, _, _ -> },
     isCatalogItemWatched: (MetaPreview) -> Boolean,
-    onCatalogItemLongPress: (MetaPreview, String) -> Unit
+    onCatalogItemLongPress: (MetaPreview, String) -> Unit,
+    onPlayItem: (MetaPreview) -> Unit = {}
 ) {
     val focusState by viewModel.focusState.collectAsStateWithLifecycle()
     val scrollToTopTrigger by viewModel.scrollToTopTrigger.collectAsStateWithLifecycle()
@@ -791,8 +798,17 @@ private fun ModernHomeRoute(
             continueWatchingItems = uiState.continueWatchingItems
         )
     }
+    val modernLibraryLookup = com.nuvio.tv.ui.components.LocalLibraryMembershipLookup.current
     ModernHomeContent(
         uiState = projectedModernUiState,
+        onHeroPlay = onPlayItem,
+        onHeroToggleLibrary = remember(viewModel) {
+            { item: MetaPreview -> viewModel.openPosterListPicker(item, item.sourceAddonBaseUrl) }
+        },
+        heroIsInLibrary = { item ->
+            uiState.posterLibraryMembership[homeItemStatusKey(item.id, item.apiType)]
+                ?: modernLibraryLookup.value.contains(item.id, item.apiType)
+        },
         modernPresentation = modernPresentation,
         focusState = focusState,
         scrollToTopTrigger = scrollToTopTrigger,
@@ -808,6 +824,7 @@ private fun ModernHomeRoute(
         showContinueWatchingManualPlayOption = showContinueWatchingManualPlayOption,
         onRequestTrailerPreview = requestTrailerPreview,
         onLoadMoreCatalog = loadMoreCatalog,
+        onNavigateToCatalogSeeAll = onNavigateToCatalogSeeAll,
         onMarkContinueWatchingWatched = remember(viewModel) {
             { item -> viewModel.onEvent(HomeEvent.OnMarkContinueWatchingWatched(item)) }
         },

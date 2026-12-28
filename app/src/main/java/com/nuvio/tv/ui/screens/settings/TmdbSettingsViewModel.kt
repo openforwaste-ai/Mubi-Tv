@@ -73,7 +73,7 @@ class TmdbSettingsViewModel @Inject constructor(
 
 data class TmdbSettingsUiState(
     val enabled: Boolean = false,
-    val modernHomeEnabled: Boolean = false,
+    val modernHomeEnabled: Boolean = true,
     val enrichContinueWatching: Boolean = true,
     val language: String = "en",
     val useArtwork: Boolean = true,

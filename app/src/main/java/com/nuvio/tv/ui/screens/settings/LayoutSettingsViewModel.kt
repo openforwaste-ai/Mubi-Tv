@@ -48,6 +48,18 @@ data class LayoutSettingsUiState(
     val availableCatalogs: List<CatalogInfo> = emptyList(),
     val heroCatalogKeys: List<String> = emptyList(),
     val sidebarCollapsedByDefault: Boolean = false,
+    val bottomBarWidthScale: Float = 1f,
+    val bottomBarHeightScale: Float = 1f,
+    val sidebarWidthScale: Float = 1f,
+    val sidebarHeightScale: Float = 1f,
+    val topBarWidthScale: Float = 1f,
+    val topBarHeightScale: Float = 1f,
+    val hiddenSidebarRoutes: Set<String> = emptySet(),
+    val sidebarTabOrder: List<String> = emptyList(),
+    val phoneFontScale: Float = 1f,
+    val pipEnabled: Boolean = true,
+    val pipOnBack: Boolean = false,
+    val pipOnHome: Boolean = false,
     val modernSidebarEnabled: Boolean = false,
     val modernSidebarBlurEnabled: Boolean = false,
     val modernLandscapePostersEnabled: Boolean = false,
@@ -115,6 +127,18 @@ sealed class LayoutSettingsEvent {
     data class SelectLayout(val layout: HomeLayout) : LayoutSettingsEvent()
     data class ToggleHeroCatalog(val catalogKey: String) : LayoutSettingsEvent()
     data class SetSidebarCollapsed(val collapsed: Boolean) : LayoutSettingsEvent()
+    data class SetBottomBarWidthScale(val scale: Float) : LayoutSettingsEvent()
+    data class SetBottomBarHeightScale(val scale: Float) : LayoutSettingsEvent()
+    data class SetSidebarWidthScale(val scale: Float) : LayoutSettingsEvent()
+    data class SetSidebarHeightScale(val scale: Float) : LayoutSettingsEvent()
+    data class SetTopBarWidthScale(val scale: Float) : LayoutSettingsEvent()
+    data class SetTopBarHeightScale(val scale: Float) : LayoutSettingsEvent()
+    data class SetSidebarTabHidden(val route: String, val hidden: Boolean) : LayoutSettingsEvent()
+    data class SetSidebarTabOrder(val order: List<String>) : LayoutSettingsEvent()
+    data class SetPhoneFontScale(val scale: Float) : LayoutSettingsEvent()
+    data class SetPipEnabled(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetPipOnBack(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetPipOnHome(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetModernSidebarEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetModernSidebarBlurEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetModernLandscapePostersEnabled(val enabled: Boolean) : LayoutSettingsEvent()
@@ -236,6 +260,66 @@ class LayoutSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             layoutPreferenceDataStore.sidebarCollapsedByDefault.distinctUntilChanged().collectLatest { collapsed ->
                 updateUiStateIfChanged { it.copy(sidebarCollapsedByDefault = collapsed) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.bottomBarWidthScale.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(bottomBarWidthScale = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.bottomBarHeightScale.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(bottomBarHeightScale = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.sidebarWidthScale.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(sidebarWidthScale = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.sidebarHeightScale.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(sidebarHeightScale = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.topBarWidthScale.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(topBarWidthScale = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.topBarHeightScale.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(topBarHeightScale = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.hiddenSidebarRoutes.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(hiddenSidebarRoutes = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.sidebarTabOrder.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(sidebarTabOrder = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.phoneFontScale.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(phoneFontScale = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.pipEnabled.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(pipEnabled = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.pipOnBack.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(pipOnBack = value) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.pipOnHome.distinctUntilChanged().collectLatest { value ->
+                updateUiStateIfChanged { it.copy(pipOnHome = value) }
             }
         }
         viewModelScope.launch {
@@ -511,6 +595,18 @@ class LayoutSettingsViewModel @Inject constructor(
             is LayoutSettingsEvent.SelectLayout -> selectLayout(event.layout)
             is LayoutSettingsEvent.ToggleHeroCatalog -> toggleHeroCatalog(event.catalogKey)
             is LayoutSettingsEvent.SetSidebarCollapsed -> setSidebarCollapsed(event.collapsed)
+            is LayoutSettingsEvent.SetBottomBarWidthScale -> setBottomBarWidthScale(event.scale)
+            is LayoutSettingsEvent.SetBottomBarHeightScale -> setBottomBarHeightScale(event.scale)
+            is LayoutSettingsEvent.SetSidebarWidthScale -> setSidebarWidthScale(event.scale)
+            is LayoutSettingsEvent.SetSidebarHeightScale -> setSidebarHeightScale(event.scale)
+            is LayoutSettingsEvent.SetTopBarWidthScale -> setTopBarWidthScale(event.scale)
+            is LayoutSettingsEvent.SetTopBarHeightScale -> setTopBarHeightScale(event.scale)
+            is LayoutSettingsEvent.SetSidebarTabHidden -> setSidebarTabHidden(event.route, event.hidden)
+            is LayoutSettingsEvent.SetSidebarTabOrder -> setSidebarTabOrder(event.order)
+            is LayoutSettingsEvent.SetPhoneFontScale -> setPhoneFontScale(event.scale)
+            is LayoutSettingsEvent.SetPipEnabled -> setPipEnabled(event.enabled)
+            is LayoutSettingsEvent.SetPipOnBack -> setPipOnBack(event.enabled)
+            is LayoutSettingsEvent.SetPipOnHome -> setPipOnHome(event.enabled)
             is LayoutSettingsEvent.SetModernSidebarEnabled -> setModernSidebarEnabled(event.enabled)
             is LayoutSettingsEvent.SetModernSidebarBlurEnabled -> setModernSidebarBlurEnabled(event.enabled)
             is LayoutSettingsEvent.SetModernLandscapePostersEnabled -> setModernLandscapePostersEnabled(event.enabled)
@@ -667,6 +763,94 @@ class LayoutSettingsViewModel @Inject constructor(
             layoutPreferenceDataStore.setSidebarCollapsedByDefault(collapsed)
         }
     }
+
+    private fun setBottomBarWidthScale(scale: Float) {
+        if (_uiState.value.bottomBarWidthScale == scale) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setBottomBarWidthScale(scale)
+        }
+    }
+
+    private fun setBottomBarHeightScale(scale: Float) {
+        if (_uiState.value.bottomBarHeightScale == scale) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setBottomBarHeightScale(scale)
+        }
+    }
+
+    private fun setSidebarWidthScale(scale: Float) {
+        if (_uiState.value.sidebarWidthScale == scale) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setSidebarWidthScale(scale)
+        }
+    }
+
+    private fun setSidebarHeightScale(scale: Float) {
+        if (_uiState.value.sidebarHeightScale == scale) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setSidebarHeightScale(scale)
+        }
+    }
+
+    private fun setTopBarWidthScale(scale: Float) {
+        if (_uiState.value.topBarWidthScale == scale) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setTopBarWidthScale(scale)
+        }
+    }
+
+    private fun setTopBarHeightScale(scale: Float) {
+        if (_uiState.value.topBarHeightScale == scale) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setTopBarHeightScale(scale)
+        }
+    }
+
+    private fun setSidebarTabHidden(route: String, hidden: Boolean) {
+        val current = _uiState.value.hiddenSidebarRoutes
+        val updated = if (hidden) current + route else current - route
+        if (updated == current) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setHiddenSidebarRoutes(updated)
+        }
+    }
+
+    private fun setSidebarTabOrder(order: List<String>) {
+        if (_uiState.value.sidebarTabOrder == order) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setSidebarTabOrder(order)
+        }
+    }
+
+    private fun setPhoneFontScale(scale: Float) {
+        val clamped = scale.coerceIn(0.70f, 2.00f)
+        if (_uiState.value.phoneFontScale == clamped) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setPhoneFontScale(clamped)
+        }
+    }
+
+    private fun setPipEnabled(enabled: Boolean) {
+        if (_uiState.value.pipEnabled == enabled) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setPipEnabled(enabled)
+        }
+    }
+
+    private fun setPipOnBack(enabled: Boolean) {
+        if (_uiState.value.pipOnBack == enabled) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setPipOnBack(enabled)
+        }
+    }
+
+    private fun setPipOnHome(enabled: Boolean) {
+        if (_uiState.value.pipOnHome == enabled) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setPipOnHome(enabled)
+        }
+    }
+
 
     private fun setModernSidebarEnabled(enabled: Boolean) {
         if (_uiState.value.modernSidebarEnabled == enabled) return

@@ -467,7 +467,7 @@ internal abstract class MediaBrowserProvider(
             target = request.target,
             mediaSourceId = source.id,
             url = url,
-            headers = emptyMap(),
+            headers = mapOf("X-Emby-Token" to session.token),
             subtitles = subtitles,
             playSessionId = info.playSessionId,
             playMethod = method,

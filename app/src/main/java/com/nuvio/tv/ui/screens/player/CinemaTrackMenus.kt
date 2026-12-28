@@ -20,6 +20,8 @@ import com.nuvio.tv.data.local.NightMode
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncPreferences
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncStatusIndicator
 import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_LABELS
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.util.languageCodeToName
 import kotlin.math.roundToInt
 
@@ -61,21 +63,39 @@ internal fun CinemaAudioMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -> U
                 }
             }
         } else {
-            tracks.forEach { track ->
-                val language = track.language?.takeIf { it.isNotBlank() && it != "und" }?.let { languageCodeToName(it) }
-                rows += CinemaMenuRow.Choice(
-                    key = "track:${track.index}",
-                    label = track.name,
-                    checked = track.index == selected,
-                    detail = listOfNotNull(
-                        language?.takeUnless { track.name.contains(it, ignoreCase = true) },
-                        track.codec,
-                        track.channelCount?.let { "$it ch" }
-                    ).joinToString(" · "),
-                    onClick = { onEvent(PlayerEvent.OnSelectAudioTrack(track.index)) }
-                )
+            // Test build: desired languages first -- tapping one keeps
+            // it as the autoplay preference and plays a matching
+            // (or dual/multi) stream. Test build has no per-file
+            // track list -- desired language only, like ClipBox.
+            if (isMobileTestBuild) {
+                rows += CinemaMenuRow.Note("desired-header", stringResource(R.string.audio_desired_header))
+                AUTO_PLAY_AUDIO_LANGUAGE_LABELS.forEach { label ->
+                    rows += CinemaMenuRow.Choice(
+                        key = "desired:$label",
+                        label = label,
+                        checked = label.equals(uiState.desiredAudioLanguages.firstOrNull(), ignoreCase = true),
+                        onClick = { onEvent(PlayerEvent.OnSelectDesiredAudioLanguage(label)) }
+                    )
+                }
+                rows += CinemaMenuRow.Divider("desired-divider")
             }
-            if (tracks.isEmpty()) rows += CinemaMenuRow.Note("none", stringResource(R.string.audio_lang_default))
+            if (!isMobileTestBuild) {
+                tracks.forEach { track ->
+                    val language = track.language?.takeIf { it.isNotBlank() && it != "und" }?.let { languageCodeToName(it) }
+                    rows += CinemaMenuRow.Choice(
+                        key = "track:${track.index}",
+                        label = track.name,
+                        checked = track.index == selected,
+                        detail = listOfNotNull(
+                            language?.takeUnless { track.name.contains(it, ignoreCase = true) },
+                            track.codec,
+                            track.channelCount?.let { "$it ch" }
+                        ).joinToString(" · "),
+                        onClick = { onEvent(PlayerEvent.OnSelectAudioTrack(track.index)) }
+                    )
+                }
+                if (tracks.isEmpty()) rows += CinemaMenuRow.Note("none", stringResource(R.string.audio_lang_default))
+            }
             rows += CinemaMenuRow.Divider("line")
             rows += CinemaMenuRow.Stepper(
                 "delay",
@@ -203,7 +223,9 @@ internal fun CinemaSubtitleMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -
             } else {
                 item.addonSubtitle?.let { onEvent(PlayerEvent.OnSelectAddonSubtitle(it)) }
             }
-            dismiss()
+            // Stay in the menu after choosing (same as the non-cinema
+            // subtitle overlay): style/timing live here too. Tap-outside
+            // or Back closes the panel.
         }
 
         val syncOpen = uiState.subtitleSyncPanel != null
@@ -218,7 +240,6 @@ internal fun CinemaSubtitleMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -
                 }
                 rows += CinemaMenuRow.Choice("off", off, !isOn) {
                     onEvent(PlayerEvent.OnDisableSubtitles)
-                    dismiss()
                 }
                 rows += CinemaMenuRow.Divider("line")
                 val loading = uiState.isLoadingAddonSubtitles && languages.isEmpty()

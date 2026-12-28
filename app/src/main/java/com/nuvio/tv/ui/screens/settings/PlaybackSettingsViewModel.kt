@@ -47,6 +47,7 @@ import javax.inject.Inject
 @HiltViewModel
 class PlaybackSettingsViewModel @Inject constructor(
     private val playerSettingsDataStore: PlayerSettingsDataStore,
+    private val layoutPreferenceDataStore: com.nuvio.tv.data.local.LayoutPreferenceDataStore,
     private val deviceLocalPlayerPreferences: DeviceLocalPlayerPreferences,
     private val trailerSettingsDataStore: TrailerSettingsDataStore,
     private val addonRepository: AddonRepository,
@@ -60,6 +61,11 @@ class PlaybackSettingsViewModel @Inject constructor(
     val transparentLetterbox: Flow<Boolean> = deviceLocalPlayerPreferences.transparentLetterbox
     val zeroDoviLevel5: Flow<Boolean> = deviceLocalPlayerPreferences.zeroDoviLevel5
     val releaseDecoderOnBackground: Flow<Boolean> = deviceLocalPlayerPreferences.releaseDecoderOnBackground
+    // Picture-in-picture (mobiletest flavor only; honoured there only).
+    val pipEnabled: Flow<Boolean> = layoutPreferenceDataStore.pipEnabled
+    val pipOnBack: Flow<Boolean> = layoutPreferenceDataStore.pipOnBack
+    val pipOnHome: Flow<Boolean> = layoutPreferenceDataStore.pipOnHome
+    val playerControlsScale: Flow<Float> = layoutPreferenceDataStore.playerControlsScale
     val trailerSettings: Flow<TrailerSettings> = trailerSettingsDataStore.settings
     val torrentSettingsFlow: Flow<TorrentSettingsData> = torrentSettings.settings
     val torrentCacheState: StateFlow<TorrentCacheState> = torrentService.cacheState
@@ -200,8 +206,36 @@ class PlaybackSettingsViewModel @Inject constructor(
         deviceLocalPlayerPreferences.setReleaseDecoderOnBackground(enabled)
     }
 
+    suspend fun setPipEnabled(enabled: Boolean) {
+        layoutPreferenceDataStore.setPipEnabled(enabled)
+    }
+
+    suspend fun setPipOnBack(enabled: Boolean) {
+        layoutPreferenceDataStore.setPipOnBack(enabled)
+    }
+
+    suspend fun setPipOnHome(enabled: Boolean) {
+        layoutPreferenceDataStore.setPipOnHome(enabled)
+    }
+
+    suspend fun setPlayerControlsScale(scale: Float) {
+        layoutPreferenceDataStore.setPlayerControlsScale(scale)
+    }
+
     suspend fun setSkipIntroEnabled(enabled: Boolean) {
         playerSettingsDataStore.setSkipIntroEnabled(enabled)
+    }
+
+    suspend fun setSkipButtonEnabled(enabled: Boolean) {
+        playerSettingsDataStore.setSkipButtonEnabled(enabled)
+    }
+
+    suspend fun setSkipButtonLengthSeconds(seconds: Int) {
+        playerSettingsDataStore.setSkipButtonLengthSeconds(seconds)
+    }
+
+    suspend fun setPriorityStreamSources(sources: List<String>) {
+        playerSettingsDataStore.setPriorityStreamSources(sources)
     }
 
     suspend fun setParentalGuideEnabled(enabled: Boolean) {
@@ -562,6 +596,14 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setStreamAutoPlayRegex(regex)
     }
 
+    suspend fun setStreamAutoPlayMaxQuality(quality: String) {
+        playerSettingsDataStore.setStreamAutoPlayMaxQuality(quality)
+    }
+
+    suspend fun setStreamAutoPlayMaxSizeMb(sizeMb: Long) {
+        playerSettingsDataStore.setStreamAutoPlayMaxSizeMb(sizeMb)
+    }
+
     suspend fun setPostPlayRecommendationsEnabled(enabled: Boolean) {
         playerSettingsDataStore.setPostPlayRecommendationsEnabled(enabled)
     }
@@ -580,6 +622,10 @@ class PlaybackSettingsViewModel @Inject constructor(
 
     suspend fun setStreamAutoPlayFallbackOnFailure(enabled: Boolean) {
         playerSettingsDataStore.setStreamAutoPlayFallbackOnFailure(enabled)
+    }
+
+    suspend fun setStreamAutoPlayAudioLanguages(languages: List<String>) {
+        playerSettingsDataStore.setStreamAutoPlayAudioLanguages(languages)
     }
 
     suspend fun setStreamAutoPlayFallbackMaxSources(count: Int) {
@@ -604,6 +650,10 @@ class PlaybackSettingsViewModel @Inject constructor(
 
     suspend fun setPreloadNextEpisodeSources(enabled: Boolean) {
         playerSettingsDataStore.setPreloadNextEpisodeSources(enabled)
+    }
+
+    suspend fun setOpenExternalStreamsInBrowser(enabled: Boolean) {
+        playerSettingsDataStore.setOpenExternalStreamsInBrowser(enabled)
     }
 
     suspend fun setStillWatchingEnabled(enabled: Boolean) {

@@ -54,6 +54,10 @@ fun PlaybackSettingsContent(
     val transparentLetterbox by viewModel.transparentLetterbox.collectAsStateWithLifecycle(initialValue = false)
     val zeroDoviLevel5 by viewModel.zeroDoviLevel5.collectAsStateWithLifecycle(initialValue = false)
     val releaseDecoderOnBackground by viewModel.releaseDecoderOnBackground.collectAsStateWithLifecycle(initialValue = false)
+    val pipEnabled by viewModel.pipEnabled.collectAsStateWithLifecycle(initialValue = true)
+    val pipOnBack by viewModel.pipOnBack.collectAsStateWithLifecycle(initialValue = false)
+    val pipOnHome by viewModel.pipOnHome.collectAsStateWithLifecycle(initialValue = false)
+    val playerControlsScale by viewModel.playerControlsScale.collectAsStateWithLifecycle(initialValue = 1f)
     val torrentSettings by viewModel.torrentSettingsFlow.collectAsStateWithLifecycle(initialValue = TorrentSettingsData())
     val torrentCacheState by viewModel.torrentCacheState.collectAsStateWithLifecycle()
     val torrentState by viewModel.torrentState.collectAsStateWithLifecycle()
@@ -108,10 +112,16 @@ fun PlaybackSettingsContent(
         ) {
             PlaybackSettingsSections(
                 playerSettings = playerSettings,
+                installedAddonNames = installedAddonNames,
+                enabledPluginNames = enabledPluginNames,
                 p2p = p2p,
                 transparentLetterbox = transparentLetterbox,
                 zeroDoviLevel5 = zeroDoviLevel5,
                 releaseDecoderOnBackground = releaseDecoderOnBackground,
+                pipEnabled = pipEnabled,
+                pipOnBack = pipOnBack,
+                pipOnHome = pipOnHome,
+                playerControlsScale = playerControlsScale,
                 onUpdate = onUpdate,
                 onOpenDialog = { openDialog = it },
                 onMemorySettingChanged = { memoryUsageTrigger++ },

@@ -2,6 +2,7 @@ package com.nuvio.tv.core.plugin
 
 import android.util.Log
 import com.nuvio.tv.BuildConfig
+import com.nuvio.tv.data.repository.StreamSourceHealth
 import com.nuvio.tv.core.plugin.cloudstream.toNuvioType
 import com.nuvio.tv.core.plugin.cloudstream.tvTypeFromString
 import com.nuvio.tv.core.plugin.cloudstream.ExternalExtensionLoader
@@ -57,13 +58,23 @@ private const val TAG = "PluginManager"
 // providers overlap with fast ones instead of batching in groups of 5. OkHttp's
 // dispatcher + the providers' own internal parallelism stay the real bottleneck.
 private const val MAX_CONCURRENT_SCRAPERS = 10
+private const val DEFAULT_EXTERNAL_REPO_URL =
+    "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json"
+
+/**
+ * Extensions confirmed dead on device tests (provider domain NXDOMAIN with no
+ * working replacement). Skipped at download time only; already-downloaded
+ * copies are untouched and remain user-removable.
+ */
+private val DEAD_EXTENSION_NAMES = setOf("desicinemas", "netmirror")
+
 private const val MAX_RESULT_ITEMS = 150
 private const val MAX_RESPONSE_SIZE = 5 * 1024 * 1024L
 // Outer safety-net timeout for scrapers. The runner now internally caps loadLinks
 // at 60s and returns partial links. This outer cap only fires if the runner hangs
 // outside of loadLinks (e.g. slow TMDB enrichment, slow search). Generous to avoid
 // cancelling the runner's coroutine before it can return accumulated links.
-private const val SCRAPER_TIMEOUT_MS = 120_000L
+private const val SCRAPER_TIMEOUT_MS = 180_000L
 private const val MANIFEST_SUFFIX = "/manifest.json"
 private val pluginUserAgent = "Nuvio/${BuildConfig.VERSION_NAME.ifBlank { "dev" }} NuvioTV/1.0"
 
@@ -251,6 +262,16 @@ class PluginManager @Inject constructor(
     val pluginsEnabled: Flow<Boolean> = dataStore.pluginsEnabled
 
     val groupStreamsByRepository: Flow<Boolean> = dataStore.groupStreamsByRepository
+
+    val repositoryColorIndices: Flow<Map<String, Int>> = dataStore.repositoryColorIndices
+
+    val showDisabledRepositoryIds: Flow<List<String>> = dataStore.showDisabledRepositoryIds
+
+    suspend fun assignRepositoryColorIndices(repositoryIdsInOrder: List<String>): Map<String, Int> =
+        dataStore.assignRepositoryColorIndices(repositoryIdsInOrder)
+
+    suspend fun setRepositoryShowDisabled(repositoryId: String, showDisabled: Boolean) =
+        dataStore.setRepositoryShowDisabled(repositoryId, showDisabled)
     
     private val syncScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
@@ -311,6 +332,69 @@ class PluginManager @Inject constructor(
         if (enabled) scraperList.filter { it.enabled } else emptyList()
     }
     
+    /**
+     * One-time seeding of the bundled default CloudStream extension repository.
+     * Runs once per install (success is remembered device-wide). If the user
+     * removes the repository it is never re-added — removable by design.
+     * Retries on later launches only when the seed attempt itself failed
+     * (e.g. offline on first launch).
+     */
+    suspend fun seedDefaultRepositoryIfNeeded() {
+        if (!dataStore.defaultRepoSeeded) {
+            try {
+                val alreadyPresent = dataStore.repositories.first()
+                    .any { normalizeUrl(it.url) == normalizeUrl(DEFAULT_EXTERNAL_REPO_URL) }
+                if (alreadyPresent) {
+                    dataStore.defaultRepoSeeded = true
+                } else {
+                    val result = addRepository(DEFAULT_EXTERNAL_REPO_URL)
+                    val seeded = result.isSuccess && dataStore.repositories.first()
+                        .any { normalizeUrl(it.url) == normalizeUrl(DEFAULT_EXTERNAL_REPO_URL) }
+                    if (seeded) {
+                        dataStore.defaultRepoSeeded = true
+                        Log.d(TAG, "Default extension repository seeded: $DEFAULT_EXTERNAL_REPO_URL")
+                    } else {
+                        Log.w(TAG, "Default extension repository seed did not stick; will retry next launch")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Default extension repository seed failed: ${e.message}")
+            }
+        }
+        disableDefaultRepoPluginsOnceIfNeeded()
+    }
+
+    /**
+     * The bundled default repository stays installed but its plugins
+     * start disabled — enabling a handful manually is the norm, not
+     * enabling the whole catalogue. One-time migration for installs
+     * that already downloaded them enabled; refreshes afterwards keep
+     * whatever the user toggled (see downloadDexExtensions).
+     */
+    private suspend fun disableDefaultRepoPluginsOnceIfNeeded() {
+        if (dataStore.defaultRepoPluginsDisabled) return
+        try {
+            val repo = dataStore.repositories.first()
+                .firstOrNull { normalizeUrl(it.url) == normalizeUrl(DEFAULT_EXTERNAL_REPO_URL) }
+                ?: return
+            val current = dataStore.scrapers.first()
+            val updated = current.map { scraper ->
+                if (scraper.repositoryId == repo.id && scraper.enabled) {
+                    scraper.copy(enabled = false)
+                } else {
+                    scraper
+                }
+            }
+            if (updated != current) {
+                dataStore.saveScrapers(updated)
+                Log.d(TAG, "Disabled default-repository plugins by default")
+            }
+            dataStore.defaultRepoPluginsDisabled = true
+        } catch (e: Exception) {
+            Log.w(TAG, "Disabling default-repository plugins failed: ${e.message}")
+        }
+    }
+
     /**
      * Add a new repository from manifest URL.
      * Auto-detects format: tries NuvioTV manifest first, then external repo format.
@@ -466,7 +550,7 @@ class PluginManager @Inject constructor(
             description = parseResult.description,
             enabled = true,
             lastUpdated = System.currentTimeMillis(),
-            scraperCount = parseResult.plugins.size,
+            scraperCount = parseResult.plugins.count { it.name.trim().lowercase() !in DEAD_EXTENSION_NAMES },
             type = RepositoryType.EXTERNAL_DEX
         )
 
@@ -542,9 +626,10 @@ class PluginManager @Inject constructor(
             removeMissingLocal
         }
 
+        val seedNormalizedUrl = normalizeUrl(DEFAULT_EXTERNAL_REPO_URL)
         if (shouldRemoveMissingLocal) {
             initialLocalRepos
-                .filter { normalizeUrl(it.url) !in remoteUrlSet }
+                .filter { normalizeUrl(it.url) !in remoteUrlSet && normalizeUrl(it.url) != seedNormalizedUrl }
                 .forEach { repo ->
                     Log.d(TAG, "reconcile: removing local repo not in remote: ${repo.name} (${repo.url})")
                     removeRepositoryLocked(repo.id)
@@ -570,7 +655,19 @@ class PluginManager @Inject constructor(
         val extras = currentRepos
             .filter { normalizeUrl(it.url) !in remoteUrlSet }
 
-        val reordered = if (shouldRemoveMissingLocal) remoteOrderedRepos else remoteOrderedRepos + extras
+        val seedRepo = currentByNormalizedUrl[seedNormalizedUrl]
+        val reordered = if (shouldRemoveMissingLocal) {
+            // The bundled default repo is exempt from remote pruning: sync must
+            // never silently delete it (the user can still remove it manually,
+            // in which case it is simply absent here and stays gone).
+            if (seedRepo != null && remoteOrderedRepos.none { it.id == seedRepo.id }) {
+                remoteOrderedRepos + seedRepo
+            } else {
+                remoteOrderedRepos
+            }
+        } else {
+            remoteOrderedRepos + extras
+        }
         if (reordered.map { it.id } != currentRepos.map { it.id }) {
             dataStore.saveRepositories(reordered)
         }
@@ -678,7 +775,7 @@ class PluginManager @Inject constructor(
         val updatedRepo = repo.copy(
             name = parseResult.name,
             lastUpdated = System.currentTimeMillis(),
-            scraperCount = parseResult.plugins.size
+            scraperCount = parseResult.plugins.count { it.name.trim().lowercase() !in DEAD_EXTENSION_NAMES }
         )
         dataStore.updateRepository(updatedRepo)
 
@@ -853,7 +950,14 @@ class PluginManager @Inject constructor(
             Log.d(TAG, "Streaming execution of ${plan.others.size} scrapers for $mediaType:$tmdbId")
         }
 
-        preloadDexExtractors(plan.others)
+        // Test build: warm extractors in the background instead of
+        // gating every scraper on the load -- the runner ensures its
+        // own extractor per scraper when it executes.
+        if (BuildConfig.IS_TEST_BUILD) {
+            syncScope.launch { runCatching { preloadDexExtractors(plan.others) } }
+        } else {
+            preloadDexExtractors(plan.others)
+        }
         launchPluginScrapers(
             scrapers = plan.others,
             tmdbId = tmdbId,
@@ -884,18 +988,43 @@ class PluginManager @Inject constructor(
         episode: Int?,
         onResult: suspend (ScraperInfo, List<LocalScraperResult>) -> Unit
     ) {
-        scrapers.forEachIndexed { index, scraper ->
+        // Test build: quickest dependable scrapers first (the
+        // semaphore then admits them first), later ones staggered
+        // in behind. Health is the shared in-memory source memory.
+        val orderedScrapers = if (BuildConfig.IS_TEST_BUILD) {
+            StreamSourceHealth.orderByHealth(scrapers, { it.name }, tmdbId)
+        } else {
+            scrapers
+        }
+        orderedScrapers.forEachIndexed { index, scraper ->
             launch(scraperOrchestrationDispatcher) {
-                if (index > 0) {
+                if (BuildConfig.IS_TEST_BUILD && index >= 6) {
+                    kotlinx.coroutines.delay(minOf((index - 5) * 150L, 1_000L))
+                } else if (index > 0) {
                     kotlinx.coroutines.delay(index * 60L)
                 }
+                val healthStartedAtMs = android.os.SystemClock.elapsedRealtime()
+                var healthSuccess = false
+                var healthCancelled = false
                 try {
                     val results = executeScraperWithSingleFlight(scraper, tmdbId, mediaType, season, episode)
-                    if (results.isNotEmpty()) onResult(scraper, results)
+                    if (results.isNotEmpty()) {
+                        healthSuccess = true
+                        onResult(scraper, results)
+                    }
                 } catch (e: CancellationException) {
+                    healthCancelled = true
                     throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Scraper ${scraper.name} failed in streaming: ${e.message}")
+                } finally {
+                    if (BuildConfig.IS_TEST_BUILD && !healthCancelled) {
+                        StreamSourceHealth.record(
+                            scraper.name,
+                            android.os.SystemClock.elapsedRealtime() - healthStartedAtMs,
+                            healthSuccess
+                        )
+                    }
                 }
             }
         }
@@ -1032,11 +1161,11 @@ class PluginManager @Inject constructor(
                                         csResolved
                                     } else {
                                         val (resolvedUrl, resolvedHeaders, resolvedType) = runtime.resolveStreamUrl(resultUrl, result.headers ?: emptyMap())
-                                        result.copy(url = resolvedUrl, headers = resolvedHeaders.takeIf { it.isNotEmpty() }, type = result.type?.takeIf { it.isNotBlank() } ?: resolvedType)
+                                        if (resolvedUrl.isBlank()) null else result.copy(url = resolvedUrl, headers = resolvedHeaders.takeIf { it.isNotEmpty() }, type = result.type?.takeIf { it.isNotBlank() } ?: resolvedType)
                                     }
                                 }
                             }
-                        }.awaitAll()
+                        }.awaitAll().filterNotNull()
                     }
                 }
             } catch (e: CancellationException) {
@@ -1126,11 +1255,11 @@ class PluginManager @Inject constructor(
                                         csResolved
                                     } else {
                                         val (resolvedUrl, resolvedHeaders, resolvedType) = runtime.resolveStreamUrl(resultUrl, result.headers ?: emptyMap())
-                                        result.copy(url = resolvedUrl, headers = resolvedHeaders.takeIf { it.isNotEmpty() }, type = result.type?.takeIf { it.isNotBlank() } ?: resolvedType)
+                                        if (resolvedUrl.isBlank()) null else result.copy(url = resolvedUrl, headers = resolvedHeaders.takeIf { it.isNotEmpty() }, type = result.type?.takeIf { it.isNotBlank() } ?: resolvedType)
                                     }
                                 }
                             }
-                        }.awaitAll()
+                        }.awaitAll().filterNotNull()
                     }
                 }
             } catch (e: CancellationException) {
@@ -1338,11 +1467,28 @@ class PluginManager @Inject constructor(
         val existingRepoScrapers = existingScrapers.filter { it.repositoryId == repoId }
         val repoDisabled = existingRepoScrapers.any { it.manifestEnabled } &&
             existingRepoScrapers.none { it.enabled }
+        // The bundled default repository's plugins start disabled (the
+        // user enables the few they need); other repositories keep the
+        // enabled-by-default behavior. Existing toggles always win.
+        val isDefaultRepo = dataStore.repositories.first()
+            .firstOrNull { it.id == repoId }
+            ?.let { normalizeUrl(it.url) == normalizeUrl(DEFAULT_EXTERNAL_REPO_URL) } == true
         val downloadSemaphore = Semaphore(MAX_PARALLEL_DOWNLOADS)
         val newScrapers = java.util.Collections.synchronizedList(mutableListOf<ScraperInfo>())
 
         // Download all extensions in parallel with limited concurrency
-        val jobs = plugins.map { plugin ->
+        val activePlugins = plugins.filter { plugin ->
+            val dead = plugin.name.trim().lowercase() in DEAD_EXTENSION_NAMES ||
+                plugin.internalName.trim().lowercase() in DEAD_EXTENSION_NAMES
+            if (dead) {
+                Log.d(TAG, "Skipping dead extension (site unreachable): ${plugin.name}")
+            }
+            !dead
+        }
+        if (activePlugins.size != plugins.size) {
+            Log.d(TAG, "Skipped ${plugins.size - activePlugins.size} dead extension(s) during download")
+        }
+        val jobs = activePlugins.map { plugin ->
             async {
                 downloadSemaphore.withPermit {
                     try {
@@ -1370,7 +1516,8 @@ class PluginManager @Inject constructor(
                             version = plugin.version.toString(),
                             filename = plugin.url,
                             supportedTypes = supportedTypes,
-                            enabled = existingScrapers.firstOrNull { it.id == scraperId }?.enabled ?: !repoDisabled,
+                            enabled = existingScrapers.firstOrNull { it.id == scraperId }?.enabled
+                                ?: (!repoDisabled && !isDefaultRepo),
                             manifestEnabled = plugin.status == 1,
                             logo = plugin.iconUrl,
                             contentLanguage = emptyList(),

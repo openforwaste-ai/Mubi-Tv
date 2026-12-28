@@ -83,7 +83,7 @@ class FrameRateUtilsAfrTest {
     fun `synthetic headers alone do not block NextLib — UA Connection Range`() {
         assertFalse(
             "User-Agent alone must not block NextLib (0.7.10 parity regression)",
-            FrameRateUtils.hasNextLibBlockingHeaders(mapOf("User-Agent" to "NuvioTV/1.0"))
+            FrameRateUtils.hasNextLibBlockingHeaders(mapOf("User-Agent" to "MubiTV/1.0"))
         )
         assertFalse(
             FrameRateUtils.hasNextLibBlockingHeaders(mapOf("Connection" to "close"))
@@ -94,7 +94,7 @@ class FrameRateUtilsAfrTest {
         assertFalse(
             FrameRateUtils.hasNextLibBlockingHeaders(
                 mapOf(
-                    "User-Agent" to "NuvioTV/1.0",
+                    "User-Agent" to "MubiTV/1.0",
                     "Connection" to "close",
                     "Range" to "bytes=0-"
                 )
@@ -118,7 +118,7 @@ class FrameRateUtilsAfrTest {
         assertTrue(
             FrameRateUtils.hasNextLibBlockingHeaders(
                 mapOf(
-                    "User-Agent" to "NuvioTV",
+                    "User-Agent" to "MubiTV",
                     "Authorization" to "Bearer tok",
                     "Connection" to "close"
                 )
@@ -201,7 +201,7 @@ class FrameRateUtilsAfrTest {
     fun `shouldUseNextLibProbe allows streams with only synthetic headers — 0_7_10 parity`() {
         val publicUrl = "https://public.cdn.example.com/film.mkv"
         val synthetic = mapOf(
-            "User-Agent" to "Mozilla/5.0 NuvioTV",
+            "User-Agent" to "Mozilla/5.0 MubiTV",
             "Connection" to "close"
         )
         assertTrue(
@@ -217,7 +217,7 @@ class FrameRateUtilsAfrTest {
             FrameRateUtils.shouldUseNextLibProbe(
                 debridUrl,
                 mapOf(
-                    "User-Agent" to "NuvioTV",
+                    "User-Agent" to "MubiTV",
                     "Authorization" to "Bearer secret",
                     "Cookie" to "auth=1"
                 )
@@ -256,14 +256,14 @@ class FrameRateUtilsAfrTest {
     @Test
     fun `streamHeadersForAfrProbe strips Range case-insensitively`() {
         val input = mapOf(
-            "User-Agent" to "NuvioTV",
+            "User-Agent" to "MubiTV",
             "Range" to "bytes=0-1023",
             "range" to "bytes=0-",
             "Authorization" to "Bearer x"
         )
         val stream = FrameRateUtils.streamHeadersForAfrProbe(input)
         assertFalse(stream.keys.any { it.equals("Range", ignoreCase = true) })
-        assertEquals("NuvioTV", stream["User-Agent"])
+        assertEquals("MubiTV", stream["User-Agent"])
         assertEquals("Bearer x", stream["Authorization"])
     }
 
@@ -273,12 +273,12 @@ class FrameRateUtilsAfrTest {
             mapOf(
                 "Authorization" to "Bearer x",
                 "Range" to "bytes=0-1",
-                "User-Agent" to "NuvioTV"
+                "User-Agent" to "MubiTV"
             )
         )
         assertEquals("close", probe["Connection"])
         assertEquals("Bearer x", probe["Authorization"])
-        assertEquals("NuvioTV", probe["User-Agent"])
+        assertEquals("MubiTV", probe["User-Agent"])
         assertFalse(probe.keys.any { it.equals("Range", ignoreCase = true) })
     }
 
@@ -286,7 +286,7 @@ class FrameRateUtilsAfrTest {
     fun `NextLib decision uses stream headers not extractor Connection synthetic`() {
         // Preflight passes streamHeaders (no Connection) to NextLib.
         // Connection alone must not flip the gate — and streamHeaders never inject it.
-        val original = mapOf("User-Agent" to "NuvioTV")
+        val original = mapOf("User-Agent" to "MubiTV")
         val stream = FrameRateUtils.streamHeadersForAfrProbe(original)
         val probe = FrameRateUtils.extractorProbeHeaders(original)
 
@@ -436,7 +436,7 @@ class FrameRateUtilsAfrTest {
     @Test
     fun `cache hit returns same detection for identical url and headers`() {
         val url = "https://cdn.example.com/movie.mkv"
-        val headers = mapOf("User-Agent" to "NuvioTV")
+        val headers = mapOf("User-Agent" to "MubiTV")
         val det = detection(24f)
         FrameRateUtils.cacheFrameRate(url, headers, det)
         val cached = FrameRateUtils.getCachedFrameRate(url, headers)

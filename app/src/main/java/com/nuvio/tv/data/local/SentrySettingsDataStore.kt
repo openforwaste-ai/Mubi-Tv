@@ -25,6 +25,14 @@ class SentrySettingsDataStore @Inject constructor(
     @param:ApplicationContext private val context: Context
 ) {
     private val dataStore = context.sentrySettingsDataStore
+
+    suspend fun preferencesSnapshot(): Map<String, Any?> =
+        SettingsBackupCodec.preferencesToMap(dataStore.data.first())
+
+    suspend fun restorePreferencesSnapshot(values: Map<String, Any?>) {
+        val current = preferencesSnapshot()
+        dataStore.edit { prefs -> prefs.applyImportedSettings(values, current) }
+    }
     private val enabledKey = booleanPreferencesKey("enabled")
 
     val enabled: Flow<Boolean> = dataStore.data.map { prefs ->

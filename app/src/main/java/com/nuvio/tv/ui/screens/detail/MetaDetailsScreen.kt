@@ -28,6 +28,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -44,6 +45,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewResponder
 import androidx.compose.foundation.relocation.bringIntoViewResponder
@@ -122,6 +124,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.toSize
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
@@ -135,6 +140,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.isSeriesLikeType
@@ -165,7 +171,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.runtime.rememberCoroutineScope
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 
 private enum class RestoreTarget {
     HERO,
@@ -2099,6 +2107,22 @@ private fun MetaDetailsContent(
         }
     }
 
+    // Px the hero item has scrolled up; drives the classic portrait
+    // hero's scroll-away translation in BackdropLayer (its hero stays
+    // intact on screen instead).
+    val heroScrollOffsetPx by remember {
+        derivedStateOf {
+            val heroItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "hero" }
+            when {
+                heroItem != null -> -heroItem.offset.toFloat()
+                // Hero scrolled off the top: clamp handles the rest.
+                listState.firstVisibleItemIndex > 0 -> Float.MAX_VALUE
+                // No layout yet: hero still at its resting position.
+                else -> 0f
+            }
+        }
+    }
+
     if (cinema) {
         LaunchedEffect(Unit) { snapshotFlow { isScrolledPastHero }.collect { onRowsUp(it) } }
         LaunchedEffect(scrollTopToken) {
@@ -2120,8 +2144,13 @@ private fun MetaDetailsContent(
     }
     val sliding by remember(cinemaMotion) { derivedStateOf { (cinemaMotion?.paging?.value ?: 0f) != 0f } }
     val peekHidden = cinemaMotion?.framed == true && (sliding || !rowsReady)
+    // Phone/tablet portrait plays the trailer inside the poster card,
+    // so the rows below stay visible instead of fading out.
+    val confinedPortraitTrailer = cinemaMotion == null &&
+        com.nuvio.tv.ui.mobile.isTouchDevice() &&
+        LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp
     val belowHeroAlpha = animateFloatAsState(
-        targetValue = if (isTrailerPlaying || peekHidden) 0f else 1f,
+        targetValue = if ((isTrailerPlaying && !confinedPortraitTrailer) || peekHidden) 0f else 1f,
         // From nothing on the first frame, gone at once for a slide, and back softly.
         animationSpec = if (peekHidden) androidx.compose.animation.core.snap()
         else tween(NuvioMotion.tokens.durations.overlay),
@@ -2242,7 +2271,10 @@ private fun MetaDetailsContent(
                     )
                 )
             }
-            if (hasMoreLikeThisSection) {
+            // Non-cinema: More Like This is not a tab — it renders as
+            // its own section below the tabbed area. Cinema keeps it
+            // in its tab sequence (styled as a cinema row there).
+            if (hasMoreLikeThisSection && cinema) {
                 add(
                     PeopleTabItem(
                         tab = PeopleSectionTab.MORE_LIKE_THIS,
@@ -2274,7 +2306,7 @@ private fun MetaDetailsContent(
     val availablePeopleTabs = remember(peopleTabItems) { peopleTabItems.map { it.tab } }
     val shouldSplitCollection = !cinema && peopleTabItems.size > 3 && peopleTabItems.any { it.tab == PeopleSectionTab.COLLECTION }
     val visiblePeopleTabItems = if (shouldSplitCollection) peopleTabItems.filterNot { it.tab == PeopleSectionTab.COLLECTION } else peopleTabItems
-    val hasVisiblePeopleSection = visiblePeopleTabItems.isNotEmpty()
+    val hasVisiblePeopleSection = visiblePeopleTabItems.isNotEmpty() || hasMoreLikeThisSection
     val hasVisiblePeopleTabs = visiblePeopleTabItems.size > 1
     val commentsItemIndex = remember(
         isSeries,
@@ -2535,6 +2567,21 @@ private fun MetaDetailsContent(
         }
     }
 
+    // Classic portrait hero artwork: the landscape backdrop at its
+    // natural aspect for the full-width strip. Deliberately no
+    // .size() here: forcing an exact decode size distorted artwork
+    // in earlier attempts; Coil loads the natural aspect and the
+    // strip's Crop only ever scales uniformly.
+    val classicArtworkUrl = backdropDataUrl?.takeIf { it.isNotBlank() }
+    val classicArtworkRequest = remember(localContext, classicArtworkUrl) {
+        classicArtworkUrl?.let { url ->
+            ImageRequest.Builder(localContext)
+                .data(url)
+                .crossfade(400)
+                .build()
+        }
+    }
+
     val leftGradientBitmap = remember(backgroundColor, backdropWidthPx, backdropHeightPx, isRtl) {
         val w = backdropWidthPx.coerceAtLeast(1)
         val h = backdropHeightPx.coerceAtLeast(1)
@@ -2636,6 +2683,7 @@ private fun MetaDetailsContent(
             backdropModifier = if (buttonBackdrop == null) Modifier else Modifier.hazeSource(buttonBackdrop),
             backdropRequest = backdropRequest,
             heroBackdropRequest = if (shouldShowSeedBackdropUnderlay) heroBackdropRequest else null,
+            classicArtworkRequest = classicArtworkRequest,
             trailerUrl = trailerUrl,
             trailerAudioUrl = trailerAudioUrl,
             isTrailerPlaying = isTrailerPlaying,
@@ -2649,6 +2697,7 @@ private fun MetaDetailsContent(
             onTrailerProgressChanged = onTrailerProgressChanged,
             onTrailerEnded = onTrailerEnded,
             isScrolledPastHero = isScrolledPastHero,
+            heroScrollOffsetPx = heroScrollOffsetPx,
             leftGradient = leftGradientBitmap,
             bottomGradient = bottomGradientBitmap,
             motion = cinemaMotion,
@@ -2672,6 +2721,7 @@ private fun MetaDetailsContent(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .recompositionHighlighter()
                 .graphicsLayer {
                     alpha = cardInfo?.value ?: 1f
@@ -2832,6 +2882,11 @@ private fun MetaDetailsContent(
                         isPlayEnabled = shufflePoolEmpty || isPlayEnabled,
                         onPlayLongPress = if (!shufflePoolEmpty && isPlayEnabled && (showManualPlayOption || nextToWatch?.isResume == true)) {
                             { showHeroPlayOptionsDialog = true }
+                        } else {
+                            null
+                        },
+                        onPlayFromBeginningClick = if (!shufflePoolEmpty && isPlayEnabled && nextToWatch?.isResume == true) {
+                            { heroPlayStartFromBeginningClick() }
                         } else {
                             null
                         },
@@ -3134,7 +3189,11 @@ private fun MetaDetailsContent(
                 val peopleSection: @Composable (PeopleSectionTab?, String?, Boolean) -> Unit = { only, cinemaTitle, first ->
                     val visiblePeopleTabsList = visiblePeopleTabItems.map { it.tab }
                     val visiblePeopleSection = only ?: if (hasVisiblePeopleTabs) {
-                        activePeopleTab
+                        // A stale MORE_LIKE_THIS active tab (restore
+                        // flow; MLT is no longer a non-cinema tab)
+                        // falls back to the first visible tab.
+                        activePeopleTab.takeIf { it in visiblePeopleTabsList }
+                            ?: visiblePeopleTabsList.first()
                     } else {
                         visiblePeopleTabsList.first()
                     }
@@ -3192,7 +3251,7 @@ private fun MetaDetailsContent(
                                     listState = moreLikeThisListState,
                                     sourceLabel = moreLikeThisSourceLabel,
                                     posterCardCornerRadius = posterCardCornerRadiusDp.dp,
-                                    upFocusRequester = if (cinema) null else if (hasVisiblePeopleTabs) moreLikeTabFocusRequester else seasonDownFocusRequester ?: heroPlayFocusRequester,
+                                    upFocusRequester = if (cinema || only != null) null else if (hasVisiblePeopleTabs) moreLikeTabFocusRequester else seasonDownFocusRequester ?: heroPlayFocusRequester,
                                     downFocusRequester = if (!cinema && shouldShowCommentsSection && canToggleEpisodeComments) commentsSelectedModeFocusRequester else null,
                                     sectionFocusRequester = moreLikeSectionFocusRequester,
                                     restoreItemId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.MORE_LIKE_THIS) pendingRestoreMoreLikeItemId else null,
@@ -3319,7 +3378,27 @@ private fun MetaDetailsContent(
                             }
                         }
                 } else {
-                    item(key = "cast_or_more_like", contentType = "horizontal_row") { peopleSection(null, null, false) }
+                    if (visiblePeopleTabItems.isNotEmpty()) {
+                        item(key = "cast_or_more_like", contentType = "horizontal_row") { peopleSection(null, null, false) }
+                    }
+                }
+
+                // More Like This below the cast/tabbed area instead of
+                // hidden behind a tab. Cinema already shows it in its
+                // tab sequence above.
+                if (!cinema && hasMoreLikeThisSection) {
+                    item(key = "more_like_this_below_cast", contentType = "horizontal_row") {
+                        Column(modifier = Modifier.padding(top = 20.dp)) {
+                            Text(
+                                text = strTabMoreLikeThis,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = NuvioTheme.colors.TextPrimary,
+                                modifier = Modifier.padding(horizontal = NuvioTheme.spacing.xxxl)
+                            )
+                            Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
+                            peopleSection(PeopleSectionTab.MORE_LIKE_THIS, null, false)
+                        }
+                    }
                 }
             }
 
@@ -3758,6 +3837,7 @@ private fun BackdropLayer(
     backdropModifier: Modifier = Modifier,
     backdropRequest: ImageRequest,
     heroBackdropRequest: ImageRequest? = null,
+    classicArtworkRequest: ImageRequest? = null,
     trailerUrl: String?,
     trailerAudioUrl: String?,
     isTrailerPlaying: Boolean,
@@ -3771,6 +3851,7 @@ private fun BackdropLayer(
     onTrailerProgressChanged: (Long, Long) -> Unit,
     onTrailerEnded: () -> Unit,
     isScrolledPastHero: Boolean,
+    heroScrollOffsetPx: Float = 0f,
     leftGradient: ImageBitmap,
     bottomGradient: ImageBitmap,
     motion: CinemaPageMotion? = null,
@@ -3799,11 +3880,19 @@ private fun BackdropLayer(
     }
     val isTrailerShown = isTrailerRendered ||
         (isAnyTrailerPlaying && backgroundTrailerController?.isRendering(trailerUrl) == true)
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.screenHeightDp > configuration.screenWidthDp
+    // Classic portrait: bounded top hero that scrolls away with the
+    // page over a black background (see hero container below) instead
+    // of a pinned full-screen backdrop.
+    val classicPortraitCard = motion == null && isPortrait
     val backdropAlphaState = animateFloatAsState(
         targetValue = when {
             isTrailerPlaying && isTrailerShown -> 0f
             isBackgroundTrailerVisible && isTrailerShown -> 0f
-            isScrolledPastHero && motion == null -> 0.15f
+            // Classic portrait hero scrolls off-screen intact; only
+            // fade the pinned backdrop in other layouts.
+            isScrolledPastHero && motion == null && !classicPortraitCard -> 0.15f
             else -> 1f
         },
         animationSpec = tween(durationMillis = if (isScrolledPastHero) 300 else 800),
@@ -3820,7 +3909,12 @@ private fun BackdropLayer(
         label = "trailerFade"
     )
     val gradientAlphaState = animateFloatAsState(
-        targetValue = if ((isTrailerPlaying && isTrailerShown) || (isScrolledPastHero && motion == null)) 0f else 1f,
+        // Classic portrait uses its own black fade on the hero strip;
+        // the full-screen bitmap gradients would wash the black
+        // background below the hero with the theme color.
+        targetValue = if ((isTrailerPlaying && isTrailerShown) || classicPortraitCard ||
+            (isScrolledPastHero && motion == null && !classicPortraitCard)
+        ) 0f else 1f,
         animationSpec = tween(durationMillis = if (isScrolledPastHero) 300 else 800),
         label = "gradientFade"
     )
@@ -3831,13 +3925,106 @@ private fun BackdropLayer(
         Modifier.cinemaFrame(motion).graphicsLayer { alpha = if (motion.low.value >= 1f) 0f else 1f }
     }
     val pictureModifier = if (motion == null) artworkModifier else artworkModifier.cinemaParallax(motion)
-    val configuration = LocalConfiguration.current
+    // Phone/tablet portrait (classic detail): the trailer is confined
+    // to the hero strip at the top instead of expanding over the whole
+    // screen.
+    val confinedPortrait = motion == null && isPortrait && com.nuvio.tv.ui.mobile.isTouchDevice()
+    var posterCardRect by remember { mutableStateOf<Rect?>(null) }
+    // Classic portrait hero: full-width 16:9 strip flush with the
+    // top and both screen edges (no frame/inset), scrolling away
+    // with the page via the hero item's scroll offset.
+    val classicSidePadding = classicHeroSidePaddingDp(
+        configuration.screenWidthDp.dp,
+        NuvioTheme.spacing.xxxl
+    )
+    val portraitHeroHeight = classicHeroImageHeightDp(
+        screenWidthDp = configuration.screenWidthDp.dp,
+        sidePaddingDp = classicSidePadding,
+        hasArtwork = classicArtworkRequest != null
+    )
+    val heroHeightPx = with(LocalDensity.current) { portraitHeroHeight.toPx() }
+    val clampedHeroScrollPx = heroScrollOffsetPx.coerceIn(0f, heroHeightPx)
+    val backdropImageModifier = if (classicPortraitCard) {
+        // Only the fallback trailer player uses this in classic
+        // portrait: keep it on the inset banner geometry.
+        pictureModifier
+            .fillMaxWidth()
+            .padding(top = ClassicHeroTopPadding, start = classicSidePadding, end = classicSidePadding)
+            .height(classicHeroBannerHeightDp(configuration.screenWidthDp.dp, classicSidePadding))
+            .offset { IntOffset(0, -clampedHeroScrollPx.roundToInt()) }
+            .onGloballyPositioned { coordinates ->
+                val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
+                if (posterCardRect != rect) posterCardRect = rect
+            }
+    } else {
+        pictureModifier.fillMaxSize()
+    }
+    // Phone/tablet portrait (cinema detail): the trailer is confined
+    // to the poster strip at the top of the framed card (or of the
+    // opened page) instead of covering the whole screen. The frame
+    // rect follows FrameShape: inset by FrameSide/FrameTop * rest,
+    // where rest = 1 - wide (0 framed card, 1 full screen).
+    val cinemaConfined = motion != null && isPortrait && com.nuvio.tv.ui.mobile.isTouchDevice()
+    var backdropBoxOrigin by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    val cinemaPosterRect = if (cinemaConfined && motion != null) {
+        val rest = 1f - motion.wide.value
+        with(LocalDensity.current) {
+            val origin = backdropBoxOrigin ?: androidx.compose.ui.geometry.Offset.Zero
+            val screenWidthPx = configuration.screenWidthDp.dp.toPx()
+            val left = origin.x + FrameSide.toPx() * rest
+            val top = origin.y + FrameTop.toPx() * rest
+            val right = origin.x + screenWidthPx - FrameSide.toPx() * rest
+            Rect(left, top, right, top + (right - left) * 9f / 16f)
+        }
+    } else {
+        null
+    }
+    // Classic portrait trailer bounds, derived analytically (like the
+    // cinema strip above) from the strip size and scroll translation
+    // so they stay correct while the hero scrolls, without depending
+    // on layout-capture timing.
+    val classicPosterRect = if (classicPortraitCard) {
+        with(LocalDensity.current) {
+            val origin = backdropBoxOrigin ?: androidx.compose.ui.geometry.Offset.Zero
+            val screenWidthPx = configuration.screenWidthDp.dp.toPx()
+            if (classicArtworkRequest != null) {
+                // Trailer confined to the full-width strip rect.
+                val sidePadPx = classicSidePadding.toPx()
+                val bannerWidthPx = screenWidthPx - sidePadPx * 2
+                val top = origin.y + ClassicHeroTopPadding.toPx() - clampedHeroScrollPx
+                Rect(
+                    origin.x + sidePadPx,
+                    top,
+                    origin.x + sidePadPx + bannerWidthPx,
+                    top + bannerWidthPx * 9f / 16f
+                )
+            } else {
+                // Fallback strip geometry (no artwork).
+                val top = origin.y - clampedHeroScrollPx
+                Rect(origin.x, top, origin.x + screenWidthPx, top + screenWidthPx * 9f / 16f)
+            }
+        }
+    } else {
+        null
+    }
     val rtl = isRtlLayout()
     val scrim = remember(motion != null, rtl) { if (motion != null) cinemaScrim(rtl) else null }
     Box(
-        modifier = backdropModifier.fillMaxSize().drawBehind {
+        modifier = backdropModifier.fillMaxSize()
+            .onGloballyPositioned { coordinates ->
+                val origin = coordinates.positionInWindow()
+                if (backdropBoxOrigin != origin) backdropBoxOrigin = origin
+            }
+            .drawBehind {
             if (motion != null && motion.wide.value < 1f) {
                 if (isTrailerShown) drawAroundCinemaCard(motion.wide.value) else drawRect(CinemaTokens.Page)
+            } else if (classicPortraitCard && !leaving && !isTrailerShown) {
+                // Black page background behind the classic portrait
+                // hero and the content below it. Skipped while a
+                // trailer is shown: the trailer layer sits UNDER this
+                // screen in the NavHost, so an opaque rect here would
+                // paint over the video (black screen, audible audio).
+                drawRect(Color.Black)
             }
         }
     ) {
@@ -3850,30 +4037,100 @@ private fun BackdropLayer(
             )
         }
         // Show hero backdrop from previous screen as persistent underlay
-        // to prevent flash/re-render during navigation transition
-        if (showHeroBackdropUnderlay && heroBackdropRequest != null) {
+        // to prevent flash/re-render during navigation transition.
+        // Classic portrait: bounded hero strip at the top. It is
+        // translated up by the hero item's scroll offset so it scrolls
+        // away with the page (unlike Modern's pinned hero), and the
+        // images inside fade into the black background below.
+        Box(
+            modifier = if (classicPortraitCard) {
+                Modifier
+                    .fillMaxWidth()
+                    .height(portraitHeroHeight)
+                    .offset { IntOffset(0, -clampedHeroScrollPx.roundToInt()) }
+                    .onGloballyPositioned { coordinates ->
+                        val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
+                        if (posterCardRect != rect) posterCardRect = rect
+                    }
+            } else {
+                Modifier.fillMaxSize()
+            }
+        ) {
+            // Classic portrait with banner artwork skips the seed
+            // underlay: it would flash the full-width backdrop behind
+            // the inset banner before the banner artwork loads.
+            if (showHeroBackdropUnderlay && heroBackdropRequest != null &&
+                !(classicPortraitCard && classicArtworkRequest != null)
+            ) {
+                AsyncImage(
+                    model = heroBackdropRequest,
+                    contentDescription = null,
+                    modifier = if (classicPortraitCard) Modifier.fillMaxSize() else backdropImageModifier,
+                    alpha = if (leaving) 1f else backdropAlphaState.value,
+                    contentScale = ContentScale.Crop,
+                    alignment = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) Alignment.TopCenter else Alignment.TopEnd
+                )
+            }
             AsyncImage(
-                model = heroBackdropRequest,
+                // Classic portrait shows the backdrop as an inset 16:9
+                // banner card between the page margins; every other
+                // layout keeps the full-screen landscape backdrop.
+                model = if (classicPortraitCard && classicArtworkRequest != null) {
+                    classicArtworkRequest
+                } else {
+                    backdropRequest
+                },
                 contentDescription = null,
-                modifier = pictureModifier.fillMaxSize(),
+                modifier = if (classicPortraitCard) {
+                    if (classicArtworkRequest != null) {
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = ClassicHeroTopPadding, start = classicSidePadding, end = classicSidePadding)
+                            .height(classicHeroBannerHeightDp(configuration.screenWidthDp.dp, classicSidePadding))
+                    } else {
+                        Modifier.fillMaxSize()
+                    }
+                } else {
+                    backdropImageModifier
+                },
                 alpha = if (leaving) 1f else backdropAlphaState.value,
-                contentScale = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) ContentScale.FillWidth else ContentScale.Crop,
+                onSuccess = {
+                    showHeroBackdropUnderlay = false
+                    artworkReady?.invoke()
+                },
+                onError = { artworkReady?.invoke() },
+                contentScale = ContentScale.Crop,
                 alignment = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) Alignment.TopCenter else Alignment.TopEnd
             )
+            // The fade-to-black overlays belong to the full-width strip;
+            // the banner card keeps its crisp edges on the black page.
+            if (classicPortraitCard && classicArtworkRequest == null) {
+                // Modern-style transition: fade the hero into the black
+                // page background instead of ending at a hard card edge,
+                // with a slight top shade under the status bar.
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.45f to Color.Transparent,
+                                0.78f to Color.Black.copy(alpha = 0.6f),
+                                1f to Color.Black
+                            )
+                        )
+                    )
+                )
+                Box(
+                    Modifier.fillMaxWidth().height(56.dp).background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.Black.copy(alpha = 0.35f),
+                                1f to Color.Transparent
+                            )
+                        )
+                    )
+                )
+            }
         }
-        AsyncImage(
-            model = backdropRequest,
-            contentDescription = null,
-            modifier = pictureModifier.fillMaxSize(),
-            alpha = if (leaving) 1f else backdropAlphaState.value,
-            onSuccess = {
-                showHeroBackdropUnderlay = false
-                artworkReady?.invoke()
-            },
-            onError = { artworkReady?.invoke() },
-            contentScale = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) ContentScale.FillWidth else ContentScale.Crop,
-            alignment = if (LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp) Alignment.TopCenter else Alignment.TopEnd
-        )
         if (backgroundTrailerController != null) {
             val trailerOwner = remember { "details_backdrop_${System.identityHashCode(Any())}" }
             val latestOnTrailerEnded by rememberUpdatedState(onTrailerEnded)
@@ -3884,8 +4141,22 @@ private fun BackdropLayer(
                     videoUrl = trailerUrl,
                     audioUrl = trailerAudioUrl,
                     isPaused = isTrailerPlaybackPaused,
-                    cropToFill = isBackgroundTrailerPlaying,
-                    autoCropLetterbox = isBackgroundTrailerPlaying,
+                    // Phone/tablet portrait: confine the trailer to the
+                    // poster area (the contained card in classic, the
+                    // framed card's top strip in cinema) instead of
+                    // covering the whole screen.
+                    // Classic portrait: fit the whole video into the
+                    // full-width strip — no crop/zoom that magnifies or
+                    // stretches it. Cinema's framed strip keeps its
+                    // existing crop-to-fill behavior.
+                    cropToFill = if (cinemaConfined) true else if (confinedPortrait) false else isBackgroundTrailerPlaying,
+                    autoCropLetterbox = if (cinemaConfined) true else if (confinedPortrait) false else isBackgroundTrailerPlaying,
+                    bounds = when {
+                        confinedPortrait -> classicPosterRect ?: posterCardRect
+                        cinemaConfined -> cinemaPosterRect
+                        else -> null
+                    },
+                    overscanZoom = 1f,
                     seekRequestToken = if (showTrailerControls) trailerSeekToken else 0,
                     seekDeltaMs = if (showTrailerControls) trailerSeekDeltaMs else 0L,
                     alpha = { trailerAlphaState.value },
@@ -3915,10 +4186,9 @@ private fun BackdropLayer(
                 onEnded = onTrailerEnded,
                 onError = onTrailerEnded,
                 onFirstFrameRendered = { isTrailerRendered = true },
-                cropToFill = isBackgroundTrailerPlaying,
-                autoCropLetterbox = isBackgroundTrailerPlaying,
-                modifier = Modifier
-                    .fillMaxSize()
+                cropToFill = if (confinedPortrait) false else isBackgroundTrailerPlaying,
+                autoCropLetterbox = if (confinedPortrait) false else isBackgroundTrailerPlaying,
+                modifier = (if (confinedPortrait) backdropImageModifier else Modifier.fillMaxSize())
                     .graphicsLayer {
                         alpha = if (isAnyTrailerPlaying) trailerAlphaState.value else 1f
                     }
@@ -4074,26 +4344,35 @@ private fun PeopleSectionTabButton(
                 this.selected = selected
             },
         colors = CardDefaults.colors(
-            containerColor = Color.Transparent,
-            focusedContainerColor = Color.Transparent
+            // TV: the tab always sits in a pill — a faint fill marks the
+            // selected tab, focus inverts to white/black like other pills.
+            containerColor = if (isTvFlavorBuild && selected) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+            focusedContainerColor = if (isTvFlavorBuild) Color.White else Color.Transparent
         ),
         border = CardDefaults.border(
+            border = if (isTvFlavorBuild) Border(
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                shape = RoundedCornerShape(NuvioTheme.radii.xl)
+            ) else Border.None,
             focusedBorder = Border(
-                border = BorderStroke(NuvioTheme.spacing.none, Color.Transparent),
+                border = if (isTvFlavorBuild) BorderStroke(2.dp, Color.Black) else BorderStroke(NuvioTheme.spacing.none, Color.Transparent),
                 shape = RoundedCornerShape(NuvioTheme.radii.xl)
             )
         ),
-        scale = CardDefaults.scale(focusedScale = 1.03f)
+        scale = CardDefaults.scale(focusedScale = if (isTvFlavorBuild) 1.12f else 1.03f)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.titleLarge,
             color = when {
-                isFocused -> NuvioTheme.colors.TextPrimary
+                isFocused -> if (isTvFlavorBuild) Color.Black else NuvioTheme.colors.TextPrimary
                 selected -> NuvioTheme.colors.TextPrimary.copy(alpha = 0.92f)
                 else -> NuvioTheme.colors.TextPrimary.copy(alpha = 0.55f)
             },
-            modifier = Modifier.padding(horizontal = NuvioTheme.spacing.xxs, vertical = NuvioTheme.spacing.xxs)
+            modifier = Modifier.padding(
+                horizontal = if (isTvFlavorBuild) NuvioTheme.spacing.lg else NuvioTheme.spacing.xxs,
+                vertical = NuvioTheme.spacing.xxs
+            )
         )
     }
 }

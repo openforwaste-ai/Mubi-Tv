@@ -36,7 +36,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -191,6 +195,7 @@ internal fun CinemaHero(
     // Set while the sidebar is open from the picture, so closing it comes back here.
     var returnToProfile by remember { mutableStateOf(false) }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val tvBuild = com.nuvio.tv.ui.mobile.isTvFlavorBuild
     val profile = LocalCinemaProfile.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val trailerController = LocalBackgroundTrailerController.current
@@ -202,6 +207,19 @@ internal fun CinemaHero(
     val latestOnOpenDetails by rememberUpdatedState(onOpenDetails)
     val latestOnItemFocus by rememberUpdatedState(onItemFocus)
     val latestOnActiveItemChanged by rememberUpdatedState(onActiveItemChanged)
+
+    // TV: register with the top bar so Down from the bar lands here (on
+    // Play) and Up from the hero buttons returns to the bar's Home tab.
+    if (tvBuild && focusRequester != null) {
+        androidx.compose.runtime.DisposableEffect(focusRequester) {
+            com.nuvio.tv.TvNavFocusHub.heroRequester = focusRequester
+            onDispose {
+                if (com.nuvio.tv.TvNavFocusHub.heroRequester === focusRequester) {
+                    com.nuvio.tv.TvNavFocusHub.heroRequester = null
+                }
+            }
+        }
+    }
 
     LaunchedEffect(index, items) { latestOnActiveItemChanged(item) }
     LaunchedEffect(item.id, focused, selectedButton) {
@@ -253,6 +271,18 @@ internal fun CinemaHero(
 
     /** Returns false when there is nowhere to go, so the key reaches the sidebar handler. */
     fun move(delta: Int): Boolean {
+        if (tvBuild) {
+            // TV: Play/+/(i) step within the buttons; Left on Play goes to
+            // the previous title, Right on (i) to the next. Both ends are
+            // dead ends — no wrap-around, focus stays put (never vanishes).
+            val next = selectedButton + delta
+            return when {
+                next in BUTTON_PLAY..BUTTON_DETAILS -> { selectedButton = next; true }
+                delta > 0 -> { if (index < items.size - 1) activeIndex = index + 1; true }
+                index > 0 -> { activeIndex = index - 1; true }
+                else -> true
+            }
+        }
         // Nothing sits beside the profile picture; toward the start still opens the sidebar.
         if (selectedButton == BUTTON_PROFILE) return delta > 0
         val next = selectedButton + delta
@@ -323,7 +353,11 @@ internal fun CinemaHero(
                 when (native.keyCode) {
                     AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> down && move(if (isRtl) -1 else 1)
                     AndroidKeyEvent.KEYCODE_DPAD_LEFT -> down && move(if (isRtl) 1 else -1)
-                    AndroidKeyEvent.KEYCODE_DPAD_UP -> if (down && profile != null && selectedButton != BUTTON_PROFILE) {
+                    AndroidKeyEvent.KEYCODE_DPAD_UP -> if (down && tvBuild) {
+                        // TV: Up from any hero button returns to the top bar Home tab.
+                        val home = com.nuvio.tv.TvNavFocusHub.topHomeRequester
+                        if (home != null && runCatching { home.requestFocus() }.isSuccess) true else false
+                    } else if (down && profile != null && selectedButton != BUTTON_PROFILE) {
                         selectedButton = BUTTON_PROFILE
                         profile.onOpenSidebar()
                         true
@@ -394,15 +428,26 @@ internal fun CinemaHero(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                HeroButton(CinemaGlyphs.Play, playLabel, focused && selectedButton == BUTTON_PLAY, pressed)
-                HeroButton(
-                    if (inLibrary) CinemaGlyphs.Tick else CinemaGlyphs.Plus,
-                    null,
-                    focused && selectedButton == BUTTON_LIBRARY,
-                    pressed
-                )
-                HeroButton(CinemaGlyphs.Info, null, focused && selectedButton == BUTTON_DETAILS, pressed)
-                if (items.size > 1) NextArrow(focused && selectedButton == BUTTON_NEXT, pressed)
+                if (tvBuild) {
+                    // TV reference layout (ClipBox-style): wide Play pill,
+                    // then one pill holding the Library (+) and Details (i)
+                    // segments. Highlighted segment inverts and zooms.
+                    HeroButton(CinemaGlyphs.Play, playLabel, focused && selectedButton == BUTTON_PLAY, pressed)
+                    TvHeroComboPill(
+                        libraryIcon = if (inLibrary) CinemaGlyphs.Tick else CinemaGlyphs.Plus,
+                        highlightedIndex = if (focused) selectedButton - BUTTON_LIBRARY else -1
+                    )
+                } else {
+                    HeroButton(CinemaGlyphs.Play, playLabel, focused && selectedButton == BUTTON_PLAY, pressed)
+                    HeroButton(
+                        if (inLibrary) CinemaGlyphs.Tick else CinemaGlyphs.Plus,
+                        null,
+                        focused && selectedButton == BUTTON_LIBRARY,
+                        pressed
+                    )
+                    HeroButton(CinemaGlyphs.Info, null, focused && selectedButton == BUTTON_DETAILS, pressed)
+                    if (items.size > 1) NextArrow(focused && selectedButton == BUTTON_NEXT, pressed)
+                }
             }
         }
         if (items.size > 1) {
@@ -503,6 +548,47 @@ private fun HeroText(item: MetaPreview, showImdbRatings: Boolean) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.width(320.dp)
             )
+        }
+    }
+}
+
+/**
+ * TV hero combo pill: Library (+) and Details (i) as two segments of one
+ * pill, divided by a hairline. The highlighted segment (while the hero is
+ * focused) fills white with a black glyph and steps larger.
+ */
+@Composable
+private fun TvHeroComboPill(libraryIcon: ImageVector, highlightedIndex: Int) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.14f), shape)
+            .border(1.dp, Color.White.copy(alpha = 0.35f), shape)
+            .height(40.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        listOf(libraryIcon, CinemaGlyphs.Info).forEachIndexed { segment, icon ->
+            val hot = segment == highlightedIndex
+            val scale by animateFloatAsState(if (hot) 1.14f else 1f, tween(140), label = "heroComboSegScale")
+            Box(
+                Modifier
+                    .width(54.dp)
+                    .fillMaxHeight()
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
+                    .background(if (hot) Color.White else Color.Transparent, RoundedCornerShape(50)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = if (hot) Color.Black else Color.White, modifier = Modifier.size(19.dp))
+            }
+            if (segment == 0) {
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .fillMaxHeight(0.55f)
+                        .background(Color.White.copy(alpha = 0.3f))
+                )
+            }
         }
     }
 }

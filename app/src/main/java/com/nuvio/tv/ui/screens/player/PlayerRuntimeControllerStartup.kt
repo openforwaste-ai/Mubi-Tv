@@ -27,7 +27,8 @@ internal fun PlayerRuntimeController.startInitialPlaybackIfNeeded() {
         scope.launch(kotlinx.coroutines.NonCancellable) {
             val existingFilename = bingeGroupCacheDataStore.getFilename(cid)
             val existingInfoHash = bingeGroupCacheDataStore.getInfoHash(cid)
-            bingeGroupCacheDataStore.replace(cid, bg, existingFilename, existingInfoHash)
+            val existingAddonName = bingeGroupCacheDataStore.getAddonName(cid)
+            bingeGroupCacheDataStore.replace(cid, bg, existingFilename, existingInfoHash, existingAddonName)
         }
     }
 
@@ -46,7 +47,31 @@ internal fun PlayerRuntimeController.startInitialPlaybackIfNeeded() {
         "startInitialPlayback: infoHash=$infoHash host=${currentStreamUrl.safeStartupHost()} " +
             "urlHash=${currentStreamUrl.hashCode().toUInt().toString(16)}"
     )
+    rememberLastPlayedStream(
+        addonName = navigationArgs.addonName,
+        streamName = navigationArgs.streamName,
+        streamDescription = navigationArgs.streamDescription,
+        infoHash = navigationArgs.infoHash,
+        fileIdx = navigationArgs.fileIdx,
+        streamUrl = navigationArgs.streamUrl.takeIf { it.isNotBlank() },
+        headersJson = navigationArgs.headersJson,
+        sourcesJson = navigationArgs.sourcesJson,
+        bingeGroup = navigationArgs.bingeGroup,
+        filename = navigationArgs.filename,
+        videoHash = navigationArgs.videoHash,
+        videoSize = navigationArgs.videoSize,
+        clearKeys = navigationArgs.clearKeys,
+        streamType = navigationArgs.streamType,
+        addonLogo = navigationArgs.addonLogo
+    )
+
     if (infoHash != null && !initialStreamUrl.startsWith("http")) {
+        // Arm the startup watchdog before the metadata fetch begins:
+        // preparePlaybackBeforeStart (which normally schedules it)
+        // only runs after metadata arrives, so without this a stuck
+        // metadata fetch (few-seed torrents) hung forever with no
+        // fallback to the next source.
+        scheduleSourceStartupTimeout()
         torrentStreamJob = scope.launch {
             try {
                 Log.d("PlayerStartup", "Starting torrent stream for $infoHash")

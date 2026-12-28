@@ -55,6 +55,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.TextStyle
 import com.nuvio.tv.R
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_LABELS
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
@@ -78,7 +79,9 @@ import java.util.Locale
 internal fun PlaybackStreamSelectionSection(
     settings: PlayerSettings,
     onUpdate: PlaybackSettingsUpdate,
-    onOpenDialog: (PlaybackDialog) -> Unit
+    onOpenDialog: (PlaybackDialog) -> Unit,
+    installedAddonNames: List<String>,
+    enabledPluginNames: List<String>
 ) {
     val effectiveAutoPlaySource = if (
         !AppFeaturePolicy.pluginsEnabled &&
@@ -105,6 +108,38 @@ internal fun PlaybackStreamSelectionSection(
             title = stringResource(R.string.autoplay_regex_title),
             subtitle = settings.streamAutoPlayRegex.ifBlank { stringResource(R.string.autoplay_regex_placeholder) },
             onClick = { onOpenDialog(PlaybackDialog.STREAM_REGEX) }
+        )
+    }
+
+    if (settings.streamAutoPlayMode != StreamAutoPlayMode.MANUAL) {
+        SettingsActionRow(
+            title = stringResource(R.string.autoplay_max_quality),
+            subtitle = streamMaxQualityLabel(settings.streamAutoPlayMaxQuality),
+            onClick = { onOpenDialog(PlaybackDialog.STREAM_MAX_QUALITY) }
+        )
+        val maxSizeLabels = mutableListOf<String>()
+        for (option in STREAM_MAX_SIZE_OPTIONS_MB) {
+            maxSizeLabels += streamMaxSizeLabel(option.toLong())
+        }
+        SliderSettingsItem(
+            title = stringResource(R.string.autoplay_max_size),
+            values = STREAM_MAX_SIZE_OPTIONS_MB,
+            selected = nearestStreamMaxSizeOption(settings.streamAutoPlayMaxSizeMb),
+            valueText = streamMaxSizeLabel(settings.streamAutoPlayMaxSizeMb),
+            onValueChange = { sizeMb -> onUpdate { setStreamAutoPlayMaxSizeMb(sizeMb.toLong()) } },
+            optionLabels = maxSizeLabels
+        )
+        SettingsActionRow(
+            title = stringResource(R.string.autoplay_audio_language),
+            subtitle = null,
+            value = if (settings.streamAutoPlayRankedAudioLanguages.isEmpty()) {
+                stringResource(R.string.autoplay_audio_language_all)
+            } else {
+                settings.streamAutoPlayRankedAudioLanguages
+                    .mapIndexed { index, label -> "${index + 1}. $label" }
+                    .joinToString(" > ")
+            },
+            onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_AUDIO_LANGUAGES) }
         )
     }
 
@@ -195,6 +230,14 @@ internal fun PlaybackStreamSelectionSection(
     }
 
     val timeoutSeconds = settings.streamAutoPlayTimeoutSeconds
+    val timeoutLabels = mutableListOf<String>()
+    for (option in PlayerSettings.STREAM_AUTOPLAY_TIMEOUT_VALUES) {
+        timeoutLabels += when (option) {
+            0 -> stringResource(R.string.autoplay_timeout_instant)
+            PlayerSettings.STREAM_AUTOPLAY_TIMEOUT_UNLIMITED -> stringResource(R.string.autoplay_timeout_unlimited)
+            else -> "${option}s"
+        }
+    }
     SliderSettingsItem(
         title = stringResource(R.string.autoplay_timeout_title),
         subtitle = stringResource(R.string.autoplay_timeout_sub),
@@ -205,7 +248,8 @@ internal fun PlaybackStreamSelectionSection(
             PlayerSettings.STREAM_AUTOPLAY_TIMEOUT_UNLIMITED -> stringResource(R.string.autoplay_timeout_unlimited)
             else -> "${timeoutSeconds}s"
         },
-        onValueChange = { seconds -> onUpdate { setStreamAutoPlayTimeoutSeconds(seconds) } }
+        onValueChange = { seconds -> onUpdate { setStreamAutoPlayTimeoutSeconds(seconds) } },
+        optionLabels = timeoutLabels
     )
 
     SettingsToggleRow(
@@ -213,6 +257,13 @@ internal fun PlaybackStreamSelectionSection(
         subtitle = stringResource(R.string.autoplay_preload_next_episode_sub),
         checked = settings.preloadNextEpisodeSources,
         onToggle = { onUpdate { setPreloadNextEpisodeSources(!settings.preloadNextEpisodeSources) } }
+    )
+
+    SettingsToggleRow(
+        title = stringResource(R.string.autoplay_open_external_browser),
+        subtitle = stringResource(R.string.autoplay_open_external_browser_sub),
+        checked = settings.openExternalStreamsInBrowser,
+        onToggle = { onUpdate { setOpenExternalStreamsInBrowser(!settings.openExternalStreamsInBrowser) } }
     )
 
     SettingsToggleRow(
@@ -228,6 +279,29 @@ internal fun PlaybackStreamSelectionSection(
             subtitle = null,
             value = formatReuseCacheDuration(settings.streamReuseLastLinkCacheHours),
             onClick = { onOpenDialog(PlaybackDialog.REUSE_LAST_LINK_CACHE) }
+        )
+    }
+
+    SettingsSectionLabel(
+        text = stringResource(R.string.playback_source_priority),
+        description = stringResource(R.string.playback_source_priority_sub)
+    )
+    val prioritySources = settings.priorityStreamSources
+    val allPrioritySources = (installedAddonNames + enabledPluginNames).distinct()
+    for (source in allPrioritySources) {
+        val priorityIndex = prioritySources.indexOf(source)
+        SettingsActionRow(
+            title = source,
+            subtitle = null,
+            value = if (priorityIndex >= 0) "#${priorityIndex + 1}" else null,
+            onClick = {
+                val updated = when {
+                    priorityIndex >= 0 -> prioritySources - source
+                    prioritySources.size < 3 -> prioritySources + source
+                    else -> prioritySources.dropLast(1) + source
+                }
+                onUpdate { setPriorityStreamSources(updated) }
+            }
         )
     }
 }
@@ -398,6 +472,14 @@ internal fun AutoPlaySettingsDialogs(
             },
             onDismiss = onDismiss
         )
+        PlaybackDialog.STREAM_MAX_QUALITY -> StreamMaxQualityDialog(
+            selectedQuality = settings.streamAutoPlayMaxQuality,
+            onQualitySelected = { quality ->
+                onUpdate { setStreamAutoPlayMaxQuality(quality) }
+                onDismiss()
+            },
+            onDismiss = onDismiss
+        )
         PlaybackDialog.NEXT_EPISODE_THRESHOLD_MODE -> NextEpisodeThresholdModeDialog(
             selectedMode = settings.nextEpisodeThresholdMode,
             onModeSelected = { mode ->
@@ -420,6 +502,13 @@ internal fun AutoPlaySettingsDialogs(
             items = enabledPluginNames,
             selectedItems = settings.streamAutoPlaySelectedPlugins,
             onSelectionSaved = { selected -> onUpdate { setStreamAutoPlaySelectedPlugins(selected) } },
+            onDismiss = onDismiss
+        )
+        PlaybackDialog.STREAM_AUTO_PLAY_AUDIO_LANGUAGES -> StreamAutoPlayAudioRankingDialog(
+            title = stringResource(R.string.autoplay_audio_language),
+            items = AUTO_PLAY_AUDIO_LANGUAGE_LABELS,
+            rankedAudioLanguages = settings.streamAutoPlayRankedAudioLanguages,
+            onRankedSaved = { ranked -> onUpdate { setStreamAutoPlayAudioLanguages(ranked) } },
             onDismiss = onDismiss
         )
         PlaybackDialog.REUSE_LAST_LINK_CACHE -> StreamReuseLastLinkCacheDurationDialog(
@@ -503,6 +592,62 @@ private fun StreamAutoPlayModeDialog(
         options = options,
         selectedValue = selectedMode,
         onOptionSelected = onModeSelected,
+        onDismiss = onDismiss,
+        width = 460.dp,
+        maxHeight = 320.dp
+    )
+}
+
+@Composable
+private fun streamMaxQualityLabel(quality: String): String =
+    if (quality.equals("ANY", ignoreCase = true)) stringResource(R.string.autoplay_quality_any)
+    else stringResource(R.string.autoplay_quality_up_to, quality.uppercase())
+
+@Composable
+private fun streamMaxSizeLabel(sizeMb: Long): String =
+    when {
+        sizeMb <= 0L -> stringResource(R.string.autoplay_size_any)
+        sizeMb < 1024L -> stringResource(R.string.autoplay_size_up_to_mb, sizeMb.toString())
+        sizeMb % 1024L == 0L -> stringResource(R.string.autoplay_size_up_to_gb, (sizeMb / 1024L).toString())
+        else -> {
+            val tenths = sizeMb * 10L / 1024L
+            val gbText = if (tenths % 10L == 0L) (tenths / 10L).toString() else "${tenths / 10L}.${tenths % 10L}"
+            stringResource(R.string.autoplay_size_up_to_gb, gbText)
+        }
+    }
+
+/**
+ * Slider stops for the maximum stream size, in MB. 0 = any size (no
+ * limit). Steps: 500 MB up to 4 GB, 2 GB up to 10 GB, 5 GB up to 25 GB,
+ * then 25 GB steps up to 100 GB.
+ */
+private val STREAM_MAX_SIZE_OPTIONS_MB = listOf(
+    0, 512, 1024, 1536, 2048, 2560, 3072, 3584, 4096,
+    6144, 8192, 10240,
+    15360, 20480, 25600,
+    51200, 76800, 102400
+)
+
+private fun nearestStreamMaxSizeOption(sizeMb: Long): Int {
+    val current = sizeMb.coerceIn(0L, 102400L).toInt()
+    return STREAM_MAX_SIZE_OPTIONS_MB.minByOrNull { kotlin.math.abs(it - current) } ?: 2048
+}
+
+@Composable
+private fun StreamMaxQualityDialog(
+    selectedQuality: String,
+    onQualitySelected: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf("ANY", "2160P", "1080P", "720P", "480P").map { quality ->
+        SettingsPickerOption(quality, streamMaxQualityLabel(quality))
+    }
+
+    SettingsSingleChoiceDialog(
+        title = stringResource(R.string.autoplay_max_quality),
+        options = options,
+        selectedValue = selectedQuality.uppercase(),
+        onOptionSelected = onQualitySelected,
         onDismiss = onDismiss,
         width = 460.dp,
         maxHeight = 320.dp
@@ -704,6 +849,161 @@ private fun StreamAutoPlayProviderSelectionDialog(
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (isSelected) {
+                                    Icon(
+                                        imageVector = CinemaGlyphs.Tick,
+                                        contentDescription = null,
+                                        tint = NuvioTheme.colors.Primary,
+                                        modifier = Modifier.height(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreamAutoPlayAudioRankingDialog(
+    title: String,
+    items: List<String>,
+    rankedAudioLanguages: List<String>,
+    onRankedSaved: (List<String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var ranked by remember(rankedAudioLanguages, items) {
+        mutableStateOf(rankedAudioLanguages.filter { it in items }.distinct().take(3))
+    }
+    val focusRequester = remember { FocusRequester() }
+    val focusedItem = remember(rankedAudioLanguages, items) {
+        items.firstOrNull { it in rankedAudioLanguages } ?: items.firstOrNull()
+    }
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+
+    NuvioDialog(
+        onDismiss = {
+            onRankedSaved(ranked)
+            onDismiss()
+        },
+        title = title,
+        width = 560.dp,
+        suppressFirstKeyUp = false
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp),
+            verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+        ) {
+            Text(
+                text = stringResource(R.string.autoplay_audio_ranking_hint),
+                color = NuvioTheme.colors.TextSecondary,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Card(
+                onClick = { ranked = emptyList() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (focusedItem == null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .semantics {
+                        role = Role.RadioButton
+                        this.selected = ranked.isEmpty()
+                    },
+                colors = CardDefaults.colors(
+                    containerColor = if (ranked.isEmpty()) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
+                    focusedContainerColor = NuvioTheme.colors.FocusBackground
+                ),
+                shape = CardDefaults.shape(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
+                scale = CardDefaults.scale(focusedScale = 1f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.autoplay_audio_language_all),
+                        color = if (ranked.isEmpty()) NuvioTheme.colors.Primary else NuvioTheme.colors.TextPrimary,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (ranked.isEmpty()) {
+                        Icon(
+                            imageVector = CinemaGlyphs.Tick,
+                            contentDescription = null,
+                            tint = NuvioTheme.colors.Primary,
+                            modifier = Modifier.height(20.dp)
+                        )
+                    }
+                }
+            }
+
+            if (items.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.autoplay_no_items),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NuvioTheme.colors.TextSecondary
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 300.dp),
+                    verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = NuvioTheme.spacing.xs)
+                ) {
+                    items(
+                        items = items,
+                        key = { it }
+                    ) { item ->
+                        val rankIndex = ranked.indexOf(item)
+                        val isRanked = rankIndex >= 0
+                        Card(
+                            onClick = {
+                                ranked = if (isRanked) {
+                                    ranked - item
+                                } else if (ranked.size < 3) {
+                                    ranked + item
+                                } else {
+                                    ranked
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (item == focusedItem) Modifier.focusRequester(focusRequester) else Modifier)
+                                .semantics {
+                                    role = Role.Checkbox
+                                    toggleableState = if (isRanked) ToggleableState.On else ToggleableState.Off
+                                },
+                            colors = CardDefaults.colors(
+                                containerColor = if (isRanked) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
+                                focusedContainerColor = NuvioTheme.colors.FocusBackground
+                            ),
+                            shape = CardDefaults.shape(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
+                            scale = CardDefaults.scale(focusedScale = 1f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = item,
+                                    color = if (isRanked) NuvioTheme.colors.Primary else NuvioTheme.colors.TextPrimary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isRanked) {
+                                    Text(
+                                        text = "#${rankIndex + 1}",
+                                        color = NuvioTheme.colors.Primary,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
                                     Icon(
                                         imageVector = CinemaGlyphs.Tick,
                                         contentDescription = null,

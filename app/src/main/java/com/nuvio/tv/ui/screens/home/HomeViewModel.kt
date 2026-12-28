@@ -47,6 +47,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import com.nuvio.tv.R
+import com.nuvio.tv.core.network.isNetworkOnline
+import com.nuvio.tv.core.network.observeNetworkOnline
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -108,7 +111,10 @@ class HomeViewModel @Inject constructor(
         tmdbService,
         tmdbMetadataService,
         mdbListRepository
-    )
+    ),
+    // Last param with a default: positional manual constructions (unit tests)
+    // keep working unchanged; Hilt always provides the real instance.
+    internal val tmdbCollectionSourceResolver: com.nuvio.tv.core.tmdb.TmdbCollectionSourceResolver? = null
 ) : ViewModel() {
     companion object {
         internal const val TAG = "HomeViewModel"
@@ -255,6 +261,13 @@ class HomeViewModel @Inject constructor(
     internal val catalogOrder = mutableListOf<String>()
     internal var addonsCache: List<Addon> = emptyList()
     internal var collectionsCache: List<Collection> = emptyList()
+    // True while the shown catalog rows come from the offline snapshot;
+    // a fully-failed live refresh must not wipe them.
+    internal var homeSnapshotProtectingRows: Boolean = false
+    internal var tmdbHomeRowsCache: Map<String, CatalogRow> = emptyMap()
+    internal var tmdbHomeRowsJob: kotlinx.coroutines.Job? = null
+    internal var tmdbDiscoverSeedAttempted: Boolean = false
+    internal var previousCollectionTitles: Set<String>? = null
     internal var homeCatalogOrderKeys: List<String> = emptyList()
     internal var disabledHomeCatalogKeys: Set<String> = emptySet()
     internal var followAddonsOrderEnabled: Boolean = false
@@ -463,6 +476,23 @@ class HomeViewModel @Inject constructor(
             observeBlurUnwatchedEpisodes()
             observeProgressSourceChanges()
             observeCollections()
+            viewModelScope.launch {
+                // When connectivity returns while the offline error is
+                // showing, reload catalogs instead of leaving the user
+                // staring at the banner.
+                var wasOffline = !appContext.isNetworkOnline()
+                appContext.observeNetworkOnline().collect { online ->
+                    if (!online) {
+                        wasOffline = true
+                    } else if (wasOffline) {
+                        wasOffline = false
+                        val offlineMessage = appContext.getString(R.string.home_offline_no_connection)
+                        if (_uiState.value.error == offlineMessage) {
+                            onEvent(HomeEvent.OnRetry)
+                        }
+                    }
+                }
+            }
             observeInstalledAddons()
             observeManualAddonRefresh()
 

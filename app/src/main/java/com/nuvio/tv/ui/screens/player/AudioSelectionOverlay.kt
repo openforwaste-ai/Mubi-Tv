@@ -7,9 +7,13 @@ import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -91,6 +96,11 @@ internal fun AudioSelectionOverlay(
     onNightModeChange: (NightMode) -> Unit,
     onPersistAmplificationChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
+    currentSpeed: Float = 1f,
+    onSpeedClick: (() -> Unit)? = null,
+    desiredLanguages: List<String> = emptyList(),
+    selectedDesiredLanguage: String? = null,
+    onDesiredLanguageSelected: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val tracksFocusRequester = remember { FocusRequester() }
@@ -175,11 +185,13 @@ internal fun AudioSelectionOverlay(
         onDismiss = onDismiss,
         modifier = modifier,
         captureKeys = false,
+        dismissOnBackgroundClick = true,
         contentPadding = PaddingValues(start = 44.dp, end = 44.dp, top = 28.dp, bottom = 64.dp)
     ) {
         Column(
             modifier = Modifier
-                .width(724.dp)
+                .widthIn(max = 724.dp)
+                .fillMaxWidth()
                 .align(Alignment.BottomStart)
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.Bottom
@@ -196,7 +208,37 @@ internal fun AudioSelectionOverlay(
                 verticalAlignment = Alignment.Top,
                 modifier = Modifier.padding(bottom = NuvioTheme.spacing.sm)
             ) {
-                Column(modifier = Modifier.width(444.dp)) {
+                Column(modifier = Modifier.weight(1.55f)) {
+                    val desiredHandler = onDesiredLanguageSelected
+                    if (desiredLanguages.isNotEmpty() && desiredHandler != null) {
+                        Text(
+                            text = stringResource(R.string.audio_desired_header),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                        desiredLanguages.forEach { label ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { desiredHandler(label) }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = Color.White,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (label.equals(selectedDesiredLanguage, ignoreCase = true)) {
+                                    Icon(Icons.Filled.Check, contentDescription = null)
+                                }
+                            }
+                        }
+                    }
+                    // Desired-audio mode (test build): no per-file
+                    // track list, languages only -- like ClipBox.
+                    if (desiredLanguages.isEmpty() || desiredHandler == null) {
                     AudioTracksContent(
                         tracks = tracks,
                         selectedIndex = selectedIndex,
@@ -214,8 +256,9 @@ internal fun AudioSelectionOverlay(
                         onTrackFocused = { lastFocusedAudioIndex = it },
                         onTrackSelected = onTrackSelected
                     )
+                    }
                 }
-                Column(modifier = Modifier.width(268.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
                     AudioControlsContent(
                         audioDelayMs = audioDelayMs,
                         audioAmplificationDb = audioAmplificationDb,
@@ -243,6 +286,50 @@ internal fun AudioSelectionOverlay(
                         onNightModeChange = onNightModeChange,
                         onPersistAmplificationChange = onPersistAmplificationChange
                     )
+                }
+            }
+
+            if (onSpeedClick != null) {
+                Card(
+                    onClick = onSpeedClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = NuvioTheme.spacing.md),
+                    colors = CardDefaults.colors(
+                        containerColor = Color.Transparent,
+                        focusedContainerColor = Color.Transparent
+                    ),
+                    shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
+                    border = CardDefaults.border(
+                        border = Border(
+                            border = BorderStroke(NuvioTheme.spacing.xxs, Color.Transparent),
+                            shape = RoundedCornerShape(NuvioTheme.radii.md)
+                        ),
+                        focusedBorder = Border(
+                            border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                            shape = RoundedCornerShape(NuvioTheme.radii.md)
+                        )
+                    ),
+                    scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = NuvioTheme.spacing.md, vertical = NuvioTheme.spacing.md),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.player_speed_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White
+                        )
+                        Text(
+                            text = formatSpeedLabel(currentSpeed),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White.copy(alpha = 0.72f)
+                        )
+                    }
                 }
             }
         }
@@ -830,15 +917,33 @@ private fun StepCard(
         }
     }
 
-    Card(
-        onClick = {
-            if (enabled) {
-                onClick()
-            }
-        },
-        interactionSource = interactionSource,
+    var isFocused by remember { mutableStateOf(false) }
+    // Foundation clickable with the shared interactionSource, so touch
+    // taps register (and hold-to-repeat still works) without D-pad focus.
+    Box(
         modifier = Modifier
             .width(NuvioTheme.spacing.huge)
+            .clip(RoundedCornerShape(NuvioTheme.radii.md))
+            .then(
+                when {
+                    isFocused && enabled -> Modifier.border(
+                        NuvioTheme.spacing.xxs,
+                        NuvioTheme.focusRing.brush(),
+                        RoundedCornerShape(NuvioTheme.radii.md)
+                    )
+                    enabled -> Modifier.border(
+                        NuvioTheme.spacing.xxs,
+                        Color.White.copy(alpha = 0.18f),
+                        RoundedCornerShape(NuvioTheme.radii.md)
+                    )
+                    else -> Modifier.border(
+                        NuvioTheme.spacing.xxs,
+                        Color.Transparent,
+                        RoundedCornerShape(NuvioTheme.radii.md)
+                    )
+                }
+            )
+            .clickable(interactionSource = interactionSource, enabled = enabled) { onClick() }
             .focusRequester(focusRequester)
             .focusProperties {
                 canFocus = enabled
@@ -846,26 +951,8 @@ private fun StepCard(
                 end = rightFocusRequester
                 upFocusRequester?.let { up = it }
                 downFocusRequester?.let { down = it }
-            },
-        colors = CardDefaults.colors(
-            containerColor = if (enabled) Color.Transparent else Color.White.copy(alpha = 0.06f),
-            focusedContainerColor = if (enabled) Color.Transparent else Color.White.copy(alpha = 0.06f)
-        ),
-        shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
-        border = CardDefaults.border(
-            border = Border(
-                border = BorderStroke(NuvioTheme.spacing.xxs, if (enabled) Color.White.copy(alpha = 0.18f) else Color.Transparent),
-                shape = RoundedCornerShape(NuvioTheme.radii.md)
-            ),
-            focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(
-                    width = NuvioTheme.spacing.xxs,
-                    alpha = if (enabled) 1f else 0f
-                ),
-                shape = RoundedCornerShape(NuvioTheme.radii.md)
-            )
-        ),
-        scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+            }
+            .onFocusChanged { isFocused = it.isFocused }
     ) {
         Row(
             modifier = Modifier

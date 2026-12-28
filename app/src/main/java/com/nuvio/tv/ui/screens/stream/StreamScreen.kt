@@ -2,6 +2,8 @@
 
 package com.nuvio.tv.ui.screens.stream
 
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
+
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.components.cinemaFill
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -157,6 +160,7 @@ fun StreamScreen(
     val playerPreference by viewModel.playerPreference.collectAsStateWithLifecycle(
         initialValue = null
     )
+    val openExternalStreamsInBrowser by viewModel.openExternalStreamsInBrowser.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
     var focusedStreamIndex by rememberSaveable { mutableStateOf(0) }
@@ -213,6 +217,16 @@ fun StreamScreen(
 
     fun openExternalInBrowser(playbackInfo: StreamPlaybackInfo): Boolean {
         if (!playbackInfo.isExternal) return false
+        if (!openExternalStreamsInBrowser) {
+            // External-only entries (addon info/donation links) must not
+            // hijack source selection into the browser by default.
+            Toast.makeText(
+                context,
+                R.string.player_stream_error_external_browser_disabled,
+                Toast.LENGTH_LONG
+            ).show()
+            return true
+        }
         val url = playbackInfo.url?.takeIf { it.isNotBlank() } ?: return false
         val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
             .addCategory(Intent.CATEGORY_BROWSABLE)
@@ -478,6 +492,21 @@ fun StreamScreen(
             }
         }
     }
+    val onPlayBestStream: (List<Stream>) -> Unit = { streams ->
+        scope.coroutineLaunch {
+            val best = viewModel.bestStreamForPlay(streams) ?: return@coroutineLaunch
+            val playbackInfo = viewModel.resolveAutoPlayStreamForPlayback(
+                stream = best,
+                progressPercent = (resumePercent?.toDouble() ?: 0.0) * 100.0
+            )
+            if (playbackInfo != null) {
+                viewModel.persistBingeGroupForStream(best)
+                pendingRestoreOnResume = true
+                routePlayback(playbackInfo)
+                viewModel.onEvent(StreamScreenEvent.OnAutoPlayConsumed)
+            }
+        }
+    }
     val onFocusRestored = {
         restoreFocusedStream = false
         if (restoreSourceSelection) onSourceSelectionRestoreHandled()
@@ -490,7 +519,7 @@ fun StreamScreen(
         if (!cinemaPage) StreamBackdrop(
             backdrop = uiState.backdrop ?: uiState.poster,
             isLoading = uiState.isLoading,
-            modifier = if (streamHazeState != null && uiState.autoPlayDecided && !showOverlay) {
+            modifier = if (streamHazeState != null && uiState.autoPlayDecided && !showOverlay && !isTvFlavorBuild) {
                 Modifier.hazeSource(state = streamHazeState)
             } else {
                 Modifier
@@ -534,7 +563,8 @@ fun StreamScreen(
                 onRetry = { viewModel.onEvent(StreamScreenEvent.OnRetry) },
                 onMoreNeeded = { viewModel.expandFilteredStreamsIfNeeded() },
                 onSharedSelected = onSharedStreamSelected,
-                onSelected = onStreamSelected
+                onSelected = onStreamSelected,
+                onPlayNextBestSource = onPlayBestStream
             )
         } else {
             // Content overlay
@@ -554,6 +584,7 @@ fun StreamScreen(
                     runtime = uiState.runtime,
                     genres = uiState.genres,
                     year = uiState.year,
+                    centered = tall,
                     modifier = if (tall) Modifier.fillMaxWidth().fillMaxHeight(0.38f)
                         else Modifier.fillMaxWidth(0.4f).fillMaxHeight()
                 )
@@ -567,6 +598,8 @@ fun StreamScreen(
                     availableAddons = uiState.availableAddons,
                     sourceChips = uiState.sourceChips,
                     selectedAddonFilter = uiState.selectedAddonFilter,
+                    maxSizeMb = uiState.maxSizeMb,
+                    onPlayNextBestSource = onPlayBestStream,
                     showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
                     showAddonLogo = streamBadgeSettings.showAddonLogo,
                     badgePlacement = streamBadgeSettings.badgePlacement,
@@ -582,8 +615,9 @@ fun StreamScreen(
                     onRestoreFocusedStreamHandled = onFocusRestored,
                     onRetry = { viewModel.onEvent(StreamScreenEvent.OnRetry) },
                     onExpandStreams = { viewModel.expandFilteredStreamsIfNeeded() },
-                    hazeState = streamHazeState,
-                    modifier = if (tall) Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.62f)
+                    hazeState = if (isTvFlavorBuild) null else streamHazeState,
+                    portrait = tall,
+                    modifier = if (tall) Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.85f).fillMaxHeight(0.62f)
                         else Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.6f).fillMaxHeight()
                 )
             }
@@ -661,6 +695,8 @@ internal fun StreamBackdrop(
         animationSpec = tween(500),
         label = "backdrop_image_alpha"
     )
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val portraitBackdrop = config.screenHeightDp > config.screenWidthDp
 
     Box(modifier = modifier
         .fillMaxSize()
@@ -675,12 +711,16 @@ internal fun StreamBackdrop(
                     .fillMaxSize()
                     .graphicsLayer { alpha = imageAlpha },
                 contentScale = ContentScale.Crop,
-                alignment = Alignment.TopEnd
+                // Portrait: center the crop (TopEnd pushed the artwork
+                // off-frame, reading as a stretched image). Landscape
+                // keeps the right-anchored composition.
+                alignment = if (portraitBackdrop) Alignment.Center else Alignment.TopEnd
             )
         }
 
         StreamGradientLayer(
             bgColor = backgroundColor,
+            portrait = portraitBackdrop,
             modifier = Modifier.fillMaxSize()
         )
     }
@@ -689,24 +729,41 @@ internal fun StreamBackdrop(
 @Composable
 private fun StreamGradientLayer(
     bgColor: Color,
+    portrait: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
             .drawWithCache {
-                val combinedGradient = Brush.horizontalGradient(
-                    colorStops = arrayOf(
-                        0.0f to bgColor,
-                        0.15f to bgColor.copy(alpha = 0.85f),
-                        0.30f to bgColor.copy(alpha = 0.40f),
-                        0.50f to bgColor.copy(alpha = 0.15f),
-                        0.70f to bgColor.copy(alpha = 0.40f),
-                        0.85f to bgColor.copy(alpha = 0.85f),
-                        1.0f to bgColor
-                    ),
-                    startX = 0f,
-                    endX = size.width
-                )
+                // Landscape: horizontal bands shade both side panels.
+                // Portrait: shade only the bottom (source list legibility)
+                // — side bands crushed the artwork into a dark strip.
+                val combinedGradient = if (portrait) {
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.Transparent,
+                            0.45f to Color.Transparent,
+                            0.72f to bgColor.copy(alpha = 0.55f),
+                            1.0f to bgColor.copy(alpha = 0.94f)
+                        ),
+                        startY = 0f,
+                        endY = size.height
+                    )
+                } else {
+                    Brush.horizontalGradient(
+                        colorStops = arrayOf(
+                            0.0f to bgColor,
+                            0.15f to bgColor.copy(alpha = 0.85f),
+                            0.30f to bgColor.copy(alpha = 0.40f),
+                            0.50f to bgColor.copy(alpha = 0.15f),
+                            0.70f to bgColor.copy(alpha = 0.40f),
+                            0.85f to bgColor.copy(alpha = 0.85f),
+                            1.0f to bgColor
+                        ),
+                        startX = 0f,
+                        endX = size.width
+                    )
+                }
                 onDrawBehind {
                     drawRect(brush = combinedGradient)
                 }
@@ -725,6 +782,7 @@ private fun LeftContentSection(
     runtime: Int?,
     genres: String?,
     year: String?,
+    centered: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -742,8 +800,12 @@ private fun LeftContentSection(
         listOfNotNull(genres, year).joinToString(" • ")
     }
     Box(
-        modifier = modifier.padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xl),
-        contentAlignment = Alignment.CenterStart
+        modifier = if (centered) {
+            modifier.padding(horizontal = NuvioTheme.spacing.xl)
+        } else {
+            modifier.padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xl)
+        },
+        contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart
     ) {
         Column(
             verticalArrangement = Arrangement.Center,
@@ -835,6 +897,7 @@ private fun RightStreamSection(
     availableAddons: List<String>,
     sourceChips: List<SourceChipItem>,
     selectedAddonFilter: String?,
+    maxSizeMb: Long,
     showFileSizeBadges: Boolean,
     showAddonLogo: Boolean,
     badgePlacement: StreamBadgePlacement,
@@ -850,7 +913,9 @@ private fun RightStreamSection(
     onRestoreFocusedStreamHandled: () -> Unit,
     onRetry: () -> Unit,
     onExpandStreams: () -> Unit = {},
+    onPlayNextBestSource: ((List<Stream>) -> Unit)? = null,
     hazeState: HazeState?,
+    portrait: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isRtl = isRtlLayout()
@@ -868,7 +933,21 @@ private fun RightStreamSection(
             sourceChips.forEach { if (it.name !in this) add(it.name) }
         }
     }
-    val firstStreamKey = streams.firstOrNull()?.stableKey(0)
+    val context = LocalContext.current
+    var sourceFilters by remember { mutableStateOf(SourceFilterPreferences.load(context)) }
+    LaunchedEffect(sourceFilters) { SourceFilterPreferences.save(context, sourceFilters) }
+    val knownSources = remember { mutableMapOf<Stream, CinemaSource>() }
+    val allSources = remember(streams) { cinemaSources(streams, knownSources) }
+    val filtersActive = !sourceFilters.isDefault ||
+        !(sourceFilters.qualityDesc && sourceFilters.prefixDesc && sourceFilters.sizeDesc)
+    val displayedStreams = remember(allSources, streams, sourceFilters, filtersActive) {
+        if (filtersActive) {
+            allSources.applySourceFilters(sourceFilters).map { it.stream }
+        } else {
+            streams
+        }
+    }
+    val firstStreamKey = displayedStreams.firstOrNull()?.stableKey(0)
     val refreshFocusRequester = remember { FocusRequester() }
     val allFocusRequester = remember { FocusRequester() }
     val addonFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
@@ -942,7 +1021,12 @@ private fun RightStreamSection(
 
     Column(
         modifier = modifier
-            .padding(top = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.xxxl)
+            .padding(
+                top = NuvioTheme.spacing.xxxl,
+                start = if (portrait) NuvioTheme.spacing.xl else 0.dp,
+                end = if (portrait) NuvioTheme.spacing.xl else NuvioTheme.spacing.xxxl,
+                bottom = NuvioTheme.spacing.xxxl
+            )
     ) {
         androidx.compose.animation.AnimatedVisibility(
             visible = enter,
@@ -1023,6 +1107,29 @@ private fun RightStreamSection(
                     }
                 }
 
+                // Quality / prefix / size / language filter pills
+                if (streams.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier.padding(
+                            top = NuvioTheme.spacing.sm,
+                            bottom = NuvioTheme.spacing.sm
+                        )
+                    ) {
+                        SourceFilterPills(
+                            filters = sourceFilters,
+                            onFilters = {
+                                sourceFilters = it
+                                userMovedFromFirstResult = true
+                            },
+                            sources = allSources,
+                            maxSizeMb = maxSizeMb,
+                            onPlayNextBestSource = onPlayNextBestSource?.let { callback ->
+                                { callback(displayedStreams) }
+                            }
+                        )
+                    }
+                }
+
                 // Streams / loading / error / empty
                 Box(
                     modifier = Modifier
@@ -1040,12 +1147,12 @@ private fun RightStreamSection(
                                 onRetry = onRetry
                             )
                         }
-                        sharedStream == null && streams.isEmpty() -> {
+                        sharedStream == null && displayedStreams.isEmpty() -> {
                             EmptyState()
                         }
                         else -> {
                             StreamsList(
-                                streams = streams,
+                                streams = displayedStreams,
                                 sharedStream = sharedStream,
                                 partySource = partySource,
                                 onSharedStreamSelected = onSharedStreamSelected,
@@ -1647,7 +1754,7 @@ internal fun PlayerChoiceDialog(
         ) {
             Column(
                 modifier = Modifier
-                    .width(400.dp)
+                    .widthIn(max = 400.dp).fillMaxWidth()
                     .padding(NuvioTheme.spacing.xl),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {

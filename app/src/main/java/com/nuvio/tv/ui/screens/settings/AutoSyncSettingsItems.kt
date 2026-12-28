@@ -8,7 +8,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncPreferences
 
-/** AutoSync-owned settings rows; keeps AutoSync state out of NuvioTV PlayerSettingsDataStore. */
+/** AutoSync-owned settings rows; keeps AutoSync state out of MubiTV PlayerSettingsDataStore. */
 @Composable
 internal fun autoSyncSettingsItems(enabled: Boolean) {
     val context = LocalContext.current
@@ -28,6 +28,14 @@ internal fun autoSyncSettingsItems(enabled: Boolean) {
         val toleranceMs by AutoSyncPreferences.syncToleranceMs.collectAsStateWithLifecycle()
         val thorough by AutoSyncPreferences.aggressiveMode.collectAsStateWithLifecycle()
 
+        val toleranceLabels = mutableListOf<String>()
+        for (option in AutoSyncPreferences.syncToleranceOptionsMs) {
+            toleranceLabels += if (option > 0) {
+                stringResource(R.string.autosync_tolerance_value, option)
+            } else {
+                stringResource(R.string.autosync_tolerance_off)
+            }
+        }
         SliderSettingsItem(
             title = stringResource(R.string.autosync_tolerance_title),
             subtitle = stringResource(R.string.autosync_tolerance_description),
@@ -39,6 +47,7 @@ internal fun autoSyncSettingsItems(enabled: Boolean) {
                 stringResource(R.string.autosync_tolerance_off)
             },
             onValueChange = { AutoSyncPreferences.setSyncToleranceMs(context, it) },
+            optionLabels = toleranceLabels,
             enabled = enabled,
         )
 

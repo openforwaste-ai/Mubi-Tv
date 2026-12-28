@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.search
 
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -33,9 +34,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import com.nuvio.tv.data.local.RecentPosterEntry
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -141,7 +150,7 @@ private val SearchPoster = PosterCardStyle(
     width = 130.dp,
     height = 195.dp,
     cornerRadius = 11.dp,
-    focusedBorderWidth = 0.dp,
+    focusedBorderWidth = if (isTvFlavorBuild) 3.5.dp else 0.dp,
     focusedScale = 1f
 )
 
@@ -192,7 +201,8 @@ internal class CinemaSearchActions(
     val onRetry: () -> Unit,
     val onTopic: (CinemaTopic, String) -> Unit,
     val onForget: (String) -> Unit,
-    val onForgetAll: () -> Unit
+    val onForgetAll: () -> Unit,
+    val onOpenPoster: (RecentPosterEntry) -> Unit = {}
 )
 
 /**
@@ -253,6 +263,7 @@ internal fun CinemaSearchPage(
         topics.genres.isNotEmpty() -> "genre:${topics.genres.first().genre}"
         topics.moods.isNotEmpty() -> "mood:${topics.moods.first().name}"
         else -> state.recentSearches.firstOrNull()?.let { "recent:$it" }
+            ?: state.recentPosters.firstOrNull()?.let { "poster:${it.source}:${it.id}" }
     }
     fun enterResults(): Boolean {
         if (searching) act.onEnterResults()
@@ -356,7 +367,7 @@ internal fun CinemaSearchPage(
                         )
                     } else {
                         browse(
-                            topics, state.recentSearches, ::requester,
+                            topics, state.recentSearches, state.recentPosters, ::requester,
                             onRow = { row -> scrollTo.floatValue = if (row < 1) 0f else row * SearchSize.BROWSE_ROW - 39.5f },
                             away = { away.value },
                             toKeys = ::backToKeys,
@@ -465,7 +476,7 @@ private fun QueryLine(
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions { keyboard?.hide(); onDone() },
                 modifier = Modifier
-                    .width(820.dp)
+                    .widthIn(max = 820.dp).fillMaxWidth()
                     .focusRequester(requester)
                     .onFocusChanged {
                         if (it.isFocused) entered = true else if (entered) onDone()
@@ -747,6 +758,7 @@ private fun WordKey(
 private fun LazyListScope.browse(
     topics: CinemaTopics,
     recent: List<String>,
+    posters: List<RecentPosterEntry>,
     requester: (String) -> FocusRequester,
     onRow: (Int) -> Unit,
     away: () -> Float,
@@ -765,6 +777,88 @@ private fun LazyListScope.browse(
         )
     }
     var row = 0
+    if (recent.isNotEmpty()) {
+        val index = row++
+        item(key = "browse_recent", contentType = "recent") {
+            var menuForQuery by remember { mutableStateOf<String?>(null) }
+            BrowseRow(stringResource(R.string.search_recent_title), 90.dp, { onRow(index) }, gap = 10.dp) {
+                itemsIndexed(recent, key = { _, text -> text }) { position, text ->
+                    Box {
+                        Pill(
+                            text = buildAnnotatedString { append(text) },
+                            requester = requester("recent:$text"),
+                            onClick = { act().onPick(text) },
+                            // Long-press offers explicit delete actions
+                            // instead of deleting immediately.
+                            onHold = { menuForQuery = text },
+                            modifier = if (position == 0) Modifier.onMove(startKey(), toKeys) else Modifier
+                        )
+                        DropdownMenu(
+                            expanded = menuForQuery == text,
+                            onDismissRequest = { menuForQuery = null }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_delete)) },
+                                onClick = {
+                                    menuForQuery = null
+                                    act().onForget(text)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.search_recent_clear)) },
+                                onClick = {
+                                    menuForQuery = null
+                                    act().onForgetAll()
+                                }
+                            )
+                        }
+                    }
+                }
+                item(key = "\u0000clear") {
+                    Pill(
+                        text = stringResource(R.string.search_recent_clear).let { buildAnnotatedString { append(it) } },
+                        requester = requester("recent:\u0000clear"),
+                        onClick = { toKeys(); act().onForgetAll() },
+                        icon = null
+                    )
+                }
+            }
+        }
+    }
+    if (posters.isNotEmpty()) {
+        val index = row++
+        item(key = "browse_recent_posters", contentType = "recent_posters") {
+            BrowseRow(stringResource(R.string.search_recent_posters_title), 112.dp, { onRow(index) }, gap = 10.dp) {
+                itemsIndexed(posters, key = { _, entry -> "poster:${entry.source}:${entry.id}" }) { position, entry ->
+                    var posterFocused by remember(entry.source, entry.id) { mutableStateOf(false) }
+                    Box(
+                        Modifier.width(66.dp).height(99.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF26262B))
+                            .focusRequester(requester("poster:${entry.source}:${entry.id}"))
+                            .onFocusChanged { posterFocused = it.isFocused }
+                            .focusable()
+                            .clickable { act().onOpenPoster(entry) }
+                            .then(
+                                if (posterFocused) {
+                                    Modifier.border(if (isTvFlavorBuild) 3.dp else 2.dp, Color.White, RoundedCornerShape(8.dp))
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .then(if (position == 0 && recent.isEmpty()) Modifier.onMove(startKey(), toKeys) else Modifier)
+                    ) {
+                        AsyncImage(
+                            model = entry.posterUrl,
+                            contentDescription = entry.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
+        }
+    }
     if (topics.genres.isNotEmpty()) {
         val index = row++
         item(key = "browse_genres", contentType = "tiles") {
@@ -794,30 +888,6 @@ private fun LazyListScope.browse(
                         onClick = { onTopic(key, topic, topic.genre) },
                         requester = requester(key),
                         modifier = if (position == 0) Modifier.onMove(startKey(), toKeys) else Modifier
-                    )
-                }
-            }
-        }
-    }
-    if (recent.isNotEmpty()) {
-        val index = row
-        item(key = "browse_recent", contentType = "recent") {
-            BrowseRow(stringResource(R.string.search_recent_title), 90.dp, { onRow(index) }, gap = 10.dp) {
-                itemsIndexed(recent, key = { _, text -> text }) { position, text ->
-                    Pill(
-                        text = buildAnnotatedString { append(text) },
-                        requester = requester("recent:$text"),
-                        onClick = { act().onPick(text) },
-                        onHold = { act().onForget(text) },
-                        modifier = if (position == 0) Modifier.onMove(startKey(), toKeys) else Modifier
-                    )
-                }
-                item(key = "\u0000clear") {
-                    Pill(
-                        text = stringResource(R.string.search_recent_clear).let { buildAnnotatedString { append(it) } },
-                        requester = requester("recent:\u0000clear"),
-                        onClick = { toKeys(); act().onForgetAll() },
-                        icon = null
                     )
                 }
             }
@@ -1066,7 +1136,7 @@ private fun Filters(
     toKeys: () -> Boolean
 ) {
     Row(
-        Modifier.width(960.dp).height(SearchSize.FILTERS_ROW.dp).padding(horizontal = CinemaTokens.SideMargin),
+        Modifier.widthIn(max = 960.dp).fillMaxWidth().height(SearchSize.FILTERS_ROW.dp).padding(horizontal = CinemaTokens.SideMargin),
         horizontalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         val rule = Modifier.padding(top = 19.dp).weight(1f).height(1.dp).background(Hairline)

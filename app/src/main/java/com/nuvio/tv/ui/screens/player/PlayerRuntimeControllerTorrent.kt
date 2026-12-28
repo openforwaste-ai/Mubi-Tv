@@ -178,6 +178,10 @@ internal fun PlayerRuntimeController.launchTorrentSourceStream(
     loadSavedProgress: Boolean
 ) {
     torrentStreamJob?.cancel()
+    // Arm the startup watchdog before awaiting torrent metadata, for
+    // the same reason as the initial-launch path: the normal
+    // scheduling point only runs once metadata has arrived.
+    scheduleSourceStartupTimeout()
     torrentStreamJob = scope.launch {
         try {
             observeTorrentState()
