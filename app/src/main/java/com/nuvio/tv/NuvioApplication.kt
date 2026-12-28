@@ -39,9 +39,6 @@ import com.nuvio.tv.core.network.IPv4FirstDns
 import com.nuvio.tv.core.network.NoDelaySocketFactory
 import com.nuvio.tv.core.network.imageConnectivityChecker
 import com.nuvio.tv.data.local.AddonPreferences
-import com.nuvio.tv.data.repository.CatalogCrawlerJobService
-import com.nuvio.tv.data.repository.CatalogHealthCrawler
-import com.nuvio.tv.data.repository.ServerHealthStore
 import com.nuvio.tv.data.local.ImagePerformancePreferences
 import com.nuvio.tv.data.local.SentrySettingsDataStore
 import com.nuvio.tv.data.mediaserver.DefaultServerSeed
@@ -76,7 +73,6 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var plexArtworkSigner: Lazy<PlexArtworkSigner>
     @Inject lateinit var siloArtworkRefresher: Lazy<SiloArtworkRefresher>
     @Inject lateinit var homeCatalogPrefetcher: Lazy<HomeCatalogPrefetcher>
-    @Inject lateinit var catalogHealthCrawler: Lazy<CatalogHealthCrawler>
     @Inject lateinit var pluginManager: com.nuvio.tv.core.plugin.PluginManager
     @Inject lateinit var addonPreferences: AddonPreferences
     @Inject lateinit var serverRepository: ServerRepository
@@ -222,17 +218,6 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
                 if (activity is MainActivity) {
                     appStartupScope.launch { homeCatalogPrefetcher.get().startIfNeeded() }
-                    appStartupScope.launch {
-                        ServerHealthStore.initialize(this@NuvioApplication)
-                        ServerHealthStore.importMasterIfNeeded(this@NuvioApplication)
-                    }
-                    if (isMobileTestBuild) {
-                        // System-scheduled background bursts keep server
-                        // research progressing even when the app is swiped
-                        // away; the foreground loop covers app-open time.
-                        CatalogCrawlerJobService.schedule(this@NuvioApplication)
-                        appStartupScope.launch { catalogHealthCrawler.get().start() }
-                    }
                     appStartupScope.launch { serverUserStateProjection.get().start() }
                 }
             }

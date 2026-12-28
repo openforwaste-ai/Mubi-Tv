@@ -32,8 +32,6 @@ import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_MULTI_LABEL
 import com.nuvio.tv.core.player.WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.core.player.streamSizeBytesOrNull
-import com.nuvio.tv.data.repository.StreamSourceHealth
-import com.nuvio.tv.data.repository.ServerHealthStore
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.StreamDebridCacheState
 
@@ -321,21 +319,7 @@ internal fun CinemaSource.serverSpeedScore(warmedTorrentHashes: Set<String>): In
     if (!warmed && stream.isTorrent()) {
         score += (seeders ?: 0).coerceIn(0, 200) / 10
     }
-    val failures = StreamSourceHealth.consecutiveFailures(stream.addonName)
-    score -= failures * 12
-    val latency = StreamSourceHealth.latencyMs(stream.addonName)
-    if (latency != null) {
-        score += when {
-            latency < 700.0 -> 12
-            latency < 2_000.0 -> 6
-            latency < 5_000.0 -> 0
-            else -> -10
-        }
-    }
     if (height in 1..479) score -= 25
-    // Per-server memory: fast + recently verified lifts, failure
-    // streaks/dead servers sink (see ServerHealthStore).
-    score += ServerHealthStore.scoreAdjustment(ServerHealthStore.serverKey(stream))
     return score
 }
 
@@ -348,9 +332,6 @@ internal fun CinemaSource.serverSpeedScore(warmedTorrentHashes: Set<String>): In
  */
 internal fun CinemaSource.isFastLoadConfident(warmedTorrentHashes: Set<String>): Boolean {
     val stream = this.stream
-    if (ServerHealthStore.isDead(ServerHealthStore.serverKey(stream))) return false
-    val failures = StreamSourceHealth.consecutiveFailures(stream.addonName)
-    if (failures >= 3) return false
     val hash = stream.getEffectiveInfoHash()?.lowercase()
     val warmed = hash != null && hash in warmedTorrentHashes
     val withinCeiling = sizeBytes?.let { size ->
@@ -359,10 +340,9 @@ internal fun CinemaSource.isFastLoadConfident(warmedTorrentHashes: Set<String>):
     return when {
         stream.debridCacheStatus?.state == StreamDebridCacheState.CACHED -> true
         warmed -> withinCeiling
-        stream.isTorrent() -> withinCeiling && failures == 0 &&
-            (ServerHealthStore.isVerifiedOk(ServerHealthStore.serverKey(stream)) || (seeders ?: 0) >= 100)
+        stream.isTorrent() -> withinCeiling && (seeders ?: 0) >= 100
         stream.isUsenet() || stream.serverTarget != null -> withinCeiling
-        else -> failures == 0
+        else -> true
     }
 }
 
@@ -397,11 +377,6 @@ internal fun curateServers(
     fun effectiveScore(source: CinemaSource): Int {
         var score = source.serverSpeedScore(warmedTorrentHashes) -
             titleMismatchPenalty(source.stream, titleTokens)
-        // The server that successfully played this exact title before
-        // goes first next time (per-title last-good memory).
-        if (ServerHealthStore.isTitleGood(title, ServerHealthStore.serverKey(source.stream))) {
-            score += 50
-        }
         return score
     }
     if (sources.isEmpty()) return ServerCuration(emptyList(), emptyList(), emptyMap(), emptyList())
@@ -414,12 +389,7 @@ internal fun curateServers(
         }
     }
     val ranked = byId.values.sortedByDescending { effectiveScore(it) }
-    // Dead servers (repeated play/probe failures over time) are
-    // removed from every curated list unless that empties the pool.
-    val alive = ranked.filterNot {
-        ServerHealthStore.isDead(ServerHealthStore.serverKey(it.stream))
-    }
-    val ordered = if (alive.isNotEmpty()) alive else ranked
+    val ordered = ranked
     val numberByKey = ordered.mapIndexed { index, source -> source.key to index + 1 }.toMap()
     val hdPool = ordered.filter { it.height >= 720 }
     val hdConfident = hdPool.filter { it.isFastLoadConfident(warmedTorrentHashes) }

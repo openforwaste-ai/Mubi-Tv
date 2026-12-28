@@ -23,7 +23,6 @@ import com.nuvio.tv.core.player.streamSizeBytesOrNull
 import com.nuvio.tv.core.player.isTrailerOrSampleLike
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.core.streams.StreamRankingFacts
-import com.nuvio.tv.data.repository.ServerHealthStore
 import com.nuvio.tv.core.player.matchesAutoPlayRegex
 import com.nuvio.tv.core.player.filterByStreamConstraints
 import com.nuvio.tv.core.player.matchesStreamConstraints
@@ -162,15 +161,6 @@ private fun Stream.isReadyForDebridPreparation(): Boolean =
 
 internal fun PlayerRuntimeController.showSourcesPanel() {
     syncWarmedTorrentHashes()
-    // 4-hourly server verification (no-op when not due): registers this
-    // pool's servers and probes the most-used ones in the background,
-    // so FastLoad/Standard ordering learns which servers actually work.
-    ServerHealthStore.maybeRunPeriodicCheck(
-        context = context,
-        scope = scope,
-        warmedProvider = { torrentService.warmedInfoHashesSnapshot() },
-        pool = _uiState.value.sourceAllStreams
-    )
     _uiState.update {
         it.copy(
             showSourcesPanel = true,
@@ -341,14 +331,8 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
                             sourceStreamsError = null
                         )
                     }
-                    // Instant verification burst for this title's servers
-                    // (seconds, not hours): FastLoad ordering learns from
-                    // real probe outcomes right after the pool loads.
-                    ServerHealthStore.probePoolBurst(
-                        scope = scope,
-                        warmedProvider = { torrentService.warmedInfoHashesSnapshot() },
-                        streams = _uiState.value.sourceAllStreams
-                    )
+                    // Warm the best candidate per priority language so
+                    // a later audio-language tap hits a ready file.
                     warmPriorityLanguageCandidates(_uiState.value.sourceAllStreams)
                     launchSourceDebridPreparationIfNeeded(
                         launched = debridPreparationLaunched,
@@ -1028,7 +1012,6 @@ internal fun PlayerRuntimeController.warmPriorityLanguageCandidates(pool: List<S
                 if (hash in warmed || hash in priorityWarmAttemptedHashes) return@filter false
                 // Debrid-cached files need no metadata warm.
                 if (stream.debridCacheStatus?.state == StreamDebridCacheState.CACHED) return@filter false
-                if (ServerHealthStore.isDead(ServerHealthStore.serverKey(stream))) return@filter false
                 val size = stream.streamSizeBytesOrNull()
                 if (size != null && size > ceilingBytes) return@filter false
                 langRank(stream, code) > 0

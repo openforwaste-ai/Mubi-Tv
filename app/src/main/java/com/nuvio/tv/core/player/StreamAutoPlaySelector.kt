@@ -83,7 +83,15 @@ internal fun Stream.matchesStreamConstraints(maxQuality: String, maxSizeMb: Long
     if (quality != null && quality > capQuality) return false
     if (maxSizeMb > 0) {
         val size = streamSizeBytesOrNull()
-        if (size != null && size > maxSizeMb * 1024L * 1024L) return false
+        // Quality first: the size cap is a soft preference (ranking
+        // still prefers within-cap files at the same resolution), so
+        // it must never hard-exclude a whole resolution tier -- real
+        // 1080p releases are routinely 3-6 GB, and a hard 2560 MB cap
+        // silently forced 720p/566p/360p picks while better servers
+        // sat filtered out. Floor the hard limit at the warmed
+        // exemption ceiling.
+        val effectiveCapMb = maxOf(maxSizeMb, WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB)
+        if (size != null && size > effectiveCapMb * 1024L * 1024L) return false
     }
     return true
 }
@@ -1117,13 +1125,23 @@ object StreamAutoPlaySelector {
         return when (mode) {
             StreamAutoPlayMode.MANUAL -> null
             StreamAutoPlayMode.FIRST_STREAM -> {
-                if (preferDirectOverTorrentOnly) {
-                    selectionPool.firstOrNull { isPlayable(it) && it.isWarmedTorrent(warmedInfoHashes) }
-                        ?: selectionPool.firstOrNull { isPlayable(it) && !it.isTorrent() }
-                        ?: selectionPool.firstOrNull { isPlayable(it) }
-                } else {
-                    selectionPool.firstOrNull { isPlayable(it) }
-                }
+                // Ranked like REGEX_MATCH (resolution first, then
+                // warmed/cached readiness) instead of first-arrived:
+                // arrival order is addon speed, not quality, and used
+                // to start 360p/566p web streams while a ready 1080p
+                // sat later in the pool.
+                val playable = selectionPool.filter { isPlayable(it) }
+                playable
+                    .mapIndexed { index, stream -> stream.toBestMatchCandidate(index, maxSizeMb) }
+                    .minWithOrNull(
+                        bestMatchComparatorFor(
+                            audioLanguages,
+                            originalAudioLanguage,
+                            warmedInfoHashes,
+                            warmedBeforeSizeLimit = preferDirectOverTorrentOnly
+                        )
+                    )?.stream
+                    ?: playable.firstOrNull()
             }
             StreamAutoPlayMode.REGEX_MATCH -> {
                 // Regex compilation, lookahead-exclusion extraction and the
@@ -1155,19 +1173,32 @@ object StreamAutoPlaySelector {
                 val pairRanking = Comparator<Pair<BestMatchCandidate, Boolean>> { left, right ->
                     ranking.compare(left.first, right.first)
                 }
-                // Direct-first (test build): within the regex-matching
-                // group -- and within the overall pool when nothing
-                // matches -- the best direct stream beats every
-                // torrent-only stream; torrents are the last resort.
-                fun pickBest(candidates: List<Pair<BestMatchCandidate, Boolean>>): Stream? {
-                    val pool = if (preferDirectOverTorrentOnly) {
-                        candidates.filter {
-                            !it.first.stream.isTorrent() || it.first.stream.isWarmedTorrent(warmedInfoHashes)
-                        }.ifEmpty { candidates }
-                    } else {
-                        candidates
+                // Quality first, readiness breaks ties: the ranking
+                // leads with resolution, so a 1080p torrent beats a
+                // 720p/566p/360p direct stream. The old direct-first
+                // pool filter excluded every non-warmed torrent
+                // (debrid-cached 1080p included) and forced those
+                // low-resolution picks while better servers sat in
+                // the pool. Readiness still matters at equal
+                // resolution: among same-height candidates prefer
+                // direct links, warmed torrents and debrid-cached
+                // files (no metadata wait) over cold torrents.
+                fun pickBestPair(
+                    candidates: List<Pair<BestMatchCandidate, Boolean>>
+                ): Pair<BestMatchCandidate, Boolean>? {
+                    if (candidates.isEmpty()) return null
+                    val bestOverall = candidates.minWithOrNull(pairRanking) ?: return null
+                    if (!preferDirectOverTorrentOnly) return bestOverall
+                    val ready = candidates.filter {
+                        val s = it.first.stream
+                        !s.isTorrent() || s.isWarmedTorrent(warmedInfoHashes) || s.isDebridCached()
                     }
-                    return pool.minWithOrNull(pairRanking)?.first?.stream
+                    val bestReady = ready.minWithOrNull(pairRanking) ?: return bestOverall
+                    return if (bestReady.first.effectiveResolution >= bestOverall.first.effectiveResolution) {
+                        bestReady
+                    } else {
+                        bestOverall
+                    }
                 }
                 // Test build: a warmed torrent competes in the regex
                 // group even when its sparse labels miss the pattern.
@@ -1191,7 +1222,19 @@ object StreamAutoPlaySelector {
                 } else {
                     regexMatches
                 }
-                pickBest(regexGroup) ?: pickBest(rankedMatches)
+                val groupPick = pickBestPair(regexGroup)
+                val overallPick = pickBestPair(rankedMatches)
+                // The regex group only wins when it reaches the same
+                // resolution as the overall best -- a matching 720p
+                // must not bury a non-matching 1080p.
+                val chosen = if (groupPick != null &&
+                    (overallPick == null || groupPick.first.effectiveResolution >= overallPick.first.effectiveResolution)
+                ) {
+                    groupPick
+                } else {
+                    overallPick
+                }
+                chosen?.first?.stream
             }
 
         }

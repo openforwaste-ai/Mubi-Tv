@@ -106,9 +106,9 @@ internal fun StreamSourcesSidePanel(
     // Standard <= 25 fastest-first, More-languages verified-only in
     // per-language groups). Off (classic player) the raw pool keeps
     // its user filters.
-    // Probe verdicts land in ServerHealthStore without touching the
-    // warmed set, so re-curate periodically while the panel is open
-    // or verified servers would never promote into FastLoad here.
+    // Warming verdicts can land without a pool emission, so re-curate
+    // periodically while the panel is open or newly warmed servers
+    // would never promote into FastLoad here.
     var curationTick by remember { mutableStateOf(0) }
     LaunchedEffect(uiState.showSourcesPanel) {
         if (uiState.showSourcesPanel) {

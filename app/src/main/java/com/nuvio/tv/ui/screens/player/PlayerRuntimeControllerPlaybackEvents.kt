@@ -24,8 +24,6 @@ import com.nuvio.tv.data.local.VodCacheKeyRegistry
 import com.nuvio.tv.data.local.NightMode
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.ui.mobile.isMobileTestBuild
-import com.nuvio.tv.data.repository.StreamSourceHealth
-import com.nuvio.tv.data.repository.ServerHealthStore
 import com.nuvio.tv.data.repository.PlaybackIssueErrorInput
 import com.nuvio.tv.data.repository.PlaybackIssuePlaybackSettingsInput
 import com.nuvio.tv.data.repository.PlaybackIssueReportInput
@@ -416,19 +414,6 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                                         "currentPositionMs=$pos durationMs=$playerDuration engine=MPV " +
                                         "host=${currentStreamUrl.safePlaybackEventsHost()}"
                                 )
-                                if (isMobileTestBuild && !playHealthRecorded) {
-                                    playHealthRecorded = true
-                                    StreamSourceHealth.initialize(context)
-                                    StreamSourceHealth.record(
-                                        currentAddonName.orEmpty(),
-                                        clickToFirstFrameMs.coerceAtLeast(0L),
-                                        true
-                                    )
-                                    StreamSourceHealth.recordPlaySuccess(
-                                        contentId?.takeIf { it.isNotBlank() } ?: currentVideoId,
-                                        currentAddonName.orEmpty()
-                                    )
-                                }
                                 finishLoadingDiagnostics("mpv_first_frame_ready")
                                 if (_uiState.value.postPlayDismissedForCurrentEpisode) {
                                     _uiState.update { it.copy(postPlayDismissedForCurrentEpisode = false) }
@@ -565,44 +550,6 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     )
                 }
                 checkExoPlaybackOverrun(player, pos, playerDuration)
-                // Heartbeat: user playback is active right now, so the
-                // background catalog verifier pauses until ticks stop.
-                ServerHealthStore.lastPlaybackAtMs = System.currentTimeMillis()
-                // Test build: a source that actually reached playback
-                // earns a success in the shared health memory (with
-                // its real click-to-first-frame time), which orders
-                // future searches -- ClipBox's last-good-server memory.
-                if (isMobileTestBuild && !playHealthRecorded && hasRenderedFirstFrame) {
-                    playHealthRecorded = true
-                    val clickToFirstFrameMs = launchStartedAtElapsedMs
-                        ?.let { (android.os.SystemClock.elapsedRealtime() - it).coerceAtLeast(0L) }
-                        ?: 0L
-                    StreamSourceHealth.initialize(context)
-                    StreamSourceHealth.record(
-                        currentAddonName.orEmpty(),
-                        clickToFirstFrameMs,
-                        true
-                    )
-                    StreamSourceHealth.recordPlaySuccess(
-                        contentId?.takeIf { it.isNotBlank() } ?: currentVideoId,
-                        currentAddonName.orEmpty()
-                    )
-                    ServerHealthStore.initialize(context)
-                    ServerHealthStore.recordPlaySuccess(
-                        key = ServerHealthStore.serverKey(
-                            addonName = currentAddonName,
-                            infoHash = _uiState.value.currentStreamInfoHash,
-                            fileIdx = _uiState.value.currentStreamFileIdx,
-                            url = _uiState.value.currentStreamUrl
-                        ),
-                        addonName = currentAddonName.orEmpty(),
-                        latencyMs = clickToFirstFrameMs,
-                        url = _uiState.value.currentStreamUrl,
-                        infoHash = _uiState.value.currentStreamInfoHash,
-                        fileIdx = _uiState.value.currentStreamFileIdx,
-                        titleKey = _uiState.value.title
-                    )
-                }
 
                 if (player.isPlaying) {
                     val now = System.currentTimeMillis()
