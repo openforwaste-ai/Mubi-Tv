@@ -309,7 +309,6 @@ fun PlayerScreen(
     val chaptersFocusRequester = remember { FocusRequester() }
     val subtitleSyncFocusRequester = remember { FocusRequester() }
     val streamsFocusRequester = remember { FocusRequester() }
-    val sourceStreamsFocusRequester = remember { FocusRequester() }
     val skipIntroFocusRequester = remember { FocusRequester() }
     val streamInfoFocusRequester = remember { FocusRequester() }
     val postPlayRecommendationFocusRequester = remember { FocusRequester() }
@@ -989,13 +988,6 @@ fun PlayerScreen(
                         postPlayRecommendationState.isVisible ||
                         uiState.error != null
                 if (panelOrDialogOpen) return@onKeyEvent false
-                // TV builds use the custom touch player, which handles D-pad keys itself.
-                if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && keyEvent.nativeKeyEvent.keyCode in intArrayOf(
-                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-                        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER
-                    )) return@onKeyEvent false
-
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_UP) {
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT,
@@ -2363,7 +2355,6 @@ fun PlayerScreen(
                 StreamSourcesSidePanel(
                     uiState = uiState,
                     currentFilename = viewModel.playerStreamFilename(),
-                    streamsFocusRequester = sourceStreamsFocusRequester,
                     onClose = {
                         if (uiState.currentStreamUrl.isNullOrBlank()) {
                             exitPlayer()
@@ -2376,7 +2367,7 @@ fun PlayerScreen(
                     onStreamSelected = { viewModel.onEvent(PlayerEvent.OnSourceStreamSelected(it)) },
                     onExpandStreams = { viewModel.controller.expandSourceFilteredStreamsIfNeeded() },
                     onPlayNextBestSource = { viewModel.onEvent(PlayerEvent.OnForgetRememberedStream) },
-                    showServerTabs = useCustomPlayer && !com.nuvio.tv.ui.mobile.isTvFlavorBuild,
+                    showServerTabs = useCustomPlayer,
                     modifier = if (touchWindowed) Modifier.align(Alignment.BottomEnd)
                         else Modifier.align(Alignment.CenterEnd)
                 )

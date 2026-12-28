@@ -78,20 +78,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.nuvio.tv.domain.model.Video
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.focusable
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.input.key.type
-import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 import com.nuvio.tv.ui.mobile.isPipFlavorBuild
 import com.nuvio.tv.ui.mobile.TouchUiBridge
 import com.nuvio.tv.ui.mobile.PipGlyph
@@ -105,7 +96,6 @@ import com.nuvio.tv.core.diagnostics.SessionRecorder
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.ui.screens.detail.formatReleaseDate
 import com.nuvio.tv.ui.screens.stream.CinemaSource
-import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -116,10 +106,8 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import com.nuvio.tv.ui.components.tvKeyClick
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -153,27 +141,20 @@ private fun wallClockEndsIn(remainingMs: Long, speed: Float): String {
 private fun SeekCircleButton(
     label: String,
     compact: Boolean,
-    tvBuild: Boolean = false,
     onClick: () -> Unit
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val hot = tvBuild && focused
-    val scale by animateFloatAsState(if (hot) 1.15f else 1f, tween(120), label = "seekCircleScale")
     val controlsScale = com.nuvio.tv.ui.mobile.LocalPlayerControlsScale.current.coerceIn(0.7f, 2.0f)
     val iconScale = 1f + (controlsScale - 1f) * 0.45f
     Box(
         Modifier
             .size((if (compact) 48.dp else 56.dp) * controlsScale)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
-            .background(if (hot) Color.White else Color(0xCC000000))
-            .border(if (hot) 2.dp else 1.dp, if (hot) Color.Black else Color.White.copy(alpha = 0.22f), CircleShape)
-            .onFocusChanged { focused = it.isFocused }
-            .then(if (tvBuild) Modifier.tvKeyClick(onClick = onClick) else Modifier)
+            .background(Color(0xCC000000))
+            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = if (hot) Color.Black else Color.White, fontSize = (if (compact) 11.sp else 13.sp) * iconScale, fontWeight = if (hot) FontWeight.Bold else FontWeight.SemiBold)
+        Text(label, color = Color.White, fontSize = (if (compact) 11.sp else 13.sp) * iconScale, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -184,27 +165,16 @@ private fun RoundIconButton(
     desc: String,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
-    tvBuild: Boolean = false,
     onClick: () -> Unit
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val hot = tvBuild && focused && enabled
-    val scale by animateFloatAsState(if (hot) 1.15f else 1f, tween(120), label = "roundIconScale")
     val controlsScale = com.nuvio.tv.ui.mobile.LocalPlayerControlsScale.current.coerceIn(0.7f, 2.0f)
     val iconScale = 1f + (controlsScale - 1f) * 0.45f
-    val tint = when {
-        hot -> Color.Black
-        enabled -> Color.White
-        else -> Color.White.copy(alpha = 0.35f)
-    }
+    val tint = if (enabled) Color.White else Color.White.copy(alpha = 0.35f)
     Box(
         modifier
             .size(56.dp * controlsScale)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
-            .background(if (hot) Color.White else Color(0xCC000000))
-            .onFocusChanged { focused = it.isFocused }
-            .then(if (tvBuild) Modifier.tvKeyClick(enabled = enabled, onClick = onClick) else Modifier)
+            .background(Color(0xCC000000))
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -214,31 +184,24 @@ private fun RoundIconButton(
 
 /** Large outlined play/pause (the reference center button): white ring, dark fill. */
 @Composable
-private fun BigPlayPause(playing: Boolean, buttonSize: androidx.compose.ui.unit.Dp = 84.dp, modifier: Modifier = Modifier, tvBuild: Boolean = false, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val hot = tvBuild && focused
-    val scale by animateFloatAsState(if (hot) 1.12f else 1f, tween(120), label = "bigPlayScale")
-    val glyph = if (hot) Color.Black else Color.White
+private fun BigPlayPause(playing: Boolean, buttonSize: androidx.compose.ui.unit.Dp = 84.dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier.size(buttonSize)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
-            .background(if (hot) Color.White else Color(0x99000000))
-            .border(if (hot) 3.dp else 2.dp, if (hot) Color.Black else Color.White, CircleShape)
-            .onFocusChanged { focused = it.isFocused }
-            .then(if (tvBuild) Modifier.tvKeyClick(onClick = onClick) else Modifier)
+            .background(Color(0x99000000))
+            .border(2.dp, Color.White, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         if (playing) {
             Canvas(Modifier.size(buttonSize * 0.4f)) {
-                drawRect(glyph, Offset(size.width * 0.12f, 0f), Size(size.width * 0.28f, size.height))
-                drawRect(glyph, Offset(size.width * 0.60f, 0f), Size(size.width * 0.28f, size.height))
+                drawRect(Color.White, Offset(size.width * 0.12f, 0f), Size(size.width * 0.28f, size.height))
+                drawRect(Color.White, Offset(size.width * 0.60f, 0f), Size(size.width * 0.28f, size.height))
             }
         } else {
             Icon(
                 Icons.Filled.PlayArrow, "Play",
-                tint = glyph,
+                tint = Color.White,
                 modifier = Modifier.size(buttonSize * 0.48f)
             )
         }
@@ -346,32 +309,19 @@ private fun BarIcon(
     desc: String,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
-    tvBuild: Boolean = false,
     onClick: () -> Unit
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val hot = tvBuild && focused && enabled
-    val scale by animateFloatAsState(if (hot) 1.15f else 1f, tween(120), label = "barIconScale")
     val controlsScale = com.nuvio.tv.ui.mobile.LocalPlayerControlsScale.current.coerceIn(0.7f, 2.0f)
     val iconScale = 1f + (controlsScale - 1f) * 0.45f
     Box(
         modifier
             .size(48.dp * controlsScale)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .then(if (tvBuild) Modifier.clip(RoundedCornerShape(50)) else Modifier)
-            .background(if (hot) Color.White else Color.Transparent)
-            .onFocusChanged { focused = it.isFocused }
-            .then(if (tvBuild) Modifier.tvKeyClick(enabled = enabled, onClick = onClick) else Modifier)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             icon, desc,
-            tint = when {
-                hot -> Color.Black
-                enabled -> Color.White
-                else -> Color.White.copy(alpha = 0.38f)
-            },
+            tint = if (enabled) Color.White else Color.White.copy(alpha = 0.38f),
             modifier = Modifier.size(24.dp * iconScale)
         )
     }
@@ -554,23 +504,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var visible by remember { mutableStateOf(false) }
     var pipDialogResult by remember { mutableStateOf<PipEntryResult?>(null) }
-    // TV builds drive this touch chrome with D-pad/mouse instead of taps.
-    val tvBuild = isTvFlavorBuild
-    val rootFocusRequester = remember { FocusRequester() }
-    val playFocusRequester = remember { FocusRequester() }
-    val tvLockFocusRequester = remember { FocusRequester() }
-    var rootSelfFocused by remember { mutableStateOf(false) }
-    var rootHasFocus by remember { mutableStateOf(false) }
-    var rootChildFocused by remember { mutableStateOf(false) }
     var playerTopPx by remember { mutableFloatStateOf(0f) }
-    var seekBarFocused by remember { mutableStateOf(false) }
-    var episodesBtnFocused by remember { mutableStateOf(false) }
-    var backBtnFocused by remember { mutableStateOf(false) }
-    var speedChipFocused by remember { mutableStateOf(false) }
-    var skipPillFocused by remember { mutableStateOf(false) }
-    var skipIntroFocused by remember { mutableStateOf(false) }
-    var skipDismissFocused by remember { mutableStateOf(false) }
-    var showControlsForRemote by remember { mutableStateOf(false) }
     var drag by remember { mutableStateOf<Float?>(null) }
     var touches by remember { mutableIntStateOf(0) }
     var hudShow by remember { mutableStateOf(false) }
@@ -588,9 +522,9 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val compact = windowed || !isLandscape
     // ClipBox-style chrome (touch fullscreen only): server pill + icon
     // row up top, labelled Subtitles/Audio/Quality/Brightness buttons
-    // above the seekbar. TV and the compact portrait player keep the
-    // classic layout.
-    val clipLayout = !tvBuild && !compact
+    // above the seekbar. The compact portrait player keeps the classic
+    // layout.
+    val clipLayout = !compact
 
     // Video only: hide the status and navigation bars while the player is open.
     DisposableEffect(activity) {
@@ -657,8 +591,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val unlockProgress = remember { Animatable(0f) }
     val lockShakeX = remember { Animatable(0f) }
     val haptics = LocalHapticFeedback.current
-    var tvLockFocused by remember { mutableStateOf(false) }
-    var tvUnlockJob: kotlinx.coroutines.Job? by remember { mutableStateOf(null) }
     val unlockScope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(lockFlashTick) {
         if (lockFlashTick > 0) {
@@ -800,37 +732,12 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         }
     }
 
-    LaunchedEffect(visible, state.isPlaying, touches, drag != null, rootChildFocused, clipPopup) {
-        if (visible && state.isPlaying && drag == null && !rootChildFocused &&
+    LaunchedEffect(visible, state.isPlaying, touches, drag != null, clipPopup) {
+        if (visible && state.isPlaying && drag == null &&
             clipPopup == ClipPopup.None
         ) {
             delay(4000)
             visible = false
-        }
-    }
-    // TV builds: anchor focus on the root so remote keys always land here,
-    // and move focus to play whenever the controls are shown by remote or
-    // a settings panel closes.
-    LaunchedEffect(Unit) {
-        if (tvBuild) runCatching { rootFocusRequester.requestFocus() }
-    }
-    LaunchedEffect(visible) {
-        if (tvBuild && visible && showControlsForRemote) {
-            showControlsForRemote = false
-            playFocusRequester.requestFocusAfterFrames()
-        }
-    }
-    LaunchedEffect(panelOpen) {
-        if (tvBuild && !panelOpen && visible && !rootChildFocused) {
-            playFocusRequester.requestFocusAfterFrames()
-        }
-    }
-    // TV focus containment: if focus ever leaves the player chrome while
-    // the controls are shown (edge escape), pull it straight back to Play
-    // so the pointer can never vanish or freeze.
-    LaunchedEffect(visible, rootHasFocus, panelOpen) {
-        if (tvBuild && visible && !rootHasFocus && !panelOpen) {
-            runCatching { playFocusRequester.requestFocus() }
         }
     }
     fun send(event: PlayerEvent) {
@@ -855,10 +762,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     }
 
     val locked = state.controlsLocked
-    // TV locked player: park remote focus on the centre lock circle so an
-    // OK-hold can run the same 3-2-1 unlock countdown as the touch hold.
     LaunchedEffect(locked) {
-        if (tvBuild && locked) runCatching { tvLockFocusRequester.requestFocusAfterFrames() }
         if (!locked && unlockProgress.value > 0f) unlockProgress.snapTo(0f)
     }
     val skipMs = state.skipButtonSeconds.coerceIn(5, 300) * 1000L
@@ -954,59 +858,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
 
     Box(
         modifier
-            .then(
-                if (tvBuild) Modifier
-                    .focusGroup()
-                    .focusRequester(rootFocusRequester)
-                    .focusable()
-                    .onFocusChanged { focusState ->
-                        rootHasFocus = focusState.hasFocus
-                        rootSelfFocused = focusState.isFocused
-                        rootChildFocused = focusState.hasFocus && !focusState.isFocused
-                        if (focusState.hasFocus) touches++
-                    }
-                    .onPreviewKeyEvent { event ->
-                        // Any remote press while the chrome is up resets the
-                        // auto-hide timer (arrow navigation alone must not
-                        // let the controls vanish mid-browse).
-                        if (event.type == KeyEventType.KeyDown && visible) touches++
-                        when {
-                            event.type != KeyEventType.KeyDown -> false
-                            event.key == Key.Back -> false
-                            state.showSubtitleDelayOverlay -> false
-                            !visible -> {
-                                if (locked) {
-                                    // Locked on TV: stay locked and park focus
-                                    // on the centre lock circle (hold OK to
-                                    // run the unlock countdown).
-                                    runCatching { tvLockFocusRequester.requestFocus() }
-                                } else {
-                                    visible = true
-                                    showControlsForRemote = true
-                                }
-                                touches++
-                                true
-                            }
-                            // Focus fell back to the root itself (escaped past
-                            // an edge control): arrows pull it back onto Play
-                            // so the pointer never vanishes; OK toggles play.
-                            rootSelfFocused && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight || event.key == Key.DirectionUp || event.key == Key.DirectionDown) -> {
-                                runCatching { playFocusRequester.requestFocus() }
-                                true
-                            }
-                            rootSelfFocused && (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
-                                send(PlayerEvent.OnPlayPause)
-                                true
-                            }
-                            // NOTE: no CENTER branch for focused children — a
-                            // focused control must receive its own OK press
-                            // (tvKeyClick/clickable) instead of focus being
-                            // stolen back to play.
-                            else -> false
-                        }
-                    }
-                else Modifier
-            )
             .onGloballyPositioned { playerTopPx = it.positionInWindow().y }
             .pointerInput(locked) {
                 detectTapGestures(
@@ -1040,9 +891,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 var verticalSwipeEnabled = true
                 detectVerticalDragGestures(
                     onDragStart = { start ->
-                        verticalSwipeEnabled = if (tvBuild) {
-                            true
-                        } else if (windowed) {
+                        verticalSwipeEnabled = if (windowed) {
                             // Half-screen (windowed) player: the dead zones are
                             // the top/bottom 10% of the SCREEN (where system
                             // gesture navigation lives), mapped into this box —
@@ -1103,7 +952,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 .padding(end = 20.dp, bottom = if (visible) 192.dp else 24.dp)
         )
         if (!visible) {
-            if (locked && (lockFlashShow || unlockProgress.value > 0f || tvBuild)) {
+            if (locked && (lockFlashShow || unlockProgress.value > 0f)) {
                 Column(
                     Modifier
                         .align(Alignment.Center)
@@ -1125,42 +974,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         Box(
                             Modifier.align(Alignment.Center).size(84.dp).clip(CircleShape)
                         .background(Color(0x99000000))
-                        .border(if (tvBuild && tvLockFocused) 3.dp else 1.dp, Color.White.copy(alpha = 0.7f), CircleShape)
-                        .then(
-                            if (tvBuild) Modifier
-                                .focusRequester(tvLockFocusRequester)
-                                .focusable()
-                                .onFocusChanged { tvLockFocused = it.isFocused }
-                                .onPreviewKeyEvent { event ->
-                                    // Remote hold-to-unlock: same 3-2-1 countdown
-                                    // as the touch hold; letting go cancels.
-                                    val select = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
-                                    if (!select) {
-                                        false
-                                    } else if (event.type == KeyEventType.KeyDown) {
-                                        if (event.nativeKeyEvent.repeatCount == 0 && tvUnlockJob == null) {
-                                            tvUnlockJob = unlockScope.launch {
-                                                unlockProgress.animateTo(1f, tween(950))
-                                                if (unlockProgress.value >= 1f) {
-                                                    tvUnlockJob = null
-                                                    viewModel.onEvent(PlayerEvent.OnSetControlsLocked(false))
-                                                }
-                                            }
-                                        }
-                                        true
-                                    } else {
-                                        tvUnlockJob?.cancel()
-                                        tvUnlockJob = null
-                                        if (unlockProgress.value > 0f) {
-                                            unlockScope.launch {
-                                                unlockProgress.animateTo(0f, tween(160))
-                                            }
-                                        }
-                                        true
-                                    }
-                                }
-                            else Modifier
-                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape)
                         // Hold the centre lock: 3-2-1 counts down inside
                         // the circle, then the player unlocks. Letting go
                         // early cancels back to the lock icon.
@@ -1242,14 +1056,11 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         ) {
             Box(
                 Modifier.size(48.dp).clip(CircleShape)
-                    .background(if (tvBuild && backBtnFocused) Color.White else Color.Transparent)
-                    .then(if (tvBuild && backBtnFocused) Modifier.border(2.dp, Color.Black, CircleShape) else Modifier)
-                    .onFocusChanged { backBtnFocused = it.isFocused }
-                    .then(if (tvBuild) Modifier.tvKeyClick { back?.onBackPressed() } else Modifier)
+                    .background(Color.Transparent)
                     .clickable { back?.onBackPressed() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.ArrowBack, "Back", tint = if (tvBuild && backBtnFocused) Color.Black else Color.White, modifier = Modifier.size(26.dp))
+                Icon(Icons.Filled.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(26.dp))
             }
             Column(Modifier.padding(top = 6.dp)) {
                 if (!windowed && seriesTitle.isNotBlank()) {
@@ -1316,22 +1127,21 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     )
                 }
                 if (state.currentSeason != null && !windowed) {
-                    BarIcon(Icons.AutoMirrored.Filled.List, "Episodes", tvBuild = false) {
+                    BarIcon(Icons.AutoMirrored.Filled.List, "Episodes") {
                         send(PlayerEvent.OnShowEpisodesPanel)
                     }
                 }
                 BarIcon(
                     if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
                     if (locked) "Unlock controls" else "Lock controls",
-                    tvBuild = false
                 ) {
                     viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
                 }
-                BarIcon(Icons.Filled.AspectRatio, "Fit screen", tvBuild = false) {
+                BarIcon(Icons.Filled.AspectRatio, "Fit screen") {
                     send(PlayerEvent.OnToggleAspectRatio)
                 }
                 if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value) {
-                    BarIcon(PipGlyph, "Picture-in-picture", tvBuild = false) {
+                    BarIcon(PipGlyph, "Picture-in-picture") {
                         when (activity?.let { enterPipMode(it) }) {
                             PipEntryResult.ENTERED, null -> Unit
                             PipEntryResult.PERMISSION_DENIED -> pipDialogResult = PipEntryResult.PERMISSION_DENIED
@@ -1344,7 +1154,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 BarIcon(
                     if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
                     if (isFullscreen) "Exit fullscreen" else "Fullscreen",
-                    tvBuild = false
                 ) { onToggleFullscreen() }
             }
         } else {
@@ -1368,19 +1177,16 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 )
             }
             // Episodes overlay button: hidden while windowed (the panel
-            // below already lists episodes); shown in fullscreen touch/TV.
+            // below already lists episodes); shown in fullscreen.
             if (state.currentSeason != null && !windowed) {
                 Box(
                     Modifier.size(48.dp)
                         .clip(CircleShape)
-                        .background(if (tvBuild && episodesBtnFocused) Color.White else Color.Transparent)
-                        .then(if (tvBuild && episodesBtnFocused) Modifier.border(2.dp, Color.Black, CircleShape) else Modifier)
-                        .onFocusChanged { episodesBtnFocused = it.isFocused }
-                        .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnShowEpisodesPanel) } else Modifier)
+                        .background(Color.Transparent)
                         .clickable { send(PlayerEvent.OnShowEpisodesPanel) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.List, "Episodes", tint = if (tvBuild && episodesBtnFocused) Color.Black else Color.White, modifier = Modifier.size(26.dp))
+                    Icon(Icons.AutoMirrored.Filled.List, "Episodes", tint = Color.White, modifier = Modifier.size(26.dp))
                 }
             }
         }
@@ -1393,11 +1199,11 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 24.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RoundIconButton(Icons.Filled.SkipPrevious, "Previous episode", enabled = hasPrevious, tvBuild = tvBuild) {
+            RoundIconButton(Icons.Filled.SkipPrevious, "Previous episode", enabled = hasPrevious) {
                 send(PlayerEvent.OnPreviousEpisode)
             }
             if (state.skipButtonEnabled) {
-                SeekCircleButton("-10s", compact, tvBuild = tvBuild) {
+                SeekCircleButton("-10s", compact) {
                     send(PlayerEvent.OnSeekBy(-10_000L))
                 }
             }
@@ -1416,13 +1222,13 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     displayedPlaying = state.isPlaying
                 }
             }
-            BigPlayPause(displayedPlaying, buttonSize = (if (compact) 64.dp else 84.dp) * state.playerControlsScale.coerceIn(0.7f, 2.0f), modifier = Modifier.then(if (tvBuild) Modifier.focusRequester(playFocusRequester) else Modifier), tvBuild = tvBuild) { send(PlayerEvent.OnPlayPause) }
+            BigPlayPause(displayedPlaying, buttonSize = (if (compact) 64.dp else 84.dp) * state.playerControlsScale.coerceIn(0.7f, 2.0f), ) { send(PlayerEvent.OnPlayPause) }
             if (state.skipButtonEnabled) {
-                SeekCircleButton("+10s", compact, tvBuild = tvBuild) {
+                SeekCircleButton("+10s", compact) {
                     send(PlayerEvent.OnSeekBy(10_000L))
                 }
             }
-            RoundIconButton(Icons.Filled.SkipNext, "Next episode", enabled = hasNext, tvBuild = tvBuild) {
+            RoundIconButton(Icons.Filled.SkipNext, "Next episode", enabled = hasNext) {
                 send(PlayerEvent.OnNextEpisode)
             }
         }
@@ -1440,7 +1246,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         durationMs = duration,
                         bufferedPositionMs = timeline.bufferedPosition,
                         shownFraction = shownFraction,
-                        scrubbing = drag != null || (tvBuild && seekBarFocused),
+                        scrubbing = drag != null,
                         accent = accent,
                         segments = state.skipIntervals,
                         onScrubTo = { ms ->
@@ -1454,48 +1260,21 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                 send(PlayerEvent.OnSeekTo((target.coerceIn(0f, 1f) * duration).toLong()))
                             }
                         },
-                        modifier = Modifier.then(
-                            if (tvBuild) Modifier
-                                .focusable()
-                                .onFocusChanged { seekBarFocused = it.isFocused }
-                                .onPreviewKeyEvent { event ->
-                                    if (event.type != KeyEventType.KeyDown) {
-                                        false
-                                    } else when (event.key) {
-                                        Key.DirectionLeft -> { send(PlayerEvent.OnSeekBy(if (event.nativeKeyEvent.repeatCount == 0) -10_000L else -30_000L)); true }
-                                        Key.DirectionRight -> { send(PlayerEvent.OnSeekBy(if (event.nativeKeyEvent.repeatCount == 0) 10_000L else 30_000L)); true }
-                                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { send(PlayerEvent.OnPlayPause); true }
-                                        else -> false
-                                    }
-                                }
-                                .onKeyEvent { event ->
-                                    if (event.type != KeyEventType.KeyDown) {
-                                        false
-                                    } else when (event.key) {
-                                        Key.DirectionLeft -> { send(PlayerEvent.OnSeekBy(if (event.nativeKeyEvent.repeatCount == 0) -10_000L else -30_000L)); true }
-                                        Key.DirectionRight -> { send(PlayerEvent.OnSeekBy(if (event.nativeKeyEvent.repeatCount == 0) 10_000L else 30_000L)); true }
-                                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { send(PlayerEvent.OnPlayPause); true }
-                                        else -> false
-                                    }
-                                }
-                            else Modifier
-                        )
+                        modifier = Modifier
                     )
                 }
                 if (state.skipButtonEnabled) {
                     Box(
                         Modifier.clip(RoundedCornerShape(8.dp))
-                            .border(if (tvBuild && skipPillFocused) 2.dp else 1.dp, if (tvBuild && skipPillFocused) Color.Black else Color.White.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                            .background(if (tvBuild && skipPillFocused) Color.White else Color.Black.copy(alpha = 0.35f))
-                            .onFocusChanged { skipPillFocused = it.isFocused }
-                            .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnSeekBy(skipMs)) } else Modifier)
+                            .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .background(Color.Black.copy(alpha = 0.35f))
                             .clickable { send(PlayerEvent.OnSeekBy(skipMs)) }
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             "+${state.skipButtonSeconds.coerceIn(5, 300)}s",
-                            color = if (tvBuild && skipPillFocused) Color.Black else Color.White,
+                            color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -1530,9 +1309,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     Box(
                         Modifier.clip(RoundedCornerShape(10.dp))
                             .background(Color.White.copy(alpha = 0.92f))
-                            .then(if (tvBuild && skipIntroFocused) Modifier.border(3.dp, Color.Black, RoundedCornerShape(10.dp)) else Modifier)
-                            .onFocusChanged { skipIntroFocused = it.isFocused }
-                            .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnSkipIntro) } else Modifier)
                             .clickable { send(PlayerEvent.OnSkipIntro) }
                             .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
@@ -1550,13 +1326,11 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     Spacer(Modifier.width(8.dp))
                     Box(
                         Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
-                            .background(if (tvBuild && skipDismissFocused) Color.White else Color.White.copy(alpha = 0.18f))
-                            .onFocusChanged { skipDismissFocused = it.isFocused }
-                            .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnDismissSkipIntro) } else Modifier)
+                            .background(Color.White.copy(alpha = 0.18f))
                             .clickable { send(PlayerEvent.OnDismissSkipIntro) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.Close, "Dismiss", tint = if (tvBuild && skipDismissFocused) Color.Black else Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Close, "Dismiss", tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -1617,9 +1391,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             Spacer(Modifier.height(6.dp))
             Row(
                 Modifier.fillMaxWidth(),
-                // TV mirrors the phone layout on the left: lock + settings
-                // cluster together instead of splitting to the far right.
-                horizontalArrangement = if (tvBuild) Arrangement.Start else Arrangement.SpaceBetween,
+                // Lock sits left; the remaining controls cluster right.
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Lock toggle (phone/tablet and TV alike). On TV the remote
@@ -1627,7 +1400,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     BarIcon(
                         if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
                         if (locked) "Unlock controls" else "Lock controls",
-                        tvBuild = tvBuild
                     ) {
                         // Lock toggle: local state drives tap blocking; persisted flag mirrors it.
                         viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
@@ -1636,46 +1408,42 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BarIcon(Icons.Filled.Subtitles, "Subtitles", tvBuild = tvBuild) { send(PlayerEvent.OnShowSubtitleOverlay) }
+                    BarIcon(Icons.Filled.Subtitles, "Subtitles") { send(PlayerEvent.OnShowSubtitleOverlay) }
                     // Playback speed chip: shows the current rate, opens the
                     // speed picker (0.25x-2x) shared with the audio settings.
                     Box(
                         Modifier.size(48.dp)
                             .clip(CircleShape)
-                            .background(if (tvBuild && speedChipFocused) Color.White else Color.Transparent)
-                            .then(if (tvBuild && speedChipFocused) Modifier.border(2.dp, Color.Black, CircleShape) else Modifier)
-                            .onFocusChanged { speedChipFocused = it.isFocused }
-                            .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnShowSpeedDialog) } else Modifier)
+                            .background(Color.Transparent)
                             .clickable { send(PlayerEvent.OnShowSpeedDialog) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             formatSpeedLabel(state.playbackSpeed),
-                            color = if (tvBuild && speedChipFocused) Color.Black else Color.White,
+                            color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                     // Audio-track symbol (not volume, not a gear): this
                     // button only opens the audio settings panel.
-                    BarIcon(Icons.Filled.Audiotrack, "Audio", tvBuild = tvBuild) { send(PlayerEvent.OnShowAudioOverlay) }
+                    BarIcon(Icons.Filled.Audiotrack, "Audio") { send(PlayerEvent.OnShowAudioOverlay) }
                     // Sources/servers button: opens the same source panel
                     // as the portrait pill, so the source can be changed
                     // from fullscreen too. Hidden in the windowed portrait
                     // player, where the source chips sit below the video.
                     if (!windowed) {
-                        BarIcon(Icons.Filled.Dns, "Sources", tvBuild = tvBuild) { send(PlayerEvent.OnShowSourcesPanel) }
+                        BarIcon(Icons.Filled.Dns, "Sources") { send(PlayerEvent.OnShowSourcesPanel) }
                     }
                     // Fit button: cycles the video resize mode (Fit / Fit
                     // Height / Cinema Zoom...), kept separate from fullscreen.
-                    BarIcon(Icons.Filled.AspectRatio, "Fit screen", tvBuild = tvBuild) { send(PlayerEvent.OnToggleAspectRatio) }
+                    BarIcon(Icons.Filled.AspectRatio, "Fit screen") { send(PlayerEvent.OnToggleAspectRatio) }
                     // Fullscreen button (far right, like the reference):
                     // expands the windowed box to fill the whole screen.
-                    if (!tvBuild) {
                         // PiP button (mobiletest flavor, master switch on):
                         // floats the playing video in a resizable PiP window.
                         if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value) {
-                            BarIcon(PipGlyph, "Picture-in-picture", tvBuild = tvBuild) {
+                            BarIcon(PipGlyph, "Picture-in-picture") {
                                 when (activity?.let { enterPipMode(it) }) {
                                     PipEntryResult.ENTERED, null -> Unit
                                     PipEntryResult.PERMISSION_DENIED -> pipDialogResult = PipEntryResult.PERMISSION_DENIED
@@ -1688,15 +1456,13 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         BarIcon(
                             if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
                             if (isFullscreen) "Exit fullscreen" else "Fullscreen",
-                            tvBuild = tvBuild
                         ) { onToggleFullscreen() }
-                    }
                 }
             }
             }
         }
 
-        if (!tvBuild && clipPopup != ClipPopup.None) {
+        if (clipPopup != ClipPopup.None) {
             ClipPopupScrim(onDismiss = { clipPopup = ClipPopup.None }) {
                 when (clipPopup) {
                     ClipPopup.Audio -> ClipAudioPopup(

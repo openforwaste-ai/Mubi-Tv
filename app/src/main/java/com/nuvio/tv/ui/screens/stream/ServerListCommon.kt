@@ -1,10 +1,8 @@
 package com.nuvio.tv.ui.screens.stream
 
-import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,20 +19,10 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -126,9 +114,7 @@ internal fun serverDescriptorLanguage(
 internal fun ClipServerTabs(
     selected: ServerTab,
     onSelected: (ServerTab) -> Unit,
-    modifier: Modifier = Modifier,
-    firstTabFocusRequester: FocusRequester? = null,
-    onUpKey: (() -> Unit)? = null
+    modifier: Modifier = Modifier
 ) {
     val tabs = listOf(
         ServerTab.FASTLOAD to stringResource(R.string.server_tab_fastload),
@@ -137,30 +123,11 @@ internal fun ClipServerTabs(
     )
     Column(modifier = modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth()) {
-            tabs.forEachIndexed { index, (tab, label) ->
+            tabs.forEach { (tab, label) ->
                 val isSelected = tab == selected
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .then(
-                            if (index == 0 && firstTabFocusRequester != null) {
-                                Modifier.focusRequester(firstTabFocusRequester)
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .focusable()
-                        .onKeyEvent { event ->
-                            if (onUpKey != null &&
-                                event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                                event.key == Key.DirectionUp
-                            ) {
-                                onUpKey()
-                                true
-                            } else {
-                                false
-                            }
-                        }
                         .clickable { onSelected(tab) }
                         .padding(vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -233,43 +200,13 @@ internal fun ClipServerRow(
     descriptor: String,
     qualityBadge: String?,
     isCurrent: Boolean,
-    focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
-    onFocusChanged: ((Boolean) -> Unit)? = null,
-    onUpKey: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var highlighted by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .focusable()
-            .onFocusChanged {
-                highlighted = it.isFocused
-                onFocusChanged?.invoke(it.isFocused)
-            }
-            .background(
-                color = if (highlighted) Color.White.copy(alpha = 0.10f) else Color.Transparent,
-                shape = RoundedCornerShape(14.dp)
-            )
             .clickable { onClick() }
-            .then(
-                if (onUpKey != null) {
-                    Modifier.onKeyEvent { event ->
-                        if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                            event.key == Key.DirectionUp
-                        ) {
-                            onUpKey()
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                } else {
-                    Modifier
-                }
-            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

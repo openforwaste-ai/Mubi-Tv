@@ -203,8 +203,6 @@ internal fun SourceFilterPills(
     sources: List<CinemaSource>,
     maxSizeMb: Long,
     modifier: Modifier = Modifier,
-    firstPillFocusRequester: FocusRequester? = null,
-    onUpKey: (() -> Unit)? = null,
     onPlayNextBestSource: (() -> Unit)? = null
 ) {
     val qualityOptions = remember(sources) { sourceQualityOptions(sources) }
@@ -215,18 +213,7 @@ internal fun SourceFilterPills(
     val multi = stringResource(R.string.cinema_sources_multi)
     var openMenu by remember { mutableStateOf<String?>(null) }
 
-    Column(
-        modifier.onPreviewKeyEvent { event ->
-            if (onUpKey != null && event.key == Key.DirectionUp &&
-                event.nativeKeyEvent.action == AndroidKeyEvent.ACTION_DOWN
-            ) {
-                onUpKey.invoke()
-                true
-            } else {
-                false
-            }
-        }
-    ) {
+    Column(modifier) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -236,7 +223,6 @@ internal fun SourceFilterPills(
                 label = stringResource(R.string.cinema_sources_quality),
                 selected = filters.qualities.isNotEmpty(),
                 modifier = Modifier.weight(1f),
-                focusRequester = firstPillFocusRequester,
                 expanded = openMenu == "quality",
                 onExpandedChange = { openMenu = if (it) "quality" else null },
                 onClick = { openMenu = "quality" }
@@ -350,7 +336,6 @@ private fun SourceFilterPillWithMenu(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
-    focusRequester: FocusRequester? = null,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     onClick: () -> Unit,
@@ -361,9 +346,7 @@ private fun SourceFilterPillWithMenu(
             onClick = onClick,
             selected = selected,
             inset = 6.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
+            modifier = Modifier.fillMaxWidth()
         ) { ink ->
             Text(label, style = SourceText.Pill, color = ink, maxLines = 1)
         }

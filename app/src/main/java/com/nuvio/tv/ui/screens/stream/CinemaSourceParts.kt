@@ -13,7 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -199,15 +198,12 @@ private fun Fact(label: Int, value: String?) {
 private fun addonName(source: CinemaSource) =
     source.stream.pluginSourceName?.takeIf { it.isNotBlank() } ?: source.stream.addonName
 
-/** One result. Left and Right go to the previous or next add-on, Up from the first one to the tabs. */
+/** One result row (touch: tap to play). */
 @Composable
 internal fun SourceRow(
     source: CinemaSource,
     note: String?,
-    onFocus: (CinemaSource) -> Unit,
     onClick: () -> Unit,
-    onSide: (Int) -> Unit,
-    onVertical: (Int, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     // ClipBox-style server presentation ("Server N" + descriptor);
     // null keeps the classic release-name row.
@@ -215,51 +211,19 @@ internal fun SourceRow(
     serverTitle: String? = null,
     serverDescriptor: String? = null
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val fill = animateColorAsState(if (focused) CinemaTokens.RowFocused else RowFill, tween(140), label = "sourceFill")
-    val ink = if (focused) CinemaTokens.TextOnLight else Color.White
-    LightweightBoxCard(
-        onClick = onClick,
-        shape = RowShape,
-        containerColor = Color.Transparent,
-        cinemaScale = 1.018f,
+    val ink = Color.White
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(if (serverNumber != null) 58.dp else 52.dp)
-            .onFocusChanged {
-                focused = it.hasFocus
-                if (it.hasFocus) onFocus(source)
-            }
-            .onPreviewKeyEvent { event ->
-                val native = event.nativeKeyEvent
-                val side = when (native.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> -1
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> 1
-                    else -> null
-                }
-                val vertical = when (native.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_UP -> -1
-                    KeyEvent.KEYCODE_DPAD_DOWN -> 1
-                    else -> null
-                }
-                if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
-                when {
-                    side != null -> {
-                        if (native.repeatCount == 0) onSide(side)
-                        true
-                    }
-                    vertical != null -> {
-                        onVertical(vertical, native.repeatCount > 0)
-                        true
-                    }
-                    else -> false
-                }
-            }
+            .clip(RowShape)
+            .focusProperties { canFocus = false }
+            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .drawBehind { drawRect(fill.value) }
+                .drawBehind { drawRect(RowFill) }
                 .padding(horizontal = 22.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -294,7 +258,7 @@ internal fun SourceRow(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                source.heightLabel?.let { ServerQualityBadge(it, dark = focused) }
+                source.heightLabel?.let { ServerQualityBadge(it, dark = false) }
             } else {
             Text(
                 source.heightLabel ?: "–",
@@ -410,13 +374,13 @@ internal fun SourcePill(
     content: @Composable (ink: Color) -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
     val pressed by source.collectIsPressedAsState()
     CinemaPill(
-        highlighted = focused,
+        highlighted = pressed,
         pressed = pressed,
         fill = if (selected) Color.White.copy(alpha = 0.26f) else CinemaTokens.GlassControl,
         modifier = modifier
+            .focusProperties { canFocus = false }
             .clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = inset),
         content = content

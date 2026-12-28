@@ -1,11 +1,8 @@
 package com.nuvio.tv.ui.screens.stream
 
-import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 
-import android.view.KeyEvent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -30,13 +27,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -46,15 +40,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -74,7 +63,6 @@ import com.nuvio.tv.core.party.matches
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.ui.components.SourceChipItem
 import com.nuvio.tv.ui.components.SourceChipStatus
-import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.screens.detail.softBackdropRequest
 import com.nuvio.tv.ui.screens.home.cinema.TitleArt
 import com.nuvio.tv.ui.screens.player.CinemaMenuRow
@@ -83,7 +71,6 @@ import com.nuvio.tv.ui.theme.CinemaIcons
 import com.nuvio.tv.ui.theme.CinemaTokens
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -132,13 +119,11 @@ internal fun CinemaStreamPage(
     val streamListTop = if (portraitStreamPage) 449.dp else SourceListTop + 35.dp
     val filterPrefsContext = LocalContext.current
     var sourceFilters by remember { mutableStateOf(SourceFilterPreferences.load(filterPrefsContext)) }
-    // ClipBox-style server tabs on touch builds (TV keeps the pills).
-    val serverTabsMode = !isTvFlavorBuild
+    // ClipBox-style server tabs (touch builds).
+    val serverTabsMode = true
     var serverTab by remember { mutableStateOf(ServerTab.STANDARD) }
     LaunchedEffect(sourceFilters) { SourceFilterPreferences.save(filterPrefsContext, sourceFilters) }
     var current by remember { mutableStateOf<CinemaSource?>(null) }
-    // Until a key is pressed the page keeps the best result under focus as better ones arrive.
-    var steered by rememberSaveable { mutableStateOf(false) }
 
     val known = remember { HashMap<Stream, CinemaSource>() }
     var sources by remember { mutableStateOf(emptyList<CinemaSource>()) }
@@ -183,70 +168,11 @@ internal fun CinemaStreamPage(
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
-    val sourceFocusRequesters = remember { HashMap<String, FocusRequester>() }
-    val sourceMoveScope = rememberCoroutineScope()
-    var focusedSourceIndex by remember { mutableIntStateOf(0) }
-    var pendingSourceIndex by remember { mutableStateOf<Int?>(null) }
-    var sourceMoveJob by remember { mutableStateOf<Job?>(null) }
-    val firstRow = remember { FocusRequester() }
-    val restoredRow = remember { FocusRequester() }
-    val allTab = remember { FocusRequester() }
-    val firstFilterPill = remember { FocusRequester() }
-    var restoreKey by remember { mutableStateOf<String?>(null) }
+    val pageScope = rememberCoroutineScope()
     val sharedRows = if (shared != null) 1 else 0
     val sourceCount = shown.size + sharedRows
 
-    val focusSource: (Int) -> Unit = { target ->
-        if (target in 0 until sourceCount) {
-                val key = if (sharedRows == 1 && target == 0) "\u0000shared" else shown[target - sharedRows].key
-                val requester = sourceFocusRequesters.getOrPut(key) { FocusRequester() }
-                val targetIsVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == target }
-                if (targetIsVisible) {
-                    // Let Compose move focus immediately. The Home-style
-                    // BringIntoViewSpec owns the scroll animation; starting a
-                    // second animateScrollToItem here made held-D-pad repeats
-                    // cancel and restart each other.
-                    sourceMoveJob?.cancel()
-                    sourceMoveJob = null
-                    pendingSourceIndex = null
-                    if (runCatching { requester.requestFocus() }.getOrDefault(false)) {
-                        focusedSourceIndex = target
-                    }
-                } else {
-                    // A lazy row outside composition needs one scroll to mount
-                    // it. Coalesce held-key repeats to the newest destination
-                    // instead of restarting this animation on every repeat.
-                    pendingSourceIndex = target
-                    if (sourceMoveJob?.isActive != true) {
-                        sourceMoveJob = sourceMoveScope.launch {
-                            while (true) {
-                                val destination = pendingSourceIndex ?: break
-                                val destinationKey = if (sharedRows == 1 && destination == 0) {
-                                    "\u0000shared"
-                                } else {
-                                    shown.getOrNull(destination - sharedRows)?.key ?: break
-                                }
-                                val destinationRequester = sourceFocusRequesters.getOrPut(destinationKey) { FocusRequester() }
-                                val focusCentreInListPx = with(density) {
-                                    (HomeSourceFocusCentre - SourceListTop).toPx()
-                                }
-                                val scrollOffsetPx = with(density) {
-                                    (SourceRowHeight / 2).roundToPx() - focusCentreInListPx.roundToInt()
-                                }
-                                listState.animateScrollToItem(destination, scrollOffset = scrollOffsetPx)
-                                if (pendingSourceIndex == destination) {
-                                    if (destinationRequester.requestFocusAfterFrames(frames = 1)) {
-                                        focusedSourceIndex = destination
-                                    }
-                                    if (pendingSourceIndex == destination) pendingSourceIndex = null
-                                }
-                            }
-                            sourceMoveJob = null
-                        }
-                    }
-                }
-        }
-    }
+
 
     val tabs = remember(state.sourceChips, state.availableAddons) {
         val chips = state.sourceChips.map { it.name }
@@ -254,7 +180,6 @@ internal fun CinemaStreamPage(
             .map { SourceChipItem(it, SourceChipStatus.SUCCESS) }).distinctBy { it.name }
     }
     val tabState = rememberLazyListState()
-    val selectedTab = remember { FocusRequester() }
     // Refresh and All come before the add-ons.
     val selectedTabItem = state.selectedAddonFilter?.let { name -> tabs.indexOfFirst { it.name == name } + 2 } ?: 1
     val showSelectedTab: suspend () -> Unit = {
@@ -266,46 +191,22 @@ internal fun CinemaStreamPage(
     }
     LaunchedEffect(selectedTabItem) { showSelectedTab() }
 
-    val moveSourceFocus: (Int, Boolean) -> Unit = { direction, held ->
-        val from = pendingSourceIndex ?: focusedSourceIndex
-        if (direction < 0 && from <= 0) {
-            // A held key stops at the first result; a fresh press goes on to the tabs.
-            if (!held) sourceMoveScope.launch {
-                runCatching { firstFilterPill.requestFocus() }
-            }
-        } else if (sourceCount > 0) {
-            val target = (from + direction).coerceIn(0, sourceCount - 1)
-            if (target != from) focusSource(target)
-        }
-    }
 
-    LaunchedEffect(Unit) {
-        if (state.filteredStreams.isEmpty() && shared == null && !shouldRestore) {
-            runCatching { allTab.requestFocusAfterFrames() }
-        }
-    }
+
     LaunchedEffect(shown, shared, shouldRestore) {
         if (shouldRestore) {
             if (sourcesOf == null || shown.isEmpty()) return@LaunchedEffect
             val wanted = state.filteredStreams.getOrNull(restoreIndex)
             val index = shown.indexOfFirst { it.stream === wanted }.coerceAtLeast(0)
-            val key = shown[index].key
-            restoreKey = key
             listState.scrollToItem((index + sharedRows - 2).coerceAtLeast(0))
-            snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
-            runCatching { restoredRow.requestFocusAfterFrames() }
-            steered = true
             onRestored()
-        } else if (!steered && (shown.isNotEmpty() || shared != null)) {
+        } else if (shown.isNotEmpty() || shared != null) {
             listState.scrollToItem(0)
-            runCatching { firstRow.requestFocusAfterFrames() }
         }
     }
 
     val startOver = {
-        focusedSourceIndex = 0
-        pendingSourceIndex = null
-        sourceMoveScope.launch { listState.scrollToItem(0) }
+        pageScope.launch { listState.scrollToItem(0) }
         Unit
     }
 
@@ -314,11 +215,6 @@ internal fun CinemaStreamPage(
     LaunchedEffect(shown, toTop) {
         if (!toTop || sourcesOf !== state.filteredStreams) return@LaunchedEffect
         listState.scrollToItem(0)
-        focusedSourceIndex = 0
-        pendingSourceIndex = null
-        runCatching {
-            if (shown.isNotEmpty()) firstRow.requestFocusAfterFrames() else allTab.requestFocusAfterFrames()
-        }
         toTop = false
     }
 
@@ -328,26 +224,11 @@ internal fun CinemaStreamPage(
     }
     val waiting = state.isLoading || tabs.any { it.status == SourceChipStatus.LOADING }
 
-    val step: (Int) -> Unit = { by ->
-        val stops = listOf<String?>(null) + tabs.map { it.name }.filter { it in state.availableAddons }
-        val from = stops.indexOf(state.selectedAddonFilter).coerceAtLeast(0)
-        val to = (from + by).coerceIn(stops.indices)
-        if (to != from) {
-            onAddonSelected(stops[to])
-            toTop = true
-        }
-    }
-
 
     Box(
         Modifier
             .fillMaxSize()
             .background(CinemaTokens.Page)
-            .onPreviewKeyEvent { event ->
-                val native = event.nativeKeyEvent
-                if (native.action == KeyEvent.ACTION_DOWN && native.keyCode != KeyEvent.KEYCODE_BACK) steered = true
-                false
-            }
     ) {
         val context = LocalContext.current
         val art = state.backdrop ?: state.poster
@@ -406,28 +287,14 @@ internal fun CinemaStreamPage(
                     end = if (portraitStreamPage) streamContentStart else CinemaTokens.SideMargin,
                     top = streamChipsTop
                 )
-                .fillMaxWidth()
-                .focusGroup()
-                // Down goes to the filter pills directly below these chips.
-                .onPreviewKeyEvent { event ->
-                    val native = event.nativeKeyEvent
-                    if (native.keyCode != KeyEvent.KEYCODE_DPAD_DOWN || sourceCount == 0) false
-                    else {
-                        if (native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0) {
-                            runCatching { firstFilterPill.requestFocus() }
-                        }
-                        true
-                    }
-                },
+                .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             LazyRow(
                 state = tabState,
                 modifier = Modifier
                     .weight(1f)
-                    .fadeEnd { tabState.canScrollForward }
-                    .focusRestorer(selectedTab)
-                    .focusGroup(),
+                    .fadeEnd { tabState.canScrollForward },
                 contentPadding = PaddingValues(start = 18.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -446,9 +313,6 @@ internal fun CinemaStreamPage(
                             startOver()
                         },
                         selected = state.selectedAddonFilter == null,
-                        modifier = Modifier
-                            .focusRequester(allTab)
-                            .then(if (state.selectedAddonFilter == null) Modifier.focusRequester(selectedTab) else Modifier)
                     ) { ink ->
                         Text(stringResource(R.string.stream_filter_all), style = SourceText.Pill, color = ink)
                         if (state.allStreams.isNotEmpty()) SourceCount(state.allStreams.size.toString(), ink)
@@ -463,7 +327,6 @@ internal fun CinemaStreamPage(
                             }
                         },
                         selected = state.selectedAddonFilter == tab.name,
-                        modifier = if (state.selectedAddonFilter == tab.name) Modifier.focusRequester(selectedTab) else Modifier
                     ) { ink ->
                         logos[tab.name]?.let { logo ->
                             AsyncImage(
@@ -500,13 +363,6 @@ internal fun CinemaStreamPage(
                 ClipServerTabs(
                     selected = serverTab,
                     onSelected = { serverTab = it; startOver() },
-                    firstTabFocusRequester = firstFilterPill,
-                    onUpKey = {
-                        sourceMoveScope.launch {
-                            showSelectedTab()
-                            selectedTab.requestFocusAfterFrames(frames = 1)
-                        }
-                    },
                     modifier = Modifier.padding(
                         end = if (portraitStreamPage) streamContentStart else CinemaTokens.SideMargin
                     )
@@ -520,13 +376,6 @@ internal fun CinemaStreamPage(
                     onPlayNextBestSource = onPlayNextBestSource?.let { callback ->
                         { callback(shown.map { it.stream }) }
                     },
-                    firstPillFocusRequester = firstFilterPill,
-                    onUpKey = {
-                        sourceMoveScope.launch {
-                            showSelectedTab()
-                            selectedTab.requestFocusAfterFrames(frames = 1)
-                        }
-                    }
                 )
             }
         }
@@ -550,8 +399,7 @@ internal fun CinemaStreamPage(
                         start = if (portraitStreamPage) streamContentStart else ContentStart - 20.dp,
                         top = streamListTop
                     )
-                    .fillMaxSize()
-                    .focusGroup(),
+                    .fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = if (portraitStreamPage) 0.dp else 20.dp,
                     end = if (portraitStreamPage) streamContentStart else CinemaTokens.SideMargin,
@@ -565,14 +413,7 @@ internal fun CinemaStreamPage(
                         SourceRow(
                             source = shared,
                             note = stringResource(R.string.party_shared_by, sharedStream.hostName),
-                            onFocus = { current = it },
-                            onClick = { onSharedSelected(sharedStream.stream) },
-                            onSide = step,
-                            onVertical = moveSourceFocus,
-                            modifier = Modifier
-                                .focusRequester(sourceFocusRequesters.getOrPut("\u0000shared") { FocusRequester() })
-                                .onFocusChanged { if (it.hasFocus) focusedSourceIndex = 0 }
-                                .focusRequester(firstRow)
+                            onClick = { onSharedSelected(sharedStream.stream) }
                         )
                     }
                 }
@@ -581,10 +422,7 @@ internal fun CinemaStreamPage(
                     SourceRow(
                         source = source,
                         note = if (partySource?.matches(source.stream) == true) stringResource(R.string.party_source) else null,
-                        onFocus = { current = it },
                         onClick = { onSelected(source.stream) },
-                        onSide = step,
-                        onVertical = moveSourceFocus,
                         serverNumber = if (serverTabsMode) serverNumbers[source.key] else null,
                         serverTitle = if (serverTabsMode && serverTab == ServerTab.MORE_LANGUAGES) {
                             serverLanguageName(source.primaryServerLanguage())
@@ -602,11 +440,6 @@ internal fun CinemaStreamPage(
                                 serverLanguageName(source.primaryServerLanguage())
                             )
                         },
-                        modifier = Modifier
-                            .focusRequester(sourceFocusRequesters.getOrPut(source.key) { FocusRequester() })
-                            .onFocusChanged { if (it.hasFocus) focusedSourceIndex = index + sharedRows }
-                            .then(if (index == 0 && shared == null) Modifier.focusRequester(firstRow) else Modifier)
-                            .then(if (source.key == restoreKey) Modifier.focusRequester(restoredRow) else Modifier)
                     )
                 }
                 if (waiting) {

@@ -35,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,18 +44,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.launch as coroutineLaunch
 import kotlinx.coroutines.flow.first
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import android.view.KeyEvent
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.ui.components.LoadingIndicator
 import com.nuvio.tv.ui.components.SourceChipStatus
@@ -85,7 +74,6 @@ import com.nuvio.tv.ui.screens.stream.cinemaSources
 internal fun StreamSourcesSidePanel(
     uiState: PlayerUiState,
     currentFilename: String?,
-    streamsFocusRequester: FocusRequester,
     onClose: () -> Unit,
     onReload: () -> Unit,
     onAddonFilterSelected: (String?) -> Unit,
@@ -97,35 +85,6 @@ internal fun StreamSourcesSidePanel(
 ) {
     val isRtl = isRtlLayout()
     val streamListState = rememberLazyListState()
-    var userMovedFromFirstResult by remember { mutableStateOf(false) }
-    var firstResultFocusAssigned by remember { mutableStateOf(false) }
-    var firstStreamFocusRequestId by remember { mutableStateOf(0) }
-    var listHasFocus by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    var focusJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    val closeButtonFocusRequester = remember { FocusRequester() }
-
-    val orderedAddonNames = remember(uiState.sourceAvailableAddons, uiState.sourceChips) {
-        buildList {
-            addAll(uiState.sourceAvailableAddons)
-            uiState.sourceChips.forEach { if (it.name !in this) add(it.name) }
-        }
-    }
-    val refreshFocusRequester = remember { FocusRequester() }
-    val allFocusRequester = remember { FocusRequester() }
-    val addonFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
-    val chipFocusRequesters = remember(orderedAddonNames) {
-        // Remove stale entries for addons that no longer exist
-        addonFocusRequesters.keys.retainAll(orderedAddonNames.toSet())
-        buildList {
-            add(refreshFocusRequester)
-            add(allFocusRequester)
-            orderedAddonNames.forEach { addon ->
-                add(addonFocusRequesters.getOrPut(addon) { FocusRequester() })
-            }
-        }
-    }
-
     // Panel filters always start from "All" so opening the panel shows
     // every loaded stream; persisted filter picks must never silently
     // trim this list (refresh keeps them, which read as broken loading).
@@ -186,7 +145,6 @@ internal fun StreamSourcesSidePanel(
     val displayedStreams = remember(displayedPanelSources) {
         displayedPanelSources.map { it.stream }
     }
-    val firstFilterFocusRequester = remember { FocusRequester() }
 
     val streamKeys = remember(displayedStreams) {
         val seen = mutableMapOf<String, Int>()
@@ -197,7 +155,6 @@ internal fun StreamSourcesSidePanel(
             stream.stableKey(count)
         }
     }
-    val firstStreamKey = streamKeys.firstOrNull()
     val currentStreamIndex = remember(
         displayedStreams,
         uiState.currentStreamInfoHash,
@@ -219,135 +176,6 @@ internal fun StreamSourcesSidePanel(
             currentFilename = currentFilename
         )
     }
-    // The panel opens on the stream playing now, falling back to the first result.
-    val currentStreamKey = streamKeys.getOrNull(currentStreamIndex)
-    val streamFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
-    streamKeys.forEach { key ->
-        streamFocusRequesters.getOrPut(key) { FocusRequester() }
-    }
-    var firstCardHasFocus by remember(firstStreamKey) { mutableStateOf(false) }
-
-    var focusedStreamKey by remember { mutableStateOf<String?>(null) }
-    var closeButtonHasFocus by remember { mutableStateOf(false) }
-    var chipsHasFocus by remember { mutableStateOf(false) }
-
-    LaunchedEffect(streamKeys, focusedStreamKey, userMovedFromFirstResult) {
-        if (!userMovedFromFirstResult) return@LaunchedEffect
-        val key = focusedStreamKey ?: return@LaunchedEffect
-        val newIndex = streamKeys.indexOf(key)
-        if (newIndex < 0) return@LaunchedEffect
-        val firstVisible = streamListState.firstVisibleItemIndex
-        val lastVisible = streamListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: firstVisible
-        if (newIndex < firstVisible || newIndex > lastVisible) {
-            streamListState.scrollToItem(newIndex)
-        }
-        if (closeButtonHasFocus || chipsHasFocus) return@LaunchedEffect
-        val requester = if (key == firstStreamKey) {
-            streamsFocusRequester
-        } else {
-            streamFocusRequesters[key]
-        }
-        if (requester != null) {
-            withFrameNanos { }
-            runCatching { requester.requestFocus() }
-        }
-    }
-
-    // Keep focus inside the panel while waiting for the first source result.
-    LaunchedEffect(firstStreamKey) {
-        if (firstStreamKey != null) return@LaunchedEffect
-        withFrameNanos { }
-        val hasAddonChips = orderedAddonNames.isNotEmpty() ||
-            uiState.sourceAvailableAddons.isNotEmpty() || uiState.sourceChips.isNotEmpty()
-        runCatching {
-            if (showServerTabs) firstFilterFocusRequester.requestFocus()
-            else if (hasAddonChips) allFocusRequester.requestFocus()
-            else closeButtonFocusRequester.requestFocus()
-        }
-    }
-
-    // Focus the first result as soon as one is available, unless the user has moved elsewhere.
-    LaunchedEffect(uiState.isLoadingSourceStreams, firstStreamKey, userMovedFromFirstResult, firstResultFocusAssigned) {
-        if (firstStreamKey != null &&
-            !userMovedFromFirstResult && !firstResultFocusAssigned
-        ) {
-            firstResultFocusAssigned = true
-            firstStreamFocusRequestId += 1
-        }
-    }
-
-    // Results keep arriving, so the playing stream may show up after the first one. Move to it
-    // then, unless the user has moved already.
-    var currentStreamFocusAssigned by remember { mutableStateOf(false) }
-    LaunchedEffect(currentStreamKey, userMovedFromFirstResult) {
-        if (currentStreamKey != null && !userMovedFromFirstResult && !currentStreamFocusAssigned) {
-            currentStreamFocusAssigned = true
-            firstStreamFocusRequestId += 1
-        }
-    }
-
-    // When on "All" tab and new results arrive above the focused stream, move focus to the new first item.
-    var trackedFirstStreamKey by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(firstStreamKey, uiState.sourceSelectedAddonFilter, listHasFocus) {
-        if (uiState.sourceSelectedAddonFilter != null) {
-            trackedFirstStreamKey = firstStreamKey
-            return@LaunchedEffect
-        }
-        if (firstStreamKey != null && trackedFirstStreamKey != null &&
-            firstStreamKey != trackedFirstStreamKey &&
-            listHasFocus && !userMovedFromFirstResult
-        ) {
-            firstStreamFocusRequestId += 1
-        }
-        trackedFirstStreamKey = firstStreamKey
-    }
-
-    LaunchedEffect(firstStreamFocusRequestId, firstStreamKey, currentStreamKey, userMovedFromFirstResult) {
-        val requestedKey = currentStreamKey ?: firstStreamKey
-        if (firstStreamFocusRequestId <= 0 || requestedKey == null || userMovedFromFirstResult) {
-            return@LaunchedEffect
-        }
-        val index = streamKeys.indexOf(requestedKey).coerceAtLeast(0)
-        streamListState.scrollToItem(index)
-        snapshotFlow {
-            streamListState.layoutInfo.visibleItemsInfo.any { it.index == index }
-        }.first { it }
-        withFrameNanos { }
-        if (index == 0) {
-            if (!firstCardHasFocus) runCatching { streamsFocusRequester.requestFocus() }
-        } else if (focusedStreamKey != requestedKey || !listHasFocus) {
-            runCatching { streamFocusRequesters[requestedKey]?.requestFocus() }
-        }
-    }
-
-    val chipListState = rememberLazyListState()
-    fun requestChipFocus(index: Int) {
-        if (index !in chipFocusRequesters.indices) return
-        userMovedFromFirstResult = true
-        focusJob?.cancel()
-        focusJob = scope.coroutineLaunch {
-            withFrameNanos { }
-            chipListState.focusChip(index, chipFocusRequesters)
-        }
-    }
-
-    // Called when navigating tabs horizontally from within the stream list
-    fun onAddonFilterSelectedGuarded(addon: String?) {
-        userMovedFromFirstResult = true
-        val targetRequester = if (addon == null) {
-            chipFocusRequesters.getOrNull(1)
-        } else {
-            addonFocusRequesters[addon]
-        }
-        focusJob?.cancel()
-        // Focus the chip before the results change: once the focused card is gone,
-        // Compose would otherwise park focus on another chip first.
-        focusJob = scope.coroutineLaunch(start = CoroutineStart.UNDISPATCHED) {
-            chipListState.focusChip(chipFocusRequesters.indexOf(targetRequester), chipFocusRequesters)
-        }
-        onAddonFilterSelected(addon)
-    }
-
     // Reset scroll position to top when addon filter changes
     LaunchedEffect(uiState.sourceSelectedAddonFilter) {
         streamListState.scrollToItem(0)
@@ -371,20 +199,7 @@ internal fun StreamSourcesSidePanel(
                 DialogButton(
                     text = stringResource(R.string.sources_close),
                     onClick = onClose,
-                    isPrimary = false,
-                    modifier = Modifier
-                        .focusRequester(closeButtonFocusRequester)
-                        .onFocusChanged { closeButtonHasFocus = it.isFocused }
-                        .onKeyEvent { event ->
-                            if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                                event.key == Key.DirectionDown
-                            ) {
-                                val activeIdx = if (uiState.sourceSelectedAddonFilter == null) 1
-                                    else (orderedAddonNames.indexOf(uiState.sourceSelectedAddonFilter) + 2).coerceAtLeast(1)
-                                requestChipFocus(activeIdx)
-                                true
-                            } else false
-                        }
+                    isPrimary = false
                 )
             }
 
@@ -425,35 +240,16 @@ internal fun StreamSourcesSidePanel(
                 enter = fadeIn(animationSpec = tween(200)),
                 exit = fadeOut(animationSpec = tween(120))
             ) {
-                Box(modifier = Modifier.onFocusChanged { chipsHasFocus = it.hasFocus }) {
-                    AddonFilterChips(
-                        addons = uiState.sourceAvailableAddons,
-                        sourceChips = uiState.sourceChips,
-                        selectedAddon = uiState.sourceSelectedAddonFilter,
-                        isStillFetching = uiState.isLoadingSourceStreams ||
-                            uiState.sourceChips.any { it.status == SourceChipStatus.LOADING },
-                        onRefresh = {
-                            userMovedFromFirstResult = false
-                            firstResultFocusAssigned = false
-                            onReload()
-                        },
-                        onAddonSelected = {
-                            userMovedFromFirstResult = true
-                            onAddonFilterSelected(it)
-                        },
-                        externalFocusRequesters = chipFocusRequesters,
-                        externalOrderedNames = orderedAddonNames,
-                        chipListState = chipListState,
-                        onUpKey = {
-                            userMovedFromFirstResult = true
-                            try { closeButtonFocusRequester.requestFocus() } catch (_: Exception) {}
-                        },
-                        onFocusIndexChanged = { index ->
-                            if (index != 1) userMovedFromFirstResult = true
-                        },
-                        debugTag = "SourcesSidePanel"
-                    )
-                }
+                AddonFilterChips(
+                    addons = uiState.sourceAvailableAddons,
+                    sourceChips = uiState.sourceChips,
+                    selectedAddon = uiState.sourceSelectedAddonFilter,
+                    isStillFetching = uiState.isLoadingSourceStreams ||
+                        uiState.sourceChips.any { it.status == SourceChipStatus.LOADING },
+                    onRefresh = { onReload() },
+                    onAddonSelected = { onAddonFilterSelected(it) },
+                    debugTag = "SourcesSidePanel"
+                )
             }
 
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
@@ -461,11 +257,7 @@ internal fun StreamSourcesSidePanel(
             if (showServerTabs) {
                 ClipServerTabs(
                     selected = effectiveServerTab,
-                    onSelected = { serverTab = it },
-                    firstTabFocusRequester = firstFilterFocusRequester,
-                    onUpKey = {
-                        try { closeButtonFocusRequester.requestFocus() } catch (_: Exception) {}
-                    }
+                    onSelected = { serverTab = it }
                 )
                 if (effectiveServerTab == ServerTab.MORE_LANGUAGES && uiState.isLoadingSourceStreams) {
                     val totalChips = uiState.sourceChips.size
@@ -505,12 +297,6 @@ internal fun StreamSourcesSidePanel(
                     onFilters = { sourceFilters = it },
                     sources = allPanelSources,
                     maxSizeMb = uiState.sourceMaxSizeMb,
-                    firstPillFocusRequester = firstFilterFocusRequester,
-                    onUpKey = {
-                        val idx = if (uiState.sourceSelectedAddonFilter == null) 1
-                            else (orderedAddonNames.indexOf(uiState.sourceSelectedAddonFilter) + 2).coerceAtLeast(1)
-                        requestChipFocus(idx)
-                    },
                     onPlayNextBestSource = onPlayNextBestSource
                 )
             }
@@ -586,7 +372,6 @@ internal fun StreamSourcesSidePanel(
                 }
 
                 else -> {
-                    val lastKeyRepeatDispatchRef = remember { java.util.concurrent.atomic.AtomicLong(0L) }
 
                     val lastVisibleIndex = remember(streamListState) {
                         androidx.compose.runtime.derivedStateOf {
@@ -610,65 +395,7 @@ internal fun StreamSourcesSidePanel(
                         ),
                         modifier = Modifier
                             .fillMaxHeight()
-                            .onFocusChanged { listHasFocus = it.hasFocus }
-                            .onKeyEvent { event ->
-                                if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onKeyEvent false
 
-                                // Throttle rapid key repeats (long-press)
-                                if (event.nativeKeyEvent.repeatCount > 0) {
-                                    val now = android.os.SystemClock.uptimeMillis()
-                                    if (now - lastKeyRepeatDispatchRef.get() < 112L) return@onKeyEvent true
-                                    lastKeyRepeatDispatchRef.set(now)
-                                }
-
-                                // Up counts too: the list can open on the playing stream, not the top.
-                                if (event.key == Key.DirectionDown || event.key == Key.DirectionUp) {
-                                    userMovedFromFirstResult = true
-                                }
-
-                                if (orderedAddonNames.isEmpty()) return@onKeyEvent false
-                                val allOptions = listOf<String?>(null) + orderedAddonNames
-                                val currentIdx = allOptions.indexOf(uiState.sourceSelectedAddonFilter)
-                                when (event.key) {
-                                    Key.DirectionLeft -> {
-                                        if (isRtl) {
-                                            if (currentIdx < allOptions.lastIndex) {
-                                                onAddonFilterSelectedGuarded(allOptions[currentIdx + 1])
-                                                true
-                                            } else {
-                                                // Boundary hit on rightmost tab in RTL
-                                                true
-                                            }
-                                        } else {
-                                            if (currentIdx > 0) {
-                                                onAddonFilterSelectedGuarded(allOptions[currentIdx - 1])
-                                                true
-                                            } else {
-                                                true
-                                            }
-                                        }
-                                    }
-                                    Key.DirectionRight -> {
-                                        if (isRtl) {
-                                            if (currentIdx > 0) {
-                                                onAddonFilterSelectedGuarded(allOptions[currentIdx - 1])
-                                                true
-                                            } else {
-                                                true
-                                            }
-                                        } else {
-                                            if (currentIdx < allOptions.lastIndex) {
-                                                onAddonFilterSelectedGuarded(allOptions[currentIdx + 1])
-                                                true
-                                            } else {
-                                                // Boundary hit on rightmost tab in LTR: consume so focus doesn't escape overlay
-                                                true
-                                            }
-                                        }
-                                    }
-                                    else -> false
-                                }
-                            }
                     ) {
                         itemsIndexed(displayedStreams, key = { index, _ ->
                             streamKeys[index]
@@ -697,60 +424,16 @@ internal fun StreamSourcesSidePanel(
                                     },
                                     qualityBadge = source.heightLabel,
                                     isCurrent = index == currentStreamIndex,
-                                    focusRequester = if (index == 0) {
-                                        streamsFocusRequester
-                                    } else {
-                                        streamFocusRequesters.getValue(streamKeys[index])
-                                    },
-                                    onClick = { onStreamSelected(stream) },
-                                    onFocusChanged = { focused ->
-                                        if (focused) {
-                                            focusedStreamKey = streamKeys[index]
-                                        }
-                                        if (index == 0) {
-                                            firstCardHasFocus = focused
-                                        }
-                                    },
-                                    onUpKey = if (index == 0) {{
-                                        try {
-                                            firstFilterFocusRequester.requestFocus()
-                                        } catch (_: Exception) {
-                                            val idx = if (uiState.sourceSelectedAddonFilter == null) 1
-                                                      else orderedAddonNames.indexOf(uiState.sourceSelectedAddonFilter) + 2
-                                            requestChipFocus(idx.coerceAtLeast(1))
-                                        }
-                                    }} else null
+                                    onClick = { onStreamSelected(stream) }
                                 )
                             } else {
                             StreamItem(
                                 stream = stream,
-                                focusRequester = if (index == 0) {
-                                    streamsFocusRequester
-                                } else {
-                                    streamFocusRequesters.getValue(streamKeys[index])
-                                },
                                 isCurrentStream = index == currentStreamIndex,
                                 showFileSizeBadges = uiState.showFileSizeBadges,
                                 showAddonLogo = uiState.showAddonLogo,
                                 badgePlacement = uiState.streamBadgePlacement,
-                                onClick = { onStreamSelected(stream) },
-                                onFocusChanged = { focused ->
-                                    if (focused) {
-                                        focusedStreamKey = streamKeys[index]
-                                    }
-                                    if (index == 0) {
-                                        firstCardHasFocus = focused
-                                    }
-                                },
-                                onUpKey = if (index == 0) {{
-                                    try {
-                                        firstFilterFocusRequester.requestFocus()
-                                    } catch (_: Exception) {
-                                        val idx = if (uiState.sourceSelectedAddonFilter == null) 1
-                                                  else orderedAddonNames.indexOf(uiState.sourceSelectedAddonFilter) + 2
-                                        requestChipFocus(idx.coerceAtLeast(1))
-                                    }
-                                }} else null
+                                onClick = { onStreamSelected(stream) }
                             )
                             }
                         }
