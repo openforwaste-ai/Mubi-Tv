@@ -1,8 +1,13 @@
 package com.nuvio.tv.data.repository
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import com.nuvio.tv.domain.model.Stream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +19,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.File
 
 /**
  * Continuous per-server health memory (ClipBox-style verified lists):
@@ -63,6 +69,14 @@ internal object ServerHealthStore {
 
     @Volatile
     private var initialized = false
+
+    /** Last playback-progress tick while the user is actually playing. */
+    @Volatile
+    var lastPlaybackAtMs: Long = 0L
+
+    /** True while the user is playing (progress ticks keep arriving). */
+    fun isUserPlaying(): Boolean =
+        lastPlaybackAtMs > 0L && System.currentTimeMillis() - lastPlaybackAtMs < 30_000L
 
     fun initialize(context: Context) {
         synchronized(lock) {
@@ -191,6 +205,7 @@ internal object ServerHealthStore {
         }
         scope.launch(Dispatchers.IO) {
             runPeriodicCheck(warmedProvider)
+            runCatching { exportMaster(context.applicationContext) }
         }
     }
 
@@ -205,6 +220,13 @@ internal object ServerHealthStore {
                 chunk.map { record -> async { probe(record, warmed) } }.awaitAll()
             }
         }
+    }
+
+    /** Probes one stream (catalog crawler); registers it first. */
+    fun probeStream(stream: Stream, warmedHashes: Set<String>) {
+        registerPool(listOf(stream))
+        val snapshot = synchronized(lock) { records[serverKey(stream)]?.copy() } ?: return
+        probe(snapshot, warmedHashes)
     }
 
     private fun probe(record: Record, warmedHashes: Set<String>) {
@@ -346,5 +368,172 @@ internal object ServerHealthStore {
             array.put(item)
         }
         prefs?.edit()?.putString(KEY_RECORDS, array.toString())?.apply()
+    }
+
+    // ---- Master export: survives uninstall ----
+    // JSONL snapshot mirrored to Downloads/Nuvio/server-health.jsonl via
+    // MediaStore (a user-visible file that remains after the app is
+    // deleted) and to app-specific external Documents (survives data
+    // clear). A fresh install whose private ledger is empty imports it
+    // back, so learned server health is never lost with the app; the
+    // same JSONL is what the final app can seed its defaults from.
+
+    private const val MASTER_FILE_NAME = "server-health.jsonl"
+    private const val KEY_LAST_EXPORT = "last_master_export_at"
+    private const val MASTER_EXPORT_INTERVAL_MS = 60L * 60L * 1000L
+
+    fun exportMaster(context: Context, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val lastExport = synchronized(lock) { prefs?.getLong(KEY_LAST_EXPORT, 0L) ?: 0L }
+        if (!force && now - lastExport < MASTER_EXPORT_INTERVAL_MS) return
+        val snapshot = synchronized(lock) { records.values.map { it.copy() } }
+        if (snapshot.isEmpty()) return
+        val content = buildString {
+            val header = JSONObject()
+            header.put("v", 1)
+            header.put("type", "snapshot")
+            header.put("exportedAt", now)
+            append(header.toString()).append('\n')
+            for (record in snapshot) {
+                append(recordToJson(record).toString()).append('\n')
+            }
+        }
+        runCatching { writeExternalMirror(context, content) }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                writeDownloadsMaster(context, content)
+            }
+        }
+        synchronized(lock) { prefs?.edit()?.putLong(KEY_LAST_EXPORT, now)?.apply() }
+    }
+
+    fun importMasterIfNeeded(context: Context) {
+        synchronized(lock) { if (records.isNotEmpty()) return }
+        val text = runCatching { readExternalMirror(context) }.getOrNull()
+            ?: runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    readDownloadsMaster(context)
+                } else {
+                    null
+                }
+            }.getOrNull()
+            ?: return
+        val imported = parseMaster(text)
+        if (imported.isEmpty()) return
+        synchronized(lock) {
+            if (records.isNotEmpty()) return
+            for (record in imported) records[record.key] = record
+            pruneLocked()
+            saveLocked()
+        }
+    }
+
+    private fun recordToJson(record: Record): JSONObject {
+        val item = JSONObject()
+        item.put("k", record.key)
+        item.put("a", record.addonName)
+        item.put("s", record.successes)
+        item.put("f", record.failures)
+        item.put("cf", record.consecutiveFailures)
+        item.put("e", record.ewmaLatencyMs)
+        item.put("la", record.lastAttemptAtMs)
+        item.put("ls", record.lastSuccessAtMs)
+        item.put("lv", record.lastVerifiedAtMs)
+        record.sampleUrl?.let { item.put("url", it) }
+        record.infoHash?.let { item.put("hash", it) }
+        record.fileIdx?.let { item.put("idx", it) }
+        return item
+    }
+
+    private fun recordFromJson(item: JSONObject): Record? {
+        val key = item.optString("k").takeIf { it.isNotBlank() } ?: return null
+        return Record(
+            key = key,
+            addonName = item.optString("a"),
+            successes = item.optInt("s"),
+            failures = item.optInt("f"),
+            consecutiveFailures = item.optInt("cf"),
+            ewmaLatencyMs = item.optDouble("e", 0.0),
+            lastAttemptAtMs = item.optLong("la"),
+            lastSuccessAtMs = item.optLong("ls"),
+            lastVerifiedAtMs = item.optLong("lv"),
+            sampleUrl = item.optString("url").takeIf { it.isNotBlank() },
+            infoHash = item.optString("hash").takeIf { it.isNotBlank() },
+            fileIdx = if (item.has("idx") && !item.isNull("idx")) item.optInt("idx") else null
+        )
+    }
+
+    private fun parseMaster(text: String): List<Record> {
+        val result = mutableListOf<Record>()
+        for (line in text.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) continue
+            val item = runCatching { JSONObject(trimmed) }.getOrNull() ?: continue
+            if (item.optString("type") == "snapshot") continue
+            recordFromJson(item)?.let { result += it }
+        }
+        return result
+    }
+
+    private fun writeExternalMirror(context: Context, content: String) {
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: return
+        if (!dir.exists()) dir.mkdirs()
+        File(dir, MASTER_FILE_NAME).writeText(content, Charsets.UTF_8)
+    }
+
+    private fun readExternalMirror(context: Context): String? {
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: return null
+        val file = File(dir, MASTER_FILE_NAME)
+        return if (file.exists()) file.readText(Charsets.UTF_8) else null
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun writeDownloadsMaster(context: Context, content: String) {
+        val resolver = context.contentResolver
+        val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        var uri = findDownloadsMaster(context)
+        var inserted = false
+        if (uri == null) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, MASTER_FILE_NAME)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Nuvio")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            uri = resolver.insert(collection, values) ?: return
+            inserted = true
+        }
+        val target = uri ?: return
+        resolver.openOutputStream(target, "wt")?.use {
+            it.write(content.toByteArray(Charsets.UTF_8))
+        } ?: return
+        if (inserted) {
+            val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            runCatching { resolver.update(target, done, null, null) }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun readDownloadsMaster(context: Context): String? {
+        val uri = findDownloadsMaster(context) ?: return null
+        return context.contentResolver.openInputStream(uri)
+            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun findDownloadsMaster(context: Context): Uri? {
+        val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        context.contentResolver.query(
+            collection,
+            arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.DISPLAY_NAME}=?",
+            arrayOf(MASTER_FILE_NAME),
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                return Uri.withAppendedId(collection, cursor.getLong(0))
+            }
+        }
+        return null
     }
 }

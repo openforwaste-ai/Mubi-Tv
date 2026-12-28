@@ -565,6 +565,9 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     )
                 }
                 checkExoPlaybackOverrun(player, pos, playerDuration)
+                // Heartbeat: user playback is active right now, so the
+                // background catalog verifier pauses until ticks stop.
+                ServerHealthStore.lastPlaybackAtMs = System.currentTimeMillis()
                 // Test build: a source that actually reached playback
                 // earns a success in the shared health memory (with
                 // its real click-to-first-frame time), which orders
