@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.repository
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.SharedPreferences
@@ -606,7 +607,7 @@ internal object ServerHealthStore {
             null
         )?.use { cursor ->
             if (cursor.moveToFirst()) {
-                return Uri.withAppendedId(collection, cursor.getLong(0))
+                return ContentUris.withAppendedId(collection, cursor.getLong(0))
             }
         }
         return null

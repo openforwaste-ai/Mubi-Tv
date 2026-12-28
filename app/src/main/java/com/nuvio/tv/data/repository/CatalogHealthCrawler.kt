@@ -37,7 +37,7 @@ import javax.inject.Singleton
  * competing with the user for network or battery.
  */
 @Singleton
-internal class CatalogHealthCrawler @Inject constructor(
+class CatalogHealthCrawler @Inject constructor(
     @ApplicationContext private val context: Context,
     private val streamRepository: StreamRepository,
     private val catalogRepository: CatalogRepository,
