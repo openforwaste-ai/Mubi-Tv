@@ -42,6 +42,9 @@ object SessionRecorder {
     @Volatile
     private var started = false
 
+    @Volatile
+    private var lastDetailOpenElapsedMs = 0L
+
     private var startElapsedMs = 0L
     private var startWallMs = 0L
     private var reportFile: File? = null
@@ -95,7 +98,9 @@ object SessionRecorder {
     fun log(tag: String, message: String, maxChars: Int = MAX_LINE_CHARS) {
         try {
             if (!enabled) return
-            val elapsed = SystemClock.elapsedRealtime() - startElapsedMs
+            val nowElapsed = SystemClock.elapsedRealtime()
+            if (tag == "detail") lastDetailOpenElapsedMs = nowElapsed
+            val elapsed = nowElapsed - startElapsedMs
             val minutes = elapsed / 60_000
             val seconds = (elapsed % 60_000) / 1_000
             val millis = elapsed % 1_000
@@ -107,6 +112,16 @@ object SessionRecorder {
             }
         } catch (_: Throwable) {
             // Swallow: diagnostics must never crash the app.
+        }
+    }
+
+    /** Ms since the last detail-page open was logged (-1 unknown). */
+    fun dwellSinceDetailOpenMs(): Long {
+        val opened = lastDetailOpenElapsedMs
+        return if (enabled && opened > 0L) {
+            (SystemClock.elapsedRealtime() - opened).coerceAtLeast(0L)
+        } else {
+            -1L
         }
     }
 

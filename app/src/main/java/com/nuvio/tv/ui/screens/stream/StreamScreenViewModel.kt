@@ -257,7 +257,17 @@ class StreamScreenViewModel @Inject constructor(
     ) {
         _uiState.update { state ->
             val next = transform(state)
-            if (next == state) state else next
+            if (next == state) {
+                state
+            } else {
+                if (next.directAutoPlayMessage != state.directAutoPlayMessage) {
+                    SessionRecorder.log(
+                        "screen",
+                        "status=${next.directAutoPlayMessage?.take(90)}"
+                    )
+                }
+                next
+            }
         }
     }
 
@@ -748,6 +758,8 @@ class StreamScreenViewModel @Inject constructor(
             // it can, and only then shows the error page.
             val backgroundOnlyFlow = directFlowActive && isMobileTestBuild
             val searchStartedAtMs = android.os.SystemClock.elapsedRealtime()
+            val seenAddonNames = mutableSetOf<String>()
+            var searchCompletedLogged = false
             var resolvedAutoPlayTarget = false
 
             if (directFlowActive) {
@@ -1084,6 +1096,27 @@ class StreamScreenViewModel @Inject constructor(
                 // so the probe treats them as instant-play eligible
                 // and the final pick does not demote them behind
                 // direct streams (which may be slower to first frame).
+                // Session report: per-addon arrival times -- how
+                // long each server took to answer this search.
+                mergedAddonStreams.forEach { group ->
+                    if (seenAddonNames.add(group.addonName)) {
+                        SessionRecorder.log(
+                            "search",
+                            "addon_arrived name=${group.addonName} " +
+                                "after_ms=${android.os.SystemClock.elapsedRealtime() - searchStartedAtMs} " +
+                                "streams=${group.streams.size}"
+                        )
+                    }
+                }
+                if (isAllLoaded && !searchCompletedLogged) {
+                    searchCompletedLogged = true
+                    SessionRecorder.log(
+                        "search",
+                        "complete elapsed_ms=${android.os.SystemClock.elapsedRealtime() - searchStartedAtMs} " +
+                            "addons=${mergedAddonStreams.size} streams=${allStreams.size}"
+                    )
+                }
+
                 val warmedInfoHashes = if (isMobileTestBuild) {
                     torrentService.warmedInfoHashesSnapshot()
                 } else {
@@ -2417,7 +2450,11 @@ class StreamScreenViewModel @Inject constructor(
      * to whether a rewatch should be offered, and building the item must not cancel stream loads.
      */
     suspend fun preparePlaybackForStream(progressPercent: Double) {
-        SessionRecorder.log("play", "prepare_playback progress=$progressPercent")
+        SessionRecorder.log(
+            "play",
+            "prepare_playback progress=$progressPercent " +
+                "dwell_ms=${SessionRecorder.dwellSinceDetailOpenMs()}"
+        )
         val item = buildCurrentMediaScrobbleItem() ?: return
         trackingScrobbleCoordinator.preparePlayback(item, progressPercent)
     }
@@ -2802,7 +2839,13 @@ class StreamScreenViewModel @Inject constructor(
 
             val preloadCompleted = kotlinx.coroutines.CompletableDeferred<Unit>()
             val statsJob = viewModelScope.launch {
+                var lastTorrentStateLabel = ""
                 torrentService.state.collectLatest { torrentState ->
+                    val stateLabel = torrentState.javaClass.simpleName
+                    if (stateLabel != lastTorrentStateLabel) {
+                        lastTorrentStateLabel = stateLabel
+                        SessionRecorder.log("torrent_screen", "state=$stateLabel")
+                    }
                     when (torrentState) {
                         is TorrentState.Idle -> { /* No-op */ }
                         is TorrentState.Connecting -> {
@@ -2837,6 +2880,10 @@ class StreamScreenViewModel @Inject constructor(
                             }
                         }
                         is TorrentState.Error -> {
+                            SessionRecorder.log(
+                                "torrent_screen",
+                                "error=${torrentState.message?.take(160)}"
+                            )
                             preloadCompleted.completeExceptionally(Exception(torrentState.message))
                         }
                     }

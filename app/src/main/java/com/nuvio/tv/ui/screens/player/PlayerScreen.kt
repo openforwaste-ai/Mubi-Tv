@@ -6,6 +6,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.ui.theme.CinemaGlyphs
+import com.nuvio.tv.core.diagnostics.SessionRecorder
 
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
@@ -626,6 +627,7 @@ fun PlayerScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            SessionRecorder.log("player", "exit (player screen disposed)")
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }

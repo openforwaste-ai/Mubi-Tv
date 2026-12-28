@@ -1294,6 +1294,18 @@ internal fun PlayerRuntimeController.initializePlayer(
                             "playbackState=$playbackState playWhenReady=$playWhenReady isPlaying=$isPlaying " +
                                 "userPaused=$userPausedManually"
                         )
+                        SessionRecorder.log(
+                            "player",
+                            "exo_state=" +
+                                when (playbackState) {
+                                    Player.STATE_IDLE -> "IDLE"
+                                    Player.STATE_BUFFERING -> "BUFFERING"
+                                    Player.STATE_READY -> "READY"
+                                    Player.STATE_ENDED -> "ENDED"
+                                    else -> playbackState.toString()
+                                } +
+                                " pos_ms=$currentPosition playing=$isPlaying"
+                        )
                         if (playbackState == Player.STATE_READY) {
                             mediaSourceFactory.unlockStartupPrefetch()
                         }
@@ -1532,6 +1544,10 @@ internal fun PlayerRuntimeController.initializePlayer(
                             "isPlaying=$isPlaying playbackState=$playbackState playWhenReady=$playWhenReady " +
                                 "userPaused=$userPausedManually"
                         )
+                        SessionRecorder.log(
+                            "player",
+                            "is_playing=$isPlaying user_paused=$userPausedManually pos_ms=$currentPosition"
+                        )
                         _uiState.update { it.copy(isPlaying = isPlaying) }
                         if (isPlaying) {
                             userPausedManually = false
@@ -1630,6 +1646,10 @@ internal fun PlayerRuntimeController.initializePlayer(
                         if (isReleasingPlayer && error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT) return
                         cancelFirstFrameWatchdog()
                         val detailedError = error.toDisplayMessage(context)
+                        SessionRecorder.log(
+                            "player",
+                            "exo_error code=${error.errorCode} msg=${detailedError.take(160)}"
+                        )
                         val audioDrmFailure = error.isAudioDrmFailure() &&
                             !isAudioDisabledForCurrentPlayback
                         if (returnToFeatureAfterExtraFailure(detailedError)) return
