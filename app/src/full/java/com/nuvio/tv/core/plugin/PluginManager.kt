@@ -2,7 +2,6 @@ package com.nuvio.tv.core.plugin
 
 import android.util.Log
 import com.nuvio.tv.BuildConfig
-import com.nuvio.tv.data.repository.StreamSourceHealth
 import com.nuvio.tv.core.plugin.cloudstream.toNuvioType
 import com.nuvio.tv.core.plugin.cloudstream.tvTypeFromString
 import com.nuvio.tv.core.plugin.cloudstream.ExternalExtensionLoader
@@ -988,14 +987,9 @@ class PluginManager @Inject constructor(
         episode: Int?,
         onResult: suspend (ScraperInfo, List<LocalScraperResult>) -> Unit
     ) {
-        // Test build: quickest dependable scrapers first (the
-        // semaphore then admits them first), later ones staggered
-        // in behind. Health is the shared in-memory source memory.
-        val orderedScrapers = if (BuildConfig.IS_TEST_BUILD) {
-            StreamSourceHealth.orderByHealth(scrapers, { it.name }, tmdbId)
-        } else {
-            scrapers
-        }
+        // Scrapers race in installed order (no learned ordering);
+        // the semaphore admits the first wave immediately.
+        val orderedScrapers = scrapers
         orderedScrapers.forEachIndexed { index, scraper ->
             launch(scraperOrchestrationDispatcher) {
                 if (BuildConfig.IS_TEST_BUILD && index >= 6) {
@@ -1018,13 +1012,6 @@ class PluginManager @Inject constructor(
                 } catch (e: Exception) {
                     Log.e(TAG, "Scraper ${scraper.name} failed in streaming: ${e.message}")
                 } finally {
-                    if (BuildConfig.IS_TEST_BUILD && !healthCancelled) {
-                        StreamSourceHealth.record(
-                            scraper.name,
-                            android.os.SystemClock.elapsedRealtime() - healthStartedAtMs,
-                            healthSuccess
-                        )
-                    }
                 }
             }
         }

@@ -59,6 +59,7 @@ import com.nuvio.tv.ui.screens.stream.ClipServerRow
 import com.nuvio.tv.ui.screens.stream.ClipServerTabs
 import com.nuvio.tv.ui.screens.stream.ServerTab
 import com.nuvio.tv.ui.screens.stream.groupedByServerLanguage
+import com.nuvio.tv.ui.screens.stream.isFastLoadConfident
 import com.nuvio.tv.ui.screens.stream.isServerFastLoadReady
 import com.nuvio.tv.ui.screens.stream.primaryServerLanguage
 import com.nuvio.tv.ui.screens.stream.serverDescriptorFastLoad

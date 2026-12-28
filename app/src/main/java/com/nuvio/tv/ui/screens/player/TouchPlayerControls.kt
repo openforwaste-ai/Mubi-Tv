@@ -1571,7 +1571,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
 
 /** Source chip row: "↓ <provider> ▾" + status text. */
 @Composable
-private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Unit) {
+private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Unit, expectedRuntimeMinutes: Int? = null) {
     // Compact single-line pill showing the curated "Server N" (same
     // numbering as the server panel). Long add-on/stream names only
     // appear while the curated index is not ready yet.
@@ -1604,13 +1604,13 @@ private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Uni
             state.warmedTorrentHashes,
             current,
             state.title,
-            viewModel.controller.expectedRuntimeMinutesForCurrent()
+            expectedRuntimeMinutes
         ) ?: curatedServerNumberFor(
             cinemaSources(state.sourceAllStreams, HashMap()),
             state.warmedTorrentHashes,
             current,
             state.title,
-            viewModel.controller.expectedRuntimeMinutesForCurrent()
+            expectedRuntimeMinutes
         )
     }
     val label = serverNumber?.let { "Server $it" }
@@ -1764,7 +1764,7 @@ fun PortraitPlayerPanel(
         }
         // Source chips
         Spacer(Modifier.height(14.dp))
-        PortraitSourceChips(state, send)
+        PortraitSourceChips(state, send, viewModel.controller.expectedRuntimeMinutesForCurrent())
         // Cast strip (movies only): directly under the source chips,
         // above suggestions, so it fills the panel bottom space.
         if (!panelIsSeries) {
