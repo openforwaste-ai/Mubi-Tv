@@ -25,6 +25,7 @@ import com.nuvio.tv.data.local.NightMode
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.data.repository.StreamSourceHealth
+import com.nuvio.tv.data.repository.ServerHealthStore
 import com.nuvio.tv.data.repository.PlaybackIssueErrorInput
 import com.nuvio.tv.data.repository.PlaybackIssuePlaybackSettingsInput
 import com.nuvio.tv.data.repository.PlaybackIssueReportInput
@@ -582,6 +583,20 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     StreamSourceHealth.recordPlaySuccess(
                         contentId?.takeIf { it.isNotBlank() } ?: currentVideoId,
                         currentAddonName.orEmpty()
+                    )
+                    ServerHealthStore.initialize(context)
+                    ServerHealthStore.recordPlaySuccess(
+                        key = ServerHealthStore.serverKey(
+                            addonName = currentAddonName,
+                            infoHash = _uiState.value.currentStreamInfoHash,
+                            fileIdx = _uiState.value.currentStreamFileIdx,
+                            url = _uiState.value.currentStreamUrl
+                        ),
+                        addonName = currentAddonName.orEmpty(),
+                        latencyMs = clickToFirstFrameMs,
+                        url = _uiState.value.currentStreamUrl,
+                        infoHash = _uiState.value.currentStreamInfoHash,
+                        fileIdx = _uiState.value.currentStreamFileIdx
                     )
                 }
 

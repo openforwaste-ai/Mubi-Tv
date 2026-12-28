@@ -335,6 +335,7 @@ class StreamRepositoryImpl @Inject constructor(
                 // builds launch everything at once as before.
                 val orderedStreamAddons = if (BuildConfig.IS_TEST_BUILD) {
                     StreamSourceHealth.initialize(context)
+                    ServerHealthStore.initialize(context)
                     val titleKey = contentId?.takeIf { it.isNotBlank() } ?: videoId
                     StreamSourceHealth.orderByHealth(streamAddons, { it.displayName }, titleKey)
                 } else {

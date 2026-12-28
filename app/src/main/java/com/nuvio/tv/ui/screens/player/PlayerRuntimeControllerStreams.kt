@@ -23,6 +23,7 @@ import com.nuvio.tv.core.player.streamSizeBytesOrNull
 import com.nuvio.tv.core.player.isTrailerOrSampleLike
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.core.streams.StreamRankingFacts
+import com.nuvio.tv.data.repository.ServerHealthStore
 import com.nuvio.tv.core.player.matchesAutoPlayRegex
 import com.nuvio.tv.core.player.filterByStreamConstraints
 import com.nuvio.tv.core.player.matchesStreamConstraints
@@ -161,6 +162,15 @@ private fun Stream.isReadyForDebridPreparation(): Boolean =
 
 internal fun PlayerRuntimeController.showSourcesPanel() {
     syncWarmedTorrentHashes()
+    // 4-hourly server verification (no-op when not due): registers this
+    // pool's servers and probes the most-used ones in the background,
+    // so FastLoad/Standard ordering learns which servers actually work.
+    ServerHealthStore.maybeRunPeriodicCheck(
+        context = context,
+        scope = scope,
+        warmedProvider = { torrentService.warmedInfoHashesSnapshot() },
+        pool = _uiState.value.sourceAllStreams
+    )
     _uiState.update {
         it.copy(
             showSourcesPanel = true,

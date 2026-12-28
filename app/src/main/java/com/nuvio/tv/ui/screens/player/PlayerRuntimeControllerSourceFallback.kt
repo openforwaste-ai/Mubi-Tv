@@ -11,6 +11,7 @@ import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
 import com.nuvio.tv.core.streams.StreamRankingFacts
 import com.nuvio.tv.data.repository.StreamSourceHealth
+import com.nuvio.tv.data.repository.ServerHealthStore
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.core.diagnostics.SessionRecorder
 import com.nuvio.tv.ui.mobile.isMobileTestBuild
@@ -74,6 +75,19 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
                 currentAddonName.orEmpty(),
                 android.os.SystemClock.elapsedRealtime() - startedAtMs,
                 false
+            )
+            ServerHealthStore.initialize(context)
+            ServerHealthStore.recordPlayFailure(
+                key = ServerHealthStore.serverKey(
+                    addonName = currentAddonName,
+                    infoHash = _uiState.value.currentStreamInfoHash,
+                    fileIdx = _uiState.value.currentStreamFileIdx,
+                    url = _uiState.value.currentStreamUrl
+                ),
+                addonName = currentAddonName.orEmpty(),
+                url = _uiState.value.currentStreamUrl,
+                infoHash = _uiState.value.currentStreamInfoHash,
+                fileIdx = _uiState.value.currentStreamFileIdx
             )
         }
         SessionRecorder.log(
