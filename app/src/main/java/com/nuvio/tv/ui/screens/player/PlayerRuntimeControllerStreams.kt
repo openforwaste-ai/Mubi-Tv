@@ -347,7 +347,7 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
                     ServerHealthStore.probePoolBurst(
                         scope = scope,
                         warmedProvider = { torrentService.warmedInfoHashesSnapshot() },
-                        streams = badgePreserved
+                        streams = _uiState.value.sourceAllStreams
                     )
                     launchSourceDebridPreparationIfNeeded(
                         launched = debridPreparationLaunched,
