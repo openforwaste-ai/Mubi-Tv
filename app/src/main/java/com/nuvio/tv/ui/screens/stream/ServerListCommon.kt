@@ -34,7 +34,7 @@ import com.nuvio.tv.core.player.streamSizeBytesOrNull
 import com.nuvio.tv.data.repository.StreamSourceHealth
 import com.nuvio.tv.data.repository.ServerHealthStore
 import com.nuvio.tv.domain.model.Stream
-import com.nuvio.tv.domain.model.StreamDebridCacheStatus
+import com.nuvio.tv.domain.model.StreamDebridCacheState
 
 /**
  * ClipBox-style server list presentation shared by the pre-playback
@@ -302,7 +302,7 @@ internal fun CinemaSource.serverSpeedScore(warmedTorrentHashes: Set<String>): In
         warmed -> 100
         // Debrid-cached means the provider already holds the file:
         // known-playable instantly, no probing or waiting needed.
-        stream.debridCacheStatus?.state == StreamDebridCacheStatus.CACHED -> 95
+        stream.debridCacheStatus?.state == StreamDebridCacheState.CACHED -> 95
         stream.isUsenet() || stream.serverTarget != null -> 65
         stream.isTorrent() -> 40
         else -> 70
@@ -350,7 +350,7 @@ internal fun CinemaSource.isFastLoadConfident(warmedTorrentHashes: Set<String>):
         size <= WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB * 1024L * 1024L
     } ?: true
     return when {
-        stream.debridCacheStatus?.state == StreamDebridCacheStatus.CACHED -> true
+        stream.debridCacheStatus?.state == StreamDebridCacheState.CACHED -> true
         warmed -> withinCeiling
         stream.isTorrent() -> (seeders ?: 0) >= 20 && withinCeiling && failures == 0
         stream.isUsenet() || stream.serverTarget != null -> withinCeiling

@@ -1141,7 +1141,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             } ?: true
         val desiredTiers = listOf(
             // Debrid-cached first: provider-held file, CDN start.
-            matching.filter { it.debridCacheStatus?.state == StreamDebridCacheStatus.CACHED },
+            matching.filter { it.debridCacheStatus?.state == StreamDebridCacheState.CACHED },
             // The warmed tier is ceilinged too: a warmed 43 GB torrent
             // is still a 43 GB file to pull (sparse peers, stalls) --
             // its metadata being paid does not make it a fast start.

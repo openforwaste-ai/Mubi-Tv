@@ -14,7 +14,6 @@ import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
 import com.nuvio.tv.domain.model.AddonStreams
 import com.nuvio.tv.domain.model.Stream
-import com.nuvio.tv.domain.model.StreamDebridCacheStatus
 import com.nuvio.tv.domain.model.StreamDebridCacheState
 import com.nuvio.tv.domain.model.indexOfPluginBingeMatch
 import com.nuvio.tv.domain.model.scraperIdFromPluginBingeGroup
@@ -704,7 +703,7 @@ object StreamAutoPlaySelector {
     /** Debrid-cached: the provider already holds the file, so it
      * starts like a CDN link with no swarm/metadata wait. */
     private fun Stream.isDebridCached(): Boolean =
-        debridCacheStatus?.state == StreamDebridCacheStatus.CACHED
+        debridCacheStatus?.state == StreamDebridCacheState.CACHED
 
     private fun Stream.isWarmedTorrent(warmedInfoHashes: Set<String>): Boolean =
         warmedInfoHashes.isNotEmpty() && isTorrent() &&
