@@ -297,6 +297,8 @@ class PlayerRuntimeController(
     internal val sessionExcludedSourceKeys = mutableSetOf<String>()
     internal var sourceFallbackJob: Job? = null
     internal var desiredAudioLanguageJob: Job? = null
+    internal var lastDesiredAudioTapLabel: String = ""
+    internal var lastDesiredAudioTapAtElapsedMs: Long = 0L
     internal var sourceStartupTimeoutJob: Job? = null
 
     fun getCurrentStreamUrl(): String = currentStreamUrl

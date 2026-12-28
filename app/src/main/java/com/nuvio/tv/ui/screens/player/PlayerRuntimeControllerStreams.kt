@@ -17,6 +17,8 @@ import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.player.audioLanguageScore
 import com.nuvio.tv.core.player.autoPlaySearchableText
 import com.nuvio.tv.core.player.Hevc10BitGate
+import com.nuvio.tv.core.player.WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB
+import com.nuvio.tv.core.player.streamSizeBytesOrNull
 import com.nuvio.tv.core.player.isTrailerOrSampleLike
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.core.streams.StreamRankingFacts
@@ -969,6 +971,17 @@ private fun PlayerRuntimeController.openExternalStreamInBrowser(
  * Position is preserved by the normal source-switch path.
  */
 internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: String) {
+    // Ignore accidental double/queued taps of the same language:
+    // each accepted tap cancels the previous search, but switches
+    // already in flight must not be re-triggered by repeat taps.
+    val nowElapsedMs = android.os.SystemClock.elapsedRealtime()
+    if (languageLabel == lastDesiredAudioTapLabel &&
+        nowElapsedMs - lastDesiredAudioTapAtElapsedMs < 1_500L
+    ) {
+        return
+    }
+    lastDesiredAudioTapLabel = languageLabel
+    lastDesiredAudioTapAtElapsedMs = nowElapsedMs
     desiredAudioLanguageJob?.cancel()
     SessionRecorder.log("audio", "desired_language_selected label=$languageLabel")
     desiredAudioLanguageJob = scope.launch {
@@ -1055,47 +1068,72 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             ) {
                 false
             } else {
-                val languages = StreamRankingFacts.parse(stream.autoPlaySearchableText()).languages
+                val searchableText = stream.autoPlaySearchableText()
+                val languages = StreamRankingFacts.parse(searchableText).languages
                 audioLanguageScore(languages, ranked, contentLanguage) > 0 ||
-                    (desiredCode == "en" && (languages.isEmpty() || "en" in languages))
+                    (desiredCode == "en" && (languages.isEmpty() || "en" in languages)) ||
+                    searchableText.contains(languageLabel, ignoreCase = true)
             }
         }
-        // Same-addon candidates first (their links resolve from
-        // the backend that is already playing), within the user's
-        // caps; uncapped only as a last resort. Session-dead
-        // sources are already excluded above, so a language tap
-        // never replays a link that just failed.
-        val sameAddonMatching = matching.filter {
-            it.addonName == stateNow.currentStreamAddonName
-        }
-        val effectiveMatching = sameAddonMatching.ifEmpty { matching }
-        val matchedCandidate = StreamAutoPlaySelector.selectAutoPlayStream(
-            streams = effectiveMatching,
-            mode = StreamAutoPlayMode.REGEX_MATCH,
-            regexPattern = "",
-            source = StreamAutoPlaySource.ALL_SOURCES,
-            installedAddonNames = emptySet(),
-            selectedAddons = emptySet(),
-            selectedPlugins = emptySet(),
-            maxQuality = desiredPlayerSettings.streamAutoPlayMaxQuality,
-            maxSizeMb = desiredPlayerSettings.streamAutoPlayMaxSizeMb,
-            audioLanguages = ranked,
-            originalAudioLanguage = contentLanguage,
-            warmedInfoHashes = torrentService.warmedInfoHashesSnapshot()
-        ) ?: StreamAutoPlaySelector.selectAutoPlayStream(
-            streams = effectiveMatching,
-            mode = StreamAutoPlayMode.REGEX_MATCH,
-            regexPattern = "",
-            source = StreamAutoPlaySource.ALL_SOURCES,
-            installedAddonNames = emptySet(),
-            selectedAddons = emptySet(),
-            selectedPlugins = emptySet(),
-            maxQuality = "ANY",
-            maxSizeMb = 0L,
-            audioLanguages = ranked,
-            originalAudioLanguage = contentLanguage,
-            warmedInfoHashes = torrentService.warmedInfoHashesSnapshot()
+        // Pick like the sources-panel language filter: from the
+        // already-loaded pool, playable kinds first -- a warmed
+        // torrent (metadata already paid), then directs (no
+        // metadata wait), then cold torrents (ceilinged, metadata
+        // still to fetch). Within a tier: same server as the
+        // playing stream first, then the selector ranking inside
+        // the user's caps (size cap relaxed only as a last step).
+        // The quality cap always applies, and session-dead sources
+        // are already excluded above -- a language tap must never
+        // replay a link that just failed or jump to a giant cold
+        // torrent (a 9.7 GB uncapped pick burned 20s+20s in a
+        // session report).
+        val warmedHashes = torrentService.warmedInfoHashesSnapshot()
+        fun Stream.isWarmedTorrentNow(): Boolean =
+            getEffectiveInfoHash()?.lowercase() in warmedHashes
+        val desiredTiers = listOf(
+            matching.filter { it.isWarmedTorrentNow() },
+            matching.filter { !it.isTorrent() },
+            matching.filter { stream ->
+                stream.streamSizeBytesOrNull()?.let { size ->
+                    size <= WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB * 1024L * 1024L
+                } ?: true
+            }
         )
+        fun pickDesiredFrom(candidates: List<Stream>): Stream? {
+            if (candidates.isEmpty()) return null
+            val sameAddon = candidates.filter {
+                it.addonName == stateNow.currentStreamAddonName
+            }
+            val ordered = sameAddon.ifEmpty { candidates }
+            return StreamAutoPlaySelector.selectAutoPlayStream(
+                streams = ordered,
+                mode = StreamAutoPlayMode.REGEX_MATCH,
+                regexPattern = "",
+                source = StreamAutoPlaySource.ALL_SOURCES,
+                installedAddonNames = emptySet(),
+                selectedAddons = emptySet(),
+                selectedPlugins = emptySet(),
+                maxQuality = desiredPlayerSettings.streamAutoPlayMaxQuality,
+                maxSizeMb = desiredPlayerSettings.streamAutoPlayMaxSizeMb,
+                audioLanguages = ranked,
+                originalAudioLanguage = contentLanguage,
+                warmedInfoHashes = warmedHashes
+            ) ?: StreamAutoPlaySelector.selectAutoPlayStream(
+                streams = ordered,
+                mode = StreamAutoPlayMode.REGEX_MATCH,
+                regexPattern = "",
+                source = StreamAutoPlaySource.ALL_SOURCES,
+                installedAddonNames = emptySet(),
+                selectedAddons = emptySet(),
+                selectedPlugins = emptySet(),
+                maxQuality = desiredPlayerSettings.streamAutoPlayMaxQuality,
+                maxSizeMb = 0L,
+                audioLanguages = ranked,
+                originalAudioLanguage = contentLanguage,
+                warmedInfoHashes = warmedHashes
+            )
+        }
+        val matchedCandidate = desiredTiers.firstNotNullOfOrNull { pickDesiredFrom(it) }
         if (matchedCandidate == null) {
             SessionRecorder.log("audio", "desired_no_match label=$languageLabel")
             Toast.makeText(

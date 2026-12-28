@@ -1656,6 +1656,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                             detailedError.contains("video/hevc")
                         ) {
                             Hevc10BitGate.markFailed()
+                            Hevc10BitGate.markFailedStreamName(_uiState.value.currentStreamName)
                         }
                         val audioDrmFailure = error.isAudioDrmFailure() &&
                             !isAudioDisabledForCurrentPlayback

@@ -187,6 +187,15 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
     val failedInfoHash = state.currentStreamInfoHash ?: navigationArgs.infoHash
     sourceFallbackTriedKeys += "url:$failedUrl"
     sourceFallbackTriedKeys += sessionExcludedKeysForCurrentVideo()
+    // Record the failed torrent by hash too: the engine's local
+    // URL key above never matches a pool stream, so a stall ->
+    // timeout chain could re-pick the stalling torrent (seen in
+    // a session report). Hash-level exclusion covers every addon
+    // carrying the same torrent.
+    failedInfoHash?.let { hash ->
+        sourceFallbackTriedKeys +=
+            "torrent:$failedAddonName:${hash.lowercase()}:${currentFileIdx ?: -1}"
+    }
     val season = currentSeason
     val episode = currentEpisode
 

@@ -175,6 +175,9 @@ internal object Hevc10BitGate {
     private var learnedFailed = false
 
     @Volatile
+    private var learnedFailedNames: Set<String> = emptySet()
+
+    @Volatile
     private var initialized = false
 
     fun init(context: Context) {
@@ -197,6 +200,25 @@ internal object Hevc10BitGate {
             SessionRecorder.log("codec", "hevc10_bit learned_failed=true")
         }
     }
+
+    /**
+     * Some servers (PenguPlay packs especially) hide the codec in
+     * their labels, so text-based HEVC10 detection misses them.
+     * Remember the exact stream names that died at the decoder
+     * this session and keep them out of later picks while any
+     * alternative exists.
+     */
+    fun markFailedStreamName(name: String?) {
+        val normalized = name?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return
+        if (normalized !in learnedFailedNames) {
+            learnedFailedNames = learnedFailedNames + normalized
+            SessionRecorder.log("codec", "hevc10_bit learned_failed_name=$normalized")
+        }
+    }
+
+    fun isLearnedFailedName(stream: Stream): Boolean =
+        learnedFailedNames.isNotEmpty() &&
+            stream.name?.trim()?.lowercase() in learnedFailedNames
 
     fun isBlocked(): Boolean = learnedFailed || (initialized && declaredUnsupported)
 
@@ -1019,10 +1041,16 @@ object StreamAutoPlaySelector {
         // this session): those streams die at the decoder, so
         // they rank below every decodable stream while one exists.
         // Covers probe, final pick, FIRST_STREAM and fallback.
-        val selectionPool = if (preferDirectOverTorrentOnly && Hevc10BitGate.isBlocked()) {
+        val hevcFilteredPool = if (preferDirectOverTorrentOnly && Hevc10BitGate.isBlocked()) {
             trailerFilteredPool.filterNot { it.isHevc10BitLike() }.ifEmpty { trailerFilteredPool }
         } else {
             trailerFilteredPool
+        }
+        val selectionPool = if (preferDirectOverTorrentOnly) {
+            hevcFilteredPool.filterNot { Hevc10BitGate.isLearnedFailedName(it) }
+                .ifEmpty { hevcFilteredPool }
+        } else {
+            hevcFilteredPool
         }
 
         return when (mode) {
