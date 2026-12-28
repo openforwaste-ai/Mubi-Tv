@@ -288,6 +288,12 @@ class PlayerRuntimeController(
     // via their keys (below) but do not consume the further-source count.
     internal var sourceFallbackAttempts = 0
     internal val sourceFallbackTriedKeys = sourcesTriedBeforePlayback?.keys.orEmpty().toMutableSet()
+    // Release fingerprints ("fp:res|tokens|langs") of streams that failed
+    // in this fallback session, plus "addon:<name>" markers for failed
+    // direct streams: a fallback must move to a DIFFERENT source, not
+    // retry the same release mirrored through another add-on (four
+    // 20s timeouts on one release via two add-ons in a session report).
+    internal val sourceFallbackFailedFingerprints = mutableSetOf<String>()
     /**
      * Sources the user explicitly skipped with the pill dustbin, kept
      * for this player session only (prefixed with the video id so the

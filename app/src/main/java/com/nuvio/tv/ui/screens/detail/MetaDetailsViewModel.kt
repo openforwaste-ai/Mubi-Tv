@@ -3817,6 +3817,11 @@ class MetaDetailsViewModel @Inject constructor(
             val url = source?.videoUrl
             val audioUrl = source?.audioUrl
 
+            // Stale-write guard: this fetch was superseded by a newer
+            // title load while it ran — never apply the old title's
+            // trailer (or arm its autoplay timer) on the new page.
+            if (_uiState.value.meta?.id != meta.id) return@launch
+
             _uiState.update { state ->
                 if (state.trailerUrl == url &&
                     state.trailerAudioUrl == audioUrl &&
@@ -3848,9 +3853,15 @@ class MetaDetailsViewModel @Inject constructor(
         if (trailerHasPlayed) return
         if (!isPlayButtonFocused) return
 
+        val forMetaId = state.meta?.id
+        val forTrailerUrl = state.trailerUrl
         idleTimerJob = viewModelScope.launch {
             val behind = trailerPlayInBackground || cardTrailer
             delay(if (cardTrailer) minOf(trailerDelayMs, 2_000L) else trailerDelayMs)
+            // Stale-fire guard: the page moved to another title (or this
+            // trailer was replaced) while the delay ran.
+            val now = _uiState.value
+            if (now.meta?.id != forMetaId || now.trailerUrl != forTrailerUrl) return@launch
             setTrailerPlaybackState(
                 isPlaying = !behind,
                 showControls = false,

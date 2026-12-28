@@ -97,62 +97,81 @@ internal fun StreamSourcesSidePanel(
     // More languages. Null = follow availability (FastLoad once any
     // server is ready, Standard until then).
     var serverTab by remember { mutableStateOf<ServerTab?>(null) }
+    // The curated server lists: mirrors of one underlying source
+    // collapse to a single server (FastLoad <= 10 believed-instant,
+    // Standard <= 25 fastest-first, More-languages verified-only in
+    // per-language groups). Off (classic player) the raw pool keeps
+    // its user filters.
+    val curation = remember(allPanelSources, uiState.warmedTorrentHashes) {
+        if (showServerTabs) {
+            curateServers(allPanelSources, uiState.warmedTorrentHashes)
+        } else {
+            null
+        }
+    }
     val effectiveServerTab = serverTab ?: if (
-        allPanelSources.any { it.isServerFastLoadReady(uiState.warmedTorrentHashes) }
+        curation?.fastLoad?.isNotEmpty() == true
     ) {
         ServerTab.FASTLOAD
     } else {
         ServerTab.STANDARD
     }
-    val displayedPanelSources = remember(
-        allPanelSources,
-        sourceFilters,
-        showServerTabs,
-        effectiveServerTab,
-        uiState.warmedTorrentHashes
-    ) {
-        if (showServerTabs) {
-            when (effectiveServerTab) {
-                ServerTab.FASTLOAD -> allPanelSources.filter {
-                    it.isServerFastLoadReady(uiState.warmedTorrentHashes)
-                }
-                ServerTab.STANDARD -> allPanelSources
-                ServerTab.MORE_LANGUAGES -> allPanelSources.groupedByServerLanguage()
+    // Visible rows with stable numbers: Standard numbers the curated
+    // order; More-languages numbers within each language group (a
+    // server on several languages keeps its index per group).
+    val serverRows = remember(curation, showServerTabs, effectiveServerTab) {
+        if (!showServerTabs || curation == null) {
+            allPanelSources.mapIndexed { index, source ->
+                ServerRowUi(source, index + 1, null)
             }
         } else {
-            allPanelSources.applySourceFilters(sourceFilters)
+            when (effectiveServerTab) {
+                ServerTab.FASTLOAD ->
+                    curation.fastLoad.map { source ->
+                        ServerRowUi(source, curation.numberByKey[source.key] ?: 1, null)
+                    }
+                ServerTab.STANDARD ->
+                    curation.ordered.take(MAX_STANDARD_SERVERS).map { source ->
+                        ServerRowUi(source, curation.numberByKey[source.key] ?: 1, null)
+                    }
+                ServerTab.MORE_LANGUAGES ->
+                    curation.languageGroups.flatMap { (language, group) ->
+                        group.mapIndexed { index, source ->
+                            ServerRowUi(source, index + 1, language)
+                        }
+                    }
+            }
         }
     }
-    // Stable "Server N" numbers from the full (unfiltered) pool, so a
-    // server keeps its number across tabs and in the top-bar pill.
-    val serverNumbers = remember(uiState.sourceAllStreams) {
-        val master = cinemaSources(uiState.sourceAllStreams, knownPanelSources)
-        master.mapIndexed { index, source -> source.key to index + 1 }.toMap()
-    }
-    val languageOptionIndex = remember(displayedPanelSources, effectiveServerTab, showServerTabs) {
-        if (!showServerTabs || effectiveServerTab != ServerTab.MORE_LANGUAGES) {
-            emptyMap()
+    val displayedPanelSources = remember(serverRows, sourceFilters, showServerTabs) {
+        if (showServerTabs) {
+            serverRows.map { it.source }
         } else {
-            val counts = HashMap<String, Int>()
-            displayedPanelSources.associate { source ->
-                val language = source.primaryServerLanguage()
-                val next = (counts[language] ?: 0) + 1
-                counts[language] = next
-                source.key to next
-            }
+            allPanelSources.applySourceFilters(sourceFilters)
         }
     }
     val displayedStreams = remember(displayedPanelSources) {
         displayedPanelSources.map { it.stream }
     }
 
-    val streamKeys = remember(displayedStreams) {
+    val streamKeys = remember(displayedPanelSources, serverRows, showServerTabs) {
         val seen = mutableMapOf<String, Int>()
-        displayedStreams.map { stream ->
-            val base = stream.stableKey(0)
-            val count = seen.getOrDefault(base, 0)
-            seen[base] = count + 1
-            stream.stableKey(count)
+        // A server shown under several languages still needs a unique
+        // LazyColumn key per appearance.
+        if (showServerTabs) {
+            serverRows.map { row ->
+                val base = row.source.key + "#" + (row.language ?: "")
+                val count = seen.getOrDefault(base, 0)
+                seen[base] = count + 1
+                "$base#$count"
+            }
+        } else {
+            displayedStreams.map { stream ->
+                val base = stream.stableKey(0)
+                val count = seen.getOrDefault(base, 0)
+                seen[base] = count + 1
+                stream.stableKey(count)
+            }
         }
     }
     val currentStreamIndex = remember(
@@ -401,9 +420,10 @@ internal fun StreamSourcesSidePanel(
                             streamKeys[index]
                         }) { index, stream ->
                             if (showServerTabs) {
-                                val source = displayedPanelSources[index]
-                                val number = serverNumbers[source.key] ?: (index + 1)
-                                val language = source.primaryServerLanguage()
+                                val row = serverRows[index]
+                                val source = row.source
+                                val number = row.number
+                                val language = row.language ?: "en"
                                 ClipServerRow(
                                     number = number,
                                     title = if (effectiveServerTab == ServerTab.MORE_LANGUAGES) {
@@ -418,7 +438,7 @@ internal fun StreamSourcesSidePanel(
                                         ServerTab.STANDARD -> serverDescriptorStandard(source)
                                         ServerTab.MORE_LANGUAGES -> serverDescriptorLanguage(
                                             source,
-                                            languageOptionIndex[source.key] ?: 1,
+                                            number,
                                             serverLanguageName(language)
                                         )
                                     },

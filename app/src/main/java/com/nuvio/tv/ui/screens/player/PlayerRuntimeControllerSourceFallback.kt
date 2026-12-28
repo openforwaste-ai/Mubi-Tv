@@ -9,6 +9,7 @@ import com.nuvio.tv.core.player.streamSizeBytesOrNull
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
+import com.nuvio.tv.core.streams.StreamRankingFacts
 import com.nuvio.tv.data.repository.StreamSourceHealth
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.core.diagnostics.SessionRecorder
@@ -123,6 +124,7 @@ internal fun PlayerRuntimeController.restartSourceFallback(
     // not consume the budget.
     sourceFallbackAttempts = 0
     sourceFallbackTriedKeys.clear()
+    sourceFallbackFailedFingerprints.clear()
     autoSelection?.let { tried -> sourceFallbackTriedKeys += tried.keys }
 }
 
@@ -199,6 +201,23 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
     val failedAddonName = currentAddonName
     val failedStreamName = state.currentStreamName
     val failedInfoHash = state.currentStreamInfoHash ?: navigationArgs.infoHash
+    // Fingerprint the failed release (prefer the pool copy, whose text
+    // carries the full release name) so fallback moves to a different
+    // release instead of the same one mirrored via another add-on.
+    val failedPoolStream = state.sourceAllStreams.firstOrNull { stream ->
+        stream.addonName == failedAddonName &&
+            (stream.name ?: stream.addonName) == failedStreamName
+    }
+    val failedFingerprint = failedPoolStream?.releaseFingerprint()
+        ?: failedStreamName?.let(::releaseFingerprintForText)
+    if (failedFingerprint != null) {
+        sourceFallbackFailedFingerprints += "fp:$failedFingerprint"
+    }
+    if (failedInfoHash == null && !failedUrl.startsWith("torrent://") && !failedAddonName.isNullOrBlank()) {
+        // A dead direct link condemns its add-on's other directs for
+        // this title: they share the same hosting path.
+        sourceFallbackFailedFingerprints += "addon:$failedAddonName"
+    }
     sourceFallbackTriedKeys += "url:$failedUrl"
     sourceFallbackTriedKeys += sessionExcludedKeysForCurrentVideo()
     // Record the failed torrent by hash too: the engine's local
@@ -246,6 +265,7 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
                 failedInfoHash = failedInfoHash,
                 failedHashes = failedHashes,
                 failedStreamName = failedStreamName,
+                failedFingerprints = sourceFallbackFailedFingerprints,
                 warmedInfoHashes = torrentService.warmedInfoHashesSnapshot()
             )
             if (next == null) {
@@ -262,6 +282,10 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
                 continue
             }
             sourceFallbackTriedKeys += next.sourceFallbackKey()
+            sourceFallbackFailedFingerprints += "fp:${next.releaseFingerprint()}"
+            if (!next.isTorrent() && next.getEffectiveInfoHash() == null) {
+                sourceFallbackFailedFingerprints += "addon:${next.addonName}"
+            }
             sourceFallbackAttempts++
 
             val playable = (directDebridResolver.resolveToPlayableStream(next, season, episode)
@@ -333,10 +357,21 @@ internal fun nextSourceFallbackCandidate(
     failedHashes: Set<String> = emptySet(),
     failedStreamName: String? = null,
     originalAudioLanguage: String? = null,
-    warmedInfoHashes: Set<String> = emptySet()
+    warmedInfoHashes: Set<String> = emptySet(),
+    failedFingerprints: Set<String> = emptySet()
 ): Stream? {
     val untried = streams.filterNot { stream ->
         stream.sourceFallbackKey() in triedKeys ||
+            // Same release already failed (through any add-on), or a
+            // direct from an add-on whose direct just failed.
+            failedFingerprints.any { marker ->
+                if (marker.startsWith("fp:")) {
+                    releaseFingerprintMatches(stream.releaseFingerprint(), marker.removePrefix("fp:"))
+                } else {
+                    marker == "addon:${stream.addonName}" &&
+                        !stream.isTorrent() && stream.getEffectiveInfoHash() == null
+                }
+            } ||
             (failedInfoHash != null && stream.addonName == failedAddonName &&
                 stream.getEffectiveInfoHash().equals(failedInfoHash, ignoreCase = true)) ||
             stream.getEffectiveInfoHash()?.lowercase() in failedHashes ||
@@ -434,6 +469,51 @@ internal fun nextSourceFallbackCandidate(
         "ANY", 0L, "",
         StreamAutoPlayMode.REGEX_MATCH, StreamAutoPlaySource.ALL_SOURCES
     )
+}
+
+/** Words that say how a release is packaged, not which release it is. */
+private val RELEASE_FINGERPRINT_STOPWORDS = setOf(
+    "480p", "576p", "720p", "1080p", "1440p", "2160p", "4k", "uhd", "fhd", "hd", "sd",
+    "web", "webdl", "webrip", "webhd", "dl", "bluray", "blu", "ray", "remux", "hdrip",
+    "hdtv", "dvdrip", "bdrip", "brrip", "hdcam", "cam",
+    "x264", "x265", "h264", "h265", "hevc", "avc", "xvid", "divx",
+    "aac", "ddp", "dd", "dts", "dtshd", "truehd", "atmos", "ac3", "eac3", "pcm",
+    "hdr", "hdr10", "hdr10plus", "dv", "dovi", "hlg", "sdr", "10bit", "8bit",
+    "esub", "subbed", "dubbed", "dual", "multi", "proper", "repack", "internal",
+    "limited", "retail", "extended", "uncut"
+)
+
+/**
+ * Identity of the underlying release behind a stream's labels:
+ * resolution, the title words that remain once packaging words are
+ * stripped, and its audio languages. Two add-ons mirroring one
+ * release (the tokens differ by at most a server/brand word) share a
+ * fingerprint.
+ */
+internal fun releaseFingerprintForText(text: String): String {
+    val facts = StreamRankingFacts.parse(text)
+    val tokens = text.lowercase().split(Regex("[^a-z0-9]+"))
+        .filter { it.isNotEmpty() && it !in RELEASE_FINGERPRINT_STOPWORDS }
+        .toSet().sorted().joinToString(" ")
+    val langs = facts.languages.sorted().joinToString(",")
+    return "${facts.resolution}|$tokens|$langs"
+}
+
+internal fun Stream.releaseFingerprint(): String = releaseFingerprintForText(
+    listOfNotNull(behaviorHints?.filename, clientResolve?.filename, name, title).joinToString(" ")
+)
+
+private fun releaseFingerprintMatches(candidate: String, failed: String): Boolean {
+    if (candidate == failed) return true
+    val c = candidate.split("|")
+    val f = failed.split("|")
+    if (c.size != 3 || f.size != 3) return false
+    if (c[0] != f[0] || c[2] != f[2]) return false
+    val ct = c[1].split(" ").filter { it.isNotEmpty() }.toSet()
+    val ft = f[1].split(" ").filter { it.isNotEmpty() }.toSet()
+    if (ct.isEmpty() || ft.isEmpty()) return false
+    val symDiff = (ct - ft).size + (ft - ct).size
+    return symDiff <= 1 && (ct.containsAll(ft) || ft.containsAll(ct))
 }
 
 /** Identifies a source across fresh, prepared and resolved copies of the same stream. */

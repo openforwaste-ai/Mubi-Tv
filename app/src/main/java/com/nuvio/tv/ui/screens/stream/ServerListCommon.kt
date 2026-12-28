@@ -29,6 +29,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.tv.R
 import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_MULTI_LABEL
+import com.nuvio.tv.core.player.WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB
+import com.nuvio.tv.core.player.streamSizeBytesOrNull
+import com.nuvio.tv.data.repository.StreamSourceHealth
+import com.nuvio.tv.domain.model.Stream
 
 /**
  * ClipBox-style server list presentation shared by the pre-playback
@@ -260,4 +264,171 @@ internal fun ClipServerRow(
             )
         }
     }
+}
+
+/** FastLoad shows at most this many servers (ClipBox-style short list). */
+internal const val MAX_FAST_SERVERS = 10
+
+/** Standard lists at most this many servers, fastest first. */
+internal const val MAX_STANDARD_SERVERS = 25
+
+/**
+ * One underlying playable source, however many add-ons mirror it:
+ * the same torrent (infohash + file) served by five add-ons is ONE
+ * server, as is one direct URL. Mirrors with distinct URLs stay
+ * distinct servers.
+ */
+internal fun serverDedupeId(stream: Stream): String =
+    stream.getEffectiveInfoHash()?.lowercase()?.let { hash ->
+        "h:$hash:${stream.getEffectiveFileIdx() ?: -1}"
+    } ?: stream.getStreamUrl()?.let { url -> "u:$url" }
+        ?: "m:${stream.addonName}:${stream.name.orEmpty()}:${stream.streamSizeBytesOrNull() ?: -1L}"
+
+/**
+ * How fast this server is expected to reach its first frame, best
+ * first. A warmed torrent (metadata already fetched) leads; direct
+ * links follow (no metadata step); cold torrents trail, lifted by
+ * seeds. The add-on's remembered responsiveness and failure streak
+ * adjust the score, as does a giant file (slow first stable frame
+ * even when warmed).
+ */
+internal fun CinemaSource.serverSpeedScore(warmedTorrentHashes: Set<String>): Int {
+    val stream = this.stream
+    val hash = stream.getEffectiveInfoHash()?.lowercase()
+    val warmed = hash != null && hash in warmedTorrentHashes
+    var score = when {
+        warmed -> 100
+        stream.isUsenet() || stream.serverTarget != null -> 65
+        stream.isTorrent() -> 40
+        else -> 70
+    }
+    if (warmed) {
+        val sizeMb = sizeBytes?.div(1024L * 1024L)
+        if (sizeMb != null && sizeMb > WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB) score -= 35
+    }
+    if (!warmed && stream.isTorrent()) {
+        score += (seeders ?: 0).coerceIn(0, 200) / 10
+    }
+    val failures = StreamSourceHealth.consecutiveFailures(stream.addonName)
+    score -= failures * 12
+    val latency = StreamSourceHealth.latencyMs(stream.addonName)
+    if (latency != null) {
+        score += when {
+            latency < 700.0 -> 12
+            latency < 2_000.0 -> 6
+            latency < 5_000.0 -> 0
+            else -> -10
+        }
+    }
+    if (height in 1..479) score -= 25
+    return score
+}
+
+/**
+ * Believed to actually play quickly ("at any cost" in 2-3s): warmed
+ * torrent within the size ceiling, a direct/Usenet/server link from
+ * an add-on with no recorded failure streak, or a well-seeded cold
+ * torrent from a healthy add-on. Gates the FastLoad tab and the
+ * verified-only More-languages groups.
+ */
+internal fun CinemaSource.isFastLoadConfident(warmedTorrentHashes: Set<String>): Boolean {
+    val stream = this.stream
+    val failures = StreamSourceHealth.consecutiveFailures(stream.addonName)
+    if (failures >= 3) return false
+    val hash = stream.getEffectiveInfoHash()?.lowercase()
+    val warmed = hash != null && hash in warmedTorrentHashes
+    val withinCeiling = sizeBytes?.let { size ->
+        size <= WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB * 1024L * 1024L
+    } ?: true
+    return when {
+        warmed -> withinCeiling
+        stream.isTorrent() -> (seeders ?: 0) >= 20 && withinCeiling && failures == 0
+        stream.isUsenet() || stream.serverTarget != null -> withinCeiling
+        else -> failures == 0
+    }
+}
+
+/** The curated server view of one title's pool. */
+internal class ServerCuration(
+    /** Deduped servers, fastest first (Standard shows the first [MAX_STANDARD_SERVERS]). */
+    val ordered: List<CinemaSource>,
+    /** The believed-instant subset, fastest first, at most [MAX_FAST_SERVERS]. */
+    val fastLoad: List<CinemaSource>,
+    /** Stable 1-based numbers over [ordered], by CinemaSource key. */
+    val numberByKey: Map<String, Int>,
+    /** Verified servers grouped by audio language (English first, then by group size). */
+    val languageGroups: List<Pair<String, List<CinemaSource>>>
+)
+
+/**
+ * Builds the curated lists from the raw pool: mirrored copies
+ * collapse to one server each (the fastest copy represents it), the
+ * survivors order by expected start speed, and only confident
+ * servers (FastLoad predicate) appear in FastLoad / More-languages.
+ * A multi-audio verified server appears in every language group it
+ * carries. Sub-HD servers only surface when nothing HD exists.
+ */
+internal fun curateServers(
+    sources: List<CinemaSource>,
+    warmedTorrentHashes: Set<String>
+): ServerCuration {
+    if (sources.isEmpty()) return ServerCuration(emptyList(), emptyList(), emptyMap(), emptyList())
+    val byId = LinkedHashMap<String, CinemaSource>()
+    for (source in sources) {
+        val id = serverDedupeId(source.stream)
+        val existing = byId[id]
+        if (existing == null ||
+            source.serverSpeedScore(warmedTorrentHashes) > existing.serverSpeedScore(warmedTorrentHashes)
+        ) {
+            byId[id] = source
+        }
+    }
+    val ordered = byId.values.sortedByDescending { it.serverSpeedScore(warmedTorrentHashes) }
+    val numberByKey = ordered.mapIndexed { index, source -> source.key to index + 1 }.toMap()
+    val hdPool = ordered.filter { it.height >= 720 }
+    val hdConfident = hdPool.filter { it.isFastLoadConfident(warmedTorrentHashes) }
+    // Prefer HD confident servers; never leave the verified lists
+    // empty while lower-resolution confident servers exist.
+    val confidentPool = if (hdConfident.isNotEmpty()) {
+        hdConfident
+    } else {
+        ordered.filter { it.isFastLoadConfident(warmedTorrentHashes) }
+    }
+    val fastLoad = confidentPool.take(MAX_FAST_SERVERS)
+    val byLanguage = LinkedHashMap<String, MutableList<CinemaSource>>()
+    for (source in confidentPool) {
+        val langs = source.languages.ifEmpty { listOf("en") }
+        for (lang in langs) {
+            byLanguage.getOrPut(lang) { mutableListOf() }.add(source)
+        }
+    }
+    val groupOrder = buildList {
+        if ("en" in byLanguage) add("en")
+        byLanguage.keys
+            .filter { it != "en" }
+            .sortedWith(compareByDescending<String> { byLanguage[it]?.size ?: 0 }.thenBy { it })
+            .forEach { add(it) }
+    }
+    val languageGroups = groupOrder.map { lang -> lang to byLanguage[lang].orEmpty() }
+    return ServerCuration(ordered, fastLoad, numberByKey, languageGroups)
+}
+
+/** One visible server row: the source, its number and (in More-languages) its group language. */
+internal class ServerRowUi(
+    val source: CinemaSource,
+    val number: Int,
+    val language: String?
+)
+
+/** The curated "Server N" of the stream currently playing, or null when unknown. */
+internal fun curatedServerNumberFor(
+    sources: List<CinemaSource>,
+    warmedTorrentHashes: Set<String>,
+    current: Stream?
+): Int? {
+    if (current == null || sources.isEmpty()) return null
+    val curation = curateServers(sources, warmedTorrentHashes)
+    val wanted = serverDedupeId(current)
+    val rep = curation.ordered.firstOrNull { serverDedupeId(it.stream) == wanted } ?: return null
+    return curation.numberByKey[rep.key]
 }

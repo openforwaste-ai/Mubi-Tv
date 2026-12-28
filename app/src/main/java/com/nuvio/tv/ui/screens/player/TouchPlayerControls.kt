@@ -96,6 +96,9 @@ import com.nuvio.tv.core.diagnostics.SessionRecorder
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.ui.screens.detail.formatReleaseDate
 import com.nuvio.tv.ui.screens.stream.CinemaSource
+import com.nuvio.tv.ui.screens.stream.cinemaSources
+import com.nuvio.tv.ui.screens.stream.curatedServerNumberFor
+import com.nuvio.tv.domain.model.Stream
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -332,22 +335,23 @@ private fun BarIcon(
 private fun ClipBarButton(
     icon: ImageVector,
     label: String,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
         Modifier
             .clip(RoundedCornerShape(50))
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(if (compact) 17.dp else 20.dp))
         Text(
             text = label,
             color = Color.White,
-            fontSize = 14.sp,
+            fontSize = if (compact) 12.sp else 14.sp,
             maxLines = 1,
-            modifier = Modifier.padding(start = 6.dp)
+            modifier = Modifier.padding(start = if (compact) 4.dp else 6.dp)
         )
     }
 }
@@ -520,11 +524,11 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         config.screenWidthDp > config.screenHeightDp
     // Portrait windowed player (video is a 16:9 box at the top): compact chrome.
     val compact = windowed || !isLandscape
-    // ClipBox-style chrome (touch fullscreen only): server pill + icon
-    // row up top, labelled Subtitles/Audio/Quality/Brightness buttons
-    // above the seekbar. The compact portrait player keeps the classic
-    // layout.
-    val clipLayout = !compact
+    // ClipBox-style chrome on touch in every form factor (fullscreen,
+    // half-screen/windowed and portrait alike): server pill + icon row
+    // up top, labelled Subtitles/Audio/Quality/Brightness buttons above
+    // the seekbar. `compact` only shrinks sizes/padding now.
+    val clipLayout = true
 
     // Video only: hide the status and navigation bars while the player is open.
     DisposableEffect(activity) {
@@ -1081,8 +1085,14 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         // fullscreen / episodes icons) on touch fullscreen; the classic
         // clock column stays on TV and in the compact player ----
         if (clipLayout) {
-            val serverIndex = remember(
+            // Curated "Server N" (same numbering as the server panel:
+            // mirrors of one underlying source share a number). The
+            // panel pool is tried first so the pill always matches the
+            // list; the full pool is the fallback while it paginates.
+            val serverNumber = remember(
                 state.sourceAllStreams,
+                state.sourceFilteredStreams,
+                state.warmedTorrentHashes,
                 state.currentStreamInfoHash,
                 state.currentStreamFileIdx,
                 state.currentStreamAddonName,
@@ -1090,15 +1100,28 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 state.currentStreamName,
                 state.currentStreamDescription
             ) {
-                findCurrentStreamIndex(
-                    streams = state.sourceAllStreams,
-                    currentStreamInfoHash = state.currentStreamInfoHash,
-                    currentStreamFileIdx = state.currentStreamFileIdx,
-                    currentStreamAddonName = state.currentStreamAddonName,
-                    currentStreamUrl = state.currentStreamUrl,
-                    currentStreamName = state.currentStreamName,
-                    currentStreamDescription = state.currentStreamDescription,
-                    currentFilename = viewModel.playerStreamFilename()
+                val current = Stream(
+                    name = state.currentStreamName,
+                    title = null,
+                    description = state.currentStreamDescription,
+                    url = state.currentStreamUrl,
+                    ytId = null,
+                    infoHash = state.currentStreamInfoHash,
+                    fileIdx = state.currentStreamFileIdx,
+                    externalUrl = null,
+                    behaviorHints = null,
+                    addonName = state.currentStreamAddonName.orEmpty(),
+                    addonLogo = null
+                )
+                val fromFiltered = curatedServerNumberFor(
+                    cinemaSources(state.sourceFilteredStreams, HashMap()),
+                    state.warmedTorrentHashes,
+                    current
+                )
+                fromFiltered ?: curatedServerNumberFor(
+                    cinemaSources(state.sourceAllStreams, HashMap()),
+                    state.warmedTorrentHashes,
+                    current
                 )
             }
             Row(
@@ -1116,11 +1139,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         .padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        text = if (serverIndex >= 0) {
-                            stringResource(R.string.server_n, serverIndex + 1)
-                        } else {
-                            stringResource(R.string.sources_title)
-                        },
+                        text = serverNumber?.let { stringResource(R.string.server_n, it) }
+                            ?: stringResource(R.string.sources_title),
                         color = Color.White,
                         fontSize = 14.sp,
                         maxLines = 1
@@ -1295,7 +1315,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     )
                 )
                 .displayCutoutPadding()
-                .padding(start = 20.dp, end = 20.dp, top = if (compact) 12.dp else 28.dp, bottom = 8.dp)
+                .padding(start = if (compact) 12.dp else 20.dp, end = if (compact) 12.dp else 20.dp, top = if (compact) 12.dp else 28.dp, bottom = 8.dp)
         ) {
             // Touch skip button (mirrors the TV SkipIntroButton): shown
             // while the playhead is inside an intro/outro/recap segment.
@@ -1340,16 +1360,16 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ClipBarButton(Icons.Filled.Subtitles, stringResource(R.string.player_btn_subtitles)) {
+                    ClipBarButton(Icons.Filled.Subtitles, stringResource(R.string.player_btn_subtitles), compact) {
                         clipPopup = ClipPopup.Subtitles
                     }
-                    ClipBarButton(Icons.Filled.Audiotrack, stringResource(R.string.player_btn_audio)) {
+                    ClipBarButton(Icons.Filled.Audiotrack, stringResource(R.string.player_btn_audio), compact) {
                         clipPopup = ClipPopup.Audio
                     }
-                    ClipBarButton(Icons.Filled.Tv, qualityButtonLabel) {
+                    ClipBarButton(Icons.Filled.Tv, qualityButtonLabel, compact) {
                         clipPopup = ClipPopup.Quality
                     }
-                    ClipBarButton(Icons.Filled.BrightnessHigh, stringResource(R.string.player_btn_brightness)) {
+                    ClipBarButton(Icons.Filled.BrightnessHigh, stringResource(R.string.player_btn_brightness), compact) {
                         clipPopup = ClipPopup.Brightness
                     }
                     Spacer(Modifier.weight(1f))
@@ -1540,10 +1560,45 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
 /** Source chip row: "↓ <provider> ▾" + status text. */
 @Composable
 private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Unit) {
-    // Compact single-line pill: server streams carry long multi-line
-    // templated names, which ballooned this pill to a full info card.
-    // Show the source label (falling back to the name's first line).
-    val label = state.currentStreamAddonName?.takeIf { it.isNotBlank() }
+    // Compact single-line pill showing the curated "Server N" (same
+    // numbering as the server panel). Long add-on/stream names only
+    // appear while the curated index is not ready yet.
+    val serverNumber = remember(
+        state.sourceAllStreams,
+        state.sourceFilteredStreams,
+        state.warmedTorrentHashes,
+        state.currentStreamInfoHash,
+        state.currentStreamFileIdx,
+        state.currentStreamAddonName,
+        state.currentStreamUrl,
+        state.currentStreamName,
+        state.currentStreamDescription
+    ) {
+        val current = Stream(
+            name = state.currentStreamName,
+            title = null,
+            description = state.currentStreamDescription,
+            url = state.currentStreamUrl,
+            ytId = null,
+            infoHash = state.currentStreamInfoHash,
+            fileIdx = state.currentStreamFileIdx,
+            externalUrl = null,
+            behaviorHints = null,
+            addonName = state.currentStreamAddonName.orEmpty(),
+            addonLogo = null
+        )
+        curatedServerNumberFor(
+            cinemaSources(state.sourceFilteredStreams.ifEmpty { state.sourceAllStreams }, HashMap()),
+            state.warmedTorrentHashes,
+            current
+        ) ?: curatedServerNumberFor(
+            cinemaSources(state.sourceAllStreams, HashMap()),
+            state.warmedTorrentHashes,
+            current
+        )
+    }
+    val label = serverNumber?.let { "Server $it" }
+        ?: state.currentStreamAddonName?.takeIf { it.isNotBlank() }
         ?: state.currentStreamName?.takeIf { it.isNotBlank() }?.lineSequence()?.firstOrNull()
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),

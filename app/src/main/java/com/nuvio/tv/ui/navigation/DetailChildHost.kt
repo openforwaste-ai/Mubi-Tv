@@ -329,24 +329,16 @@ internal fun NavHostController.navigateNestedDetail(
     addonBaseUrl: String? = null
 ) {
     val route = Screen.Detail.createRoute(itemId, itemType, addonBaseUrl)
-    val detailCount = currentBackStack.value.count { it.destination.route == Screen.Detail.route }
-    if (detailCount < DETAIL_CHILD_MAX_NESTED_DEPTH) {
-        navigate(route)
-        return
+    // Replace any nested detail on top instead of stacking a new one:
+    // a covered detail entry keeps its ViewModel (and armed trailer
+    // idle-timer) alive, which played the previous title's trailer
+    // over this page seconds later, and Back walked
+    // detail -> detail -> home instead of detail -> home. Mirrors the
+    // parent host's onPage replace.
+    while (currentBackStack.value.lastOrNull()?.destination?.route == Screen.Detail.route) {
+        if (!popBackStack()) break
     }
-    val rebuilt = applyNestedDetailCap(
-        listOf(DETAIL_CHILD_IDLE) +
-            currentBackStack.value.mapNotNull { it.toSavedChildRoute() } +
-            route
-    )
-    val gate = nestedDetailRebuildGates[this]
-    gate?.isRebuilding = true
-    try {
-        popBackStack(DETAIL_CHILD_IDLE, inclusive = false)
-        rebuilt.filter { it != DETAIL_CHILD_IDLE }.forEach { navigate(it) }
-    } finally {
-        gate?.isRebuilding = false
-    }
+    navigate(route)
 }
 
 private fun isNestedDetailRoute(route: String): Boolean = route.startsWith("detail/")

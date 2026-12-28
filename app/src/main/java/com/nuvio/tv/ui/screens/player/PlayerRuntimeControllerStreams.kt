@@ -1117,8 +1117,15 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         val warmedHashes = torrentService.warmedInfoHashesSnapshot()
         fun Stream.isWarmedTorrentNow(): Boolean =
             getEffectiveInfoHash()?.lowercase() in warmedHashes
+        fun Stream.withinTorrentCeiling(): Boolean =
+            streamSizeBytesOrNull()?.let { size ->
+                size <= WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB * 1024L * 1024L
+            } ?: true
         val desiredTiers = listOf(
-            matching.filter { it.isWarmedTorrentNow() },
+            // The warmed tier is ceilinged too: a warmed 43 GB torrent
+            // is still a 43 GB file to pull (sparse peers, stalls) --
+            // its metadata being paid does not make it a fast start.
+            matching.filter { it.isWarmedTorrentNow() && it.withinTorrentCeiling() },
             matching.filter { !it.isTorrent() },
             matching.filter { stream ->
                 stream.streamSizeBytesOrNull()?.let { size ->
@@ -3316,6 +3323,10 @@ private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
         )
     }
     val installedAddonNames = streamAddonsFor(nextVideo.id).map { addon -> addon.displayName }.toSet()
+    // Same release-diversification as the in-player fallback: a source
+    // that fails to resolve fingerprints its release, so the next
+    // pick is a different release instead of a mirror of it.
+    val failedFingerprints = mutableSetOf<String>()
     return resolveWithSourceFallback<Stream, Unit>(
         first = selected,
         maxSources = if (isMobileTestBuild) {
@@ -3331,6 +3342,10 @@ private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
                 ?: AutoPlayResolveAttempt.Failed(Unit)
         },
         nextCandidate = { failed, triedKeys ->
+            failedFingerprints += "fp:${failed.releaseFingerprint()}"
+            if (!failed.isTorrent() && failed.getEffectiveInfoHash() == null) {
+                failedFingerprints += "addon:${failed.addonName}"
+            }
             nextSourceFallbackCandidate(
                 originalAudioLanguage = contentLanguage,
                 streams = streams,
@@ -3339,8 +3354,13 @@ private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
                 triedKeys = triedKeys,
                 failedAddonName = failed.addonName,
                 failedInfoHash = failed.getEffectiveInfoHash(),
+                failedFingerprints = failedFingerprints,
                 warmedInfoHashes = torrentService.warmedInfoHashesSnapshot()
             )?.also { next ->
+                failedFingerprints += "fp:${next.releaseFingerprint()}"
+                if (!next.isTorrent() && next.getEffectiveInfoHash() == null) {
+                    failedFingerprints += "addon:${next.addonName}"
+                }
                 Log.i(
                     PlayerRuntimeController.TAG,
                     "Next episode source from ${failed.addonName} could not be resolved, " +
