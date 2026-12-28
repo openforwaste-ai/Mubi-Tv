@@ -226,6 +226,10 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
                         ServerHealthStore.importMasterIfNeeded(this@NuvioApplication)
                     }
                     if (isMobileTestBuild) {
+                        // System-scheduled background bursts keep server
+                        // research progressing even when the app is swiped
+                        // away; the foreground loop covers app-open time.
+                        CatalogCrawlerJobService.schedule(this@NuvioApplication)
                         appStartupScope.launch { catalogHealthCrawler.get().start() }
                     }
                     appStartupScope.launch { serverUserStateProjection.get().start() }

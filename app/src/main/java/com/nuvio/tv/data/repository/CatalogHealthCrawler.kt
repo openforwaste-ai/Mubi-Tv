@@ -73,17 +73,57 @@ class CatalogHealthCrawler @Inject constructor(
                 delay(USER_PLAY_POLL_MS)
                 continue
             }
-            val item = nextItem()
-            if (item == null) {
-                buildQueue()
-                if (loadQueue().isEmpty()) {
-                    delay(EMPTY_QUEUE_DELAY_MS)
-                }
-                continue
+            if (processOneStep()) {
+                delay(TITLE_DELAY_MS)
+            } else {
+                delay(EMPTY_QUEUE_DELAY_MS)
             }
-            runCatching { processItem(item) }
-            delay(TITLE_DELAY_MS)
         }
+    }
+
+    /**
+     * Bounded background burst used by the JobScheduler runner when
+     * the app process is not in the foreground: processes up to
+     * [maxTitles] titles or [deadlineMs], whichever comes first, and
+     * stops immediately if the user starts playing. Shares the
+     * [running] guard with [start] so foreground and background runs
+     * never double-run the queue.
+     */
+    suspend fun runBurst(maxTitles: Int = 60, deadlineMs: Long = 8L * 60L * 1000L): Int {
+        if (!running.compareAndSet(false, true)) return 0
+        var processed = 0
+        try {
+            val deadline = System.currentTimeMillis() + deadlineMs
+            while (processed < maxTitles &&
+                System.currentTimeMillis() < deadline &&
+                currentCoroutineContext().isActive
+            ) {
+                if (ServerHealthStore.isUserPlaying()) break
+                val item = nextItem()
+                if (item == null) {
+                    buildQueue()
+                    if (loadQueue().isEmpty()) break
+                    continue
+                }
+                runCatching { processItem(item) }
+                processed++
+                delay(TITLE_DELAY_MS)
+            }
+        } finally {
+            running.set(false)
+        }
+        return processed
+    }
+
+    /** One queue step: process the next title, or rebuild the queue. */
+    private suspend fun processOneStep(): Boolean {
+        val item = nextItem()
+        if (item == null) {
+            buildQueue()
+            return loadQueue().isNotEmpty()
+        }
+        runCatching { processItem(item) }
+        return true
     }
 
     private suspend fun processItem(item: QueueItem) {
