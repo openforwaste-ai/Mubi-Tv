@@ -168,6 +168,20 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
     force: Boolean = false,
     onExhausted: (() -> Unit)? = null
 ): Boolean {
+    // Desired-audio rollback: a language switch that died before
+    // its first frame returns to the stream that was playing (same
+    // position, via the normal switch path) instead of chaining
+    // into the fallback pool.
+    val rollbackStream = desiredRollbackStream
+    if (rollbackStream != null && !hasRenderedFirstFrame) {
+        clearDesiredAudioRollback()
+        SessionRecorder.log(
+            "audio",
+            "desired_rollback to=${SessionRecorder.describe(rollbackStream)}"
+        )
+        switchToSourceStream(rollbackStream)
+        return true
+    }
     if (sourceFallbackJob?.isActive == true) return true
     if (!force && (!streamAutoPlayFallbackActive || autoSwitchInternalPlayerOnErrorEnabled)) return false
     if (!force && hasRenderedFirstFrame && !tunneledFirstFrameAssumed) return false

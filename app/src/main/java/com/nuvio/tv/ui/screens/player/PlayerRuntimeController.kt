@@ -299,6 +299,13 @@ class PlayerRuntimeController(
     internal var desiredAudioLanguageJob: Job? = null
     internal var lastDesiredAudioTapLabel: String = ""
     internal var lastDesiredAudioTapAtElapsedMs: Long = 0L
+    // ClipBox-style desired-audio safety net: while a language switch
+    // is starting, the stream that was playing is kept here so a
+    // pre-first-frame failure rolls back to it (same position)
+    // instead of chaining into the fallback pool. Cleared when the
+    // new stream renders its first frame or any other switch starts.
+    internal var desiredRollbackStream: com.nuvio.tv.domain.model.Stream? = null
+    internal var desiredRollbackStreamKey: String? = null
     internal var sourceStartupTimeoutJob: Job? = null
 
     fun getCurrentStreamUrl(): String = currentStreamUrl

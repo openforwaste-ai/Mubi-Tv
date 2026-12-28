@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.BrightnessHigh
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
@@ -47,8 +49,10 @@ import com.nuvio.tv.data.repository.SkipInterval
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.runtime.*
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -97,7 +101,10 @@ import com.nuvio.tv.ui.mobile.openPipPermissionSettings
 import com.nuvio.tv.ui.mobile.pipDiagnostics
 import android.widget.Toast
 import com.nuvio.tv.R
+import com.nuvio.tv.core.diagnostics.SessionRecorder
+import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.ui.screens.detail.formatReleaseDate
+import com.nuvio.tv.ui.screens.stream.CinemaSource
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -110,6 +117,7 @@ import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import com.nuvio.tv.ui.components.tvKeyClick
 
@@ -371,6 +379,30 @@ private fun BarIcon(
 
 /** Time pill under the seekbar (elapsed left, remaining right). */
 @Composable
+private fun ClipBarButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 14.sp,
+            maxLines = 1,
+            modifier = Modifier.padding(start = 6.dp)
+        )
+    }
+}
+
+@Composable
 private fun TimePill(text: String, emphasis: Float = 1f) {
     Box(
         Modifier
@@ -505,8 +537,8 @@ private fun TouchSeekBar(
             }
             // Thumb
             val tx = left + trackW * shownF
+            drawCircle(Color.White, radius = thumbR + 1.5.dp.toPx(), center = Offset(tx, cy))
             drawCircle(accent, radius = thumbR, center = Offset(tx, cy))
-            drawCircle(Color.White, radius = thumbR * 0.38f, center = Offset(tx, cy))
         }
     }
 }
@@ -554,6 +586,11 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         config.screenWidthDp > config.screenHeightDp
     // Portrait windowed player (video is a 16:9 box at the top): compact chrome.
     val compact = windowed || !isLandscape
+    // ClipBox-style chrome (touch fullscreen only): server pill + icon
+    // row up top, labelled Subtitles/Audio/Quality/Brightness buttons
+    // above the seekbar. TV and the compact portrait player keep the
+    // classic layout.
+    val clipLayout = !tvBuild && !compact
 
     // Video only: hide the status and navigation bars while the player is open.
     DisposableEffect(activity) {
@@ -611,21 +648,35 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         delay(900)
         hudShow = false
     }
-    // Locked: a tap briefly flashes the lock badge, then fades (reference behavior).
+    // Locked: a tap briefly flashes the lock badge (with a shake), then fades.
     var lockFlashTick by remember { mutableIntStateOf(0) }
     var lockFlashShow by remember { mutableStateOf(false) }
-    // Hold-to-unlock countdown shown inside the centre lock circle:
-    // 0 = idle (lock icon), 3/2/1 while held, then controls unlock.
-    // Releasing early cancels back to the lock icon.
-    var unlockRemaining by remember { mutableIntStateOf(0) }
+    // Hold-to-unlock: a white arc sweeps around the lock circle while
+    // held; completing the full circle unlocks. Releasing early
+    // animates the arc back to zero.
+    val unlockProgress = remember { Animatable(0f) }
+    val lockShakeX = remember { Animatable(0f) }
+    val haptics = LocalHapticFeedback.current
     var tvLockFocused by remember { mutableStateOf(false) }
     var tvUnlockJob: kotlinx.coroutines.Job? by remember { mutableStateOf(null) }
     val unlockScope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(lockFlashTick) {
         if (lockFlashTick > 0) {
-            delay(1200)
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            lockShakeX.animateTo(-7f, tween(60))
+            lockShakeX.animateTo(6f, tween(70))
+            lockShakeX.animateTo(-4f, tween(70))
+            lockShakeX.animateTo(3f, tween(70))
+            lockShakeX.animateTo(0f, tween(60))
+            delay(900)
             lockFlashShow = false
         }
+    }
+    // ClipBox-style popup cards (touch builds): audio / quality /
+    // brightness / subtitles, one at a time, inside the player box.
+    var clipPopup by remember { mutableStateOf(ClipPopup.None) }
+    LaunchedEffect(clipPopup != ClipPopup.None) {
+        if (clipPopup != ClipPopup.None) visible = true
     }
 
     val panelOpen = state.showSubtitleOverlay || state.showAudioOverlay || state.showSourcesPanel ||
@@ -635,6 +686,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // The system back gesture closes the player (or a settings panel first);
     // in true fullscreen it exits fullscreen first, like the reference.
     androidx.activity.compose.BackHandler(enabled = !panelOpen) {
+        if (clipPopup != ClipPopup.None) {
+            clipPopup = ClipPopup.None
+            return@BackHandler
+        }
         // PiP flavor option: Back opens the PiP window instead of leaving
         // (falls through to the normal exit if PiP refuses to start).
         val pipResult = if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value && TouchUiBridge.pipOnBack.value) {
@@ -745,8 +800,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         }
     }
 
-    LaunchedEffect(visible, state.isPlaying, touches, drag != null, rootChildFocused) {
-        if (visible && state.isPlaying && drag == null && !rootChildFocused) {
+    LaunchedEffect(visible, state.isPlaying, touches, drag != null, rootChildFocused, clipPopup) {
+        if (visible && state.isPlaying && drag == null && !rootChildFocused &&
+            clipPopup == ClipPopup.None
+        ) {
             delay(4000)
             visible = false
         }
@@ -802,6 +859,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // OK-hold can run the same 3-2-1 unlock countdown as the touch hold.
     LaunchedEffect(locked) {
         if (tvBuild && locked) runCatching { tvLockFocusRequester.requestFocusAfterFrames() }
+        if (!locked && unlockProgress.value > 0f) unlockProgress.snapTo(0f)
     }
     val skipMs = state.skipButtonSeconds.coerceIn(5, 300) * 1000L
     val duration = timeline.duration
@@ -811,7 +869,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         timeline.currentPosition
     }
     val shownFraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    val accent = Color(0xFFFFC107) // player accent (matches reference seekbar yellow)
+    val accent = Color(0xFFE8112D) // ClipBox-style red seekbar accent
     val seriesTitle = state.contentName?.takeIf { it.isNotBlank() } ?: state.title
     val episodeLabelRaw = when {
         state.currentSeason != null && state.currentEpisode != null ->
@@ -823,6 +881,76 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val episodeLabel = if (episodeLabelRaw == seriesTitle) "" else episodeLabelRaw
     val hasPrevious = state.previousEpisode != null
     val hasNext = state.nextEpisode != null
+
+    // ---- ClipBox popup support (touch fullscreen only) ----
+    val mediaInfo = remember(state.currentStreamUrl, state.audioTracks.size, state.isPlaying) {
+        runCatching { viewModel.controller.playerMediaInfo() }.getOrNull()
+    }
+    val mediaInfoLine1 = mediaInfo?.let { info ->
+        val res = if (info.videoWidth != null && info.videoHeight != null) {
+            "${info.videoWidth}×${info.videoHeight}"
+        } else {
+            null
+        }
+        val hdr = info.hdr.firstOrNull() ?: "SDR"
+        listOfNotNull(info.videoCodec, res, hdr).joinToString(" · ").takeIf { it.isNotBlank() }
+    }
+    val mediaInfoLine2 = mediaInfo?.let { info ->
+        val channels = info.audioChannels?.let { ch ->
+            when (ch) {
+                1 -> "1.0"
+                2 -> "2.0"
+                6 -> "5.1"
+                8 -> "7.1"
+                else -> "$ch ch"
+            }
+        }
+        listOfNotNull(info.audioCodec, channels).joinToString(" · ").takeIf { it.isNotBlank() }
+    }
+    val currentHeightLabel = mediaInfo?.videoHeight?.takeIf { it > 0 }
+        ?.let { CinemaSource.heightLabel(it) }
+    val qualityButtonLabel = if (currentHeightLabel != null) {
+        stringResource(R.string.player_quality_auto) + " · " + currentHeightLabel
+    } else {
+        stringResource(R.string.player_quality_auto)
+    }
+    fun currentWindowBrightness(): Float {
+        val b = activity?.window?.attributes?.screenBrightness ?: -1f
+        return if (b < 0f) 0.5f else b.coerceIn(0.05f, 1f)
+    }
+    fun setWindowBrightness(value: Float) {
+        val window = activity?.window ?: return
+        val lp = window.attributes
+        lp.screenBrightness = value
+        window.attributes = lp
+    }
+    fun switchToQuality(height: Int?) {
+        clipPopup = ClipPopup.None
+        if (height == null) return
+        val pool = state.sourceAllStreams
+        fun isCurrentStream(stream: com.nuvio.tv.domain.model.Stream): Boolean =
+            stream.addonName == state.currentStreamAddonName &&
+                (stream.name ?: stream.addonName) == state.currentStreamName &&
+                stream.getEffectiveInfoHash().equals(state.currentStreamInfoHash, ignoreCase = true)
+        val sameAddon = pool.filter { it.addonName == state.currentStreamAddonName }
+        val candidate = (sameAddon + pool).firstOrNull {
+            it.qualityValue == height && !isCurrentStream(it)
+        }
+        if (candidate != null) {
+            SessionRecorder.log(
+                "play",
+                "quality_switch height=$height to=${SessionRecorder.describe(candidate)}"
+            )
+            send(PlayerEvent.OnSourceStreamSelected(candidate))
+        } else {
+            val label = CinemaSource.heightLabel(height) ?: height.toString()
+            Toast.makeText(
+                context,
+                context.getString(R.string.player_no_quality_server, label),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     Box(
         modifier
@@ -975,9 +1103,27 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 .padding(end = 20.dp, bottom = if (visible) 192.dp else 24.dp)
         )
         if (!visible) {
-            if (locked && (lockFlashShow || unlockRemaining > 0 || tvBuild)) {
-                Box(
-                    Modifier.align(Alignment.Center).size(84.dp).clip(CircleShape)
+            if (locked && (lockFlashShow || unlockProgress.value > 0f || tvBuild)) {
+                Column(
+                    Modifier
+                        .align(Alignment.Center)
+                        .graphicsLayer { translationX = lockShakeX.value },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+                        if (unlockProgress.value > 0f) {
+                            Canvas(Modifier.fillMaxSize().padding(2.dp)) {
+                                drawArc(
+                                    color = Color.White,
+                                    startAngle = -90f,
+                                    sweepAngle = 360f * unlockProgress.value,
+                                    useCenter = false,
+                                    style = Stroke(width = 3.dp.toPx())
+                                )
+                            }
+                        }
+                        Box(
+                            Modifier.align(Alignment.Center).size(84.dp).clip(CircleShape)
                         .background(Color(0x99000000))
                         .border(if (tvBuild && tvLockFocused) 3.dp else 1.dp, Color.White.copy(alpha = 0.7f), CircleShape)
                         .then(
@@ -994,22 +1140,22 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                     } else if (event.type == KeyEventType.KeyDown) {
                                         if (event.nativeKeyEvent.repeatCount == 0 && tvUnlockJob == null) {
                                             tvUnlockJob = unlockScope.launch {
-                                                unlockRemaining = 3
-                                                delay(1_000)
-                                                unlockRemaining = 2
-                                                delay(1_000)
-                                                unlockRemaining = 1
-                                                delay(1_000)
-                                                unlockRemaining = 0
-                                                tvUnlockJob = null
-                                                viewModel.onEvent(PlayerEvent.OnSetControlsLocked(false))
+                                                unlockProgress.animateTo(1f, tween(950))
+                                                if (unlockProgress.value >= 1f) {
+                                                    tvUnlockJob = null
+                                                    viewModel.onEvent(PlayerEvent.OnSetControlsLocked(false))
+                                                }
                                             }
                                         }
                                         true
                                     } else {
                                         tvUnlockJob?.cancel()
                                         tvUnlockJob = null
-                                        if (unlockRemaining > 0) unlockRemaining = 0
+                                        if (unlockProgress.value > 0f) {
+                                            unlockScope.launch {
+                                                unlockProgress.animateTo(0f, tween(160))
+                                            }
+                                        }
                                         true
                                     }
                                 }
@@ -1029,14 +1175,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                         if (change.pressed && !change.previousPressed) pressed = true
                                     }
                                     val unlockJob = unlockScope.launch {
-                                        unlockRemaining = 3
-                                        delay(1_000)
-                                        unlockRemaining = 2
-                                        delay(1_000)
-                                        unlockRemaining = 1
-                                        delay(1_000)
-                                        unlockRemaining = 0
-                                        viewModel.onEvent(PlayerEvent.OnSetControlsLocked(false))
+                                        unlockProgress.animateTo(1f, tween(950))
+                                        if (unlockProgress.value >= 1f) {
+                                            viewModel.onEvent(PlayerEvent.OnSetControlsLocked(false))
+                                        }
                                     }
                                     var released = false
                                     while (!released && unlockJob.isActive) {
@@ -1046,22 +1188,31 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                     }
                                     if (unlockJob.isActive) {
                                         unlockJob.cancel()
-                                        unlockRemaining = 0
+                                        unlockScope.launch {
+                                            unlockProgress.animateTo(0f, tween(160))
+                                        }
                                     }
                                 }
                             }
                         },
                     contentAlignment = Alignment.Center
-                ) {
-                    if (unlockRemaining > 0) {
+                        ) {
+                            Icon(Icons.Filled.Lock, "Locked", tint = Color.White, modifier = Modifier.size(36.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xB3000000))
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
                         Text(
-                            text = unlockRemaining.toString(),
+                            text = stringResource(R.string.player_locked_hint),
                             color = Color.White,
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center
                         )
-                    } else {
-                        Icon(Icons.Filled.Lock, "Locked", tint = Color.White, modifier = Modifier.size(36.dp))
                     }
                 }
             }
@@ -1115,7 +1266,88 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 }
             }
         }
-        // ---- Top-right: clock pill + playlist/enlarge icon under it ----
+        // ---- Top-right: ClipBox row (server pill + lock / fit / PiP /
+        // fullscreen / episodes icons) on touch fullscreen; the classic
+        // clock column stays on TV and in the compact player ----
+        if (clipLayout) {
+            val serverIndex = remember(
+                state.sourceAllStreams,
+                state.currentStreamInfoHash,
+                state.currentStreamFileIdx,
+                state.currentStreamAddonName,
+                state.currentStreamUrl,
+                state.currentStreamName,
+                state.currentStreamDescription
+            ) {
+                findCurrentStreamIndex(
+                    streams = state.sourceAllStreams,
+                    currentStreamInfoHash = state.currentStreamInfoHash,
+                    currentStreamFileIdx = state.currentStreamFileIdx,
+                    currentStreamAddonName = state.currentStreamAddonName,
+                    currentStreamUrl = state.currentStreamUrl,
+                    currentStreamName = state.currentStreamName,
+                    currentStreamDescription = state.currentStreamDescription,
+                    currentFilename = viewModel.playerStreamFilename()
+                )
+            }
+            Row(
+                Modifier.align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(end = 12.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(50))
+                        .border(1.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(50))
+                        .clickable { send(PlayerEvent.OnShowSourcesPanel) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = if (serverIndex >= 0) {
+                            stringResource(R.string.server_n, serverIndex + 1)
+                        } else {
+                            stringResource(R.string.sources_title)
+                        },
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        maxLines = 1
+                    )
+                }
+                if (state.currentSeason != null && !windowed) {
+                    BarIcon(Icons.AutoMirrored.Filled.List, "Episodes", tvBuild = false) {
+                        send(PlayerEvent.OnShowEpisodesPanel)
+                    }
+                }
+                BarIcon(
+                    if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                    if (locked) "Unlock controls" else "Lock controls",
+                    tvBuild = false
+                ) {
+                    viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
+                }
+                BarIcon(Icons.Filled.AspectRatio, "Fit screen", tvBuild = false) {
+                    send(PlayerEvent.OnToggleAspectRatio)
+                }
+                if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value) {
+                    BarIcon(PipGlyph, "Picture-in-picture", tvBuild = false) {
+                        when (activity?.let { enterPipMode(it) }) {
+                            PipEntryResult.ENTERED, null -> Unit
+                            PipEntryResult.PERMISSION_DENIED -> pipDialogResult = PipEntryResult.PERMISSION_DENIED
+                            PipEntryResult.UNSUPPORTED ->
+                                Toast.makeText(context, R.string.pip_unsupported, Toast.LENGTH_SHORT).show()
+                            PipEntryResult.FAILED -> pipDialogResult = PipEntryResult.FAILED
+                        }
+                    }
+                }
+                BarIcon(
+                    if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                    if (isFullscreen) "Exit fullscreen" else "Fullscreen",
+                    tvBuild = false
+                ) { onToggleFullscreen() }
+            }
+        } else {
         Column(
             Modifier.align(Alignment.TopEnd)
                 .statusBarsPadding()
@@ -1151,6 +1383,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     Icon(Icons.AutoMirrored.Filled.List, "Episodes", tint = if (tvBuild && episodesBtnFocused) Color.Black else Color.White, modifier = Modifier.size(26.dp))
                 }
             }
+        }
         }
 
         // ---- Center transport row (full row in every orientation: circular
@@ -1194,63 +1427,9 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             }
         }
 
-        // ---- Bottom gradient scrim + seekbar + action rows ----
-        Column(
-            Modifier.align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.32f to Color.Black.copy(alpha = 0.68f),
-                        1f to Color.Black.copy(alpha = 0.94f)
-                    )
-                )
-                .displayCutoutPadding()
-                .padding(start = 20.dp, end = 20.dp, top = if (compact) 12.dp else 28.dp, bottom = 8.dp)
-        ) {
-            // Touch skip button (mirrors the TV SkipIntroButton): shown
-            // while the playhead is inside an intro/outro/recap segment.
-            val activeSegment = state.activeSkipInterval
-            if (activeSegment != null && !state.skipIntervalDismissed) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        Modifier.clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.92f))
-                            .then(if (tvBuild && skipIntroFocused) Modifier.border(3.dp, Color.Black, RoundedCornerShape(10.dp)) else Modifier)
-                            .onFocusChanged { skipIntroFocused = it.isFocused }
-                            .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnSkipIntro) } else Modifier)
-                            .clickable { send(PlayerEvent.OnSkipIntro) }
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(Icons.Filled.SkipNext, null, tint = Color.Black, modifier = Modifier.size(18.dp))
-                            Text(
-                                touchSkipLabel(activeSegment.type, state.activeSkipTargetsPostCredits),
-                                color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
-                            .background(if (tvBuild && skipDismissFocused) Color.White else Color.White.copy(alpha = 0.18f))
-                            .onFocusChanged { skipDismissFocused = it.isFocused }
-                            .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnDismissSkipIntro) } else Modifier)
-                            .clickable { send(PlayerEvent.OnDismissSkipIntro) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Filled.Close, "Dismiss", tint = if (tvBuild && skipDismissFocused) Color.Black else Color.White, modifier = Modifier.size(18.dp))
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-            }
+        // Seekbar row shared by the ClipBox layout (labelled buttons
+        // above the bar) and the classic layout (bar on top).
+        val seekBarRow: @Composable () -> Unit = {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1323,6 +1502,109 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     }
                 }
             }
+        }
+
+        // ---- Bottom gradient scrim + seekbar + action rows ----
+        Column(
+            Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.32f to Color.Black.copy(alpha = 0.68f),
+                        1f to Color.Black.copy(alpha = 0.94f)
+                    )
+                )
+                .displayCutoutPadding()
+                .padding(start = 20.dp, end = 20.dp, top = if (compact) 12.dp else 28.dp, bottom = 8.dp)
+        ) {
+            // Touch skip button (mirrors the TV SkipIntroButton): shown
+            // while the playhead is inside an intro/outro/recap segment.
+            val activeSegment = state.activeSkipInterval
+            if (activeSegment != null && !state.skipIntervalDismissed) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.92f))
+                            .then(if (tvBuild && skipIntroFocused) Modifier.border(3.dp, Color.Black, RoundedCornerShape(10.dp)) else Modifier)
+                            .onFocusChanged { skipIntroFocused = it.isFocused }
+                            .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnSkipIntro) } else Modifier)
+                            .clickable { send(PlayerEvent.OnSkipIntro) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Filled.SkipNext, null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                            Text(
+                                touchSkipLabel(activeSegment.type, state.activeSkipTargetsPostCredits),
+                                color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
+                            .background(if (tvBuild && skipDismissFocused) Color.White else Color.White.copy(alpha = 0.18f))
+                            .onFocusChanged { skipDismissFocused = it.isFocused }
+                            .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnDismissSkipIntro) } else Modifier)
+                            .clickable { send(PlayerEvent.OnDismissSkipIntro) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.Close, "Dismiss", tint = if (tvBuild && skipDismissFocused) Color.Black else Color.White, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            if (clipLayout) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ClipBarButton(Icons.Filled.Subtitles, stringResource(R.string.player_btn_subtitles)) {
+                        clipPopup = ClipPopup.Subtitles
+                    }
+                    ClipBarButton(Icons.Filled.Audiotrack, stringResource(R.string.player_btn_audio)) {
+                        clipPopup = ClipPopup.Audio
+                    }
+                    ClipBarButton(Icons.Filled.Tv, qualityButtonLabel) {
+                        clipPopup = ClipPopup.Quality
+                    }
+                    ClipBarButton(Icons.Filled.BrightnessHigh, stringResource(R.string.player_btn_brightness)) {
+                        clipPopup = ClipPopup.Brightness
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { send(PlayerEvent.OnShowSpeedDialog) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            formatSpeedLabel(state.playbackSpeed),
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(clock(position), color = Color.White, fontSize = 13.sp)
+                    Text(clock(duration), color = Color.White, fontSize = 13.sp)
+                }
+                Spacer(Modifier.height(6.dp))
+                seekBarRow()
+            } else {
+                seekBarRow()
             Spacer(Modifier.height(4.dp))
             Row(
                 Modifier.fillMaxWidth(),
@@ -1409,6 +1691,73 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             tvBuild = tvBuild
                         ) { onToggleFullscreen() }
                     }
+                }
+            }
+            }
+        }
+
+        if (!tvBuild && clipPopup != ClipPopup.None) {
+            ClipPopupScrim(onDismiss = { clipPopup = ClipPopup.None }) {
+                when (clipPopup) {
+                    ClipPopup.Audio -> ClipAudioPopup(
+                        state = state,
+                        originalCode = normalizeOriginalAudioLanguageCode(
+                            viewModel.controller.contentLanguage
+                        ),
+                        onSelectTrack = { index ->
+                            clipPopup = ClipPopup.None
+                            send(PlayerEvent.OnSelectAudioTrack(index))
+                        },
+                        onSelectDesired = { label ->
+                            clipPopup = ClipPopup.None
+                            send(PlayerEvent.OnSelectDesiredAudioLanguage(label))
+                        },
+                        onAdvanced = {
+                            clipPopup = ClipPopup.None
+                            send(PlayerEvent.OnShowAudioOverlay)
+                        }
+                    )
+                    ClipPopup.Quality -> ClipQualityPopup(
+                        state = state,
+                        mediaInfoLine1 = mediaInfoLine1,
+                        mediaInfoLine2 = mediaInfoLine2,
+                        currentQualityLabel = currentHeightLabel,
+                        onPickQuality = { height -> switchToQuality(height) }
+                    )
+                    ClipPopup.Brightness -> ClipBrightnessPopup(
+                        initialBrightness = currentWindowBrightness(),
+                        onBrightnessChange = { setWindowBrightness(it) },
+                        onSystemBrightness = { setWindowBrightness(-1f) },
+                        onClose = { clipPopup = ClipPopup.None }
+                    )
+                    ClipPopup.Subtitles -> ClipSubtitlesPopup(
+                        state = state,
+                        onToggleSubtitles = { turnOn ->
+                            clipPopup = ClipPopup.None
+                            if (turnOn) {
+                                viewModel.controller.selectInternalSubtitleByUser(0)
+                            } else {
+                                viewModel.controller.disableSubtitlesByUser()
+                            }
+                        },
+                        onOpenOverlay = {
+                            clipPopup = ClipPopup.None
+                            send(PlayerEvent.OnShowSubtitleOverlay)
+                        },
+                        onOpenAutoSync = {
+                            clipPopup = ClipPopup.None
+                            send(PlayerEvent.OnOpenSubtitleSyncPanel)
+                        },
+                        onOpenAppearance = {
+                            clipPopup = ClipPopup.None
+                            send(PlayerEvent.OnOpenSubtitleStylePanel)
+                        },
+                        onOpenTiming = {
+                            clipPopup = ClipPopup.None
+                            send(PlayerEvent.OnShowSubtitleDelayOverlay)
+                        }
+                    )
+                    ClipPopup.None -> Unit
                 }
             }
         }

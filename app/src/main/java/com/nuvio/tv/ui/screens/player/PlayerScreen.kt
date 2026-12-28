@@ -2376,6 +2376,7 @@ fun PlayerScreen(
                     onStreamSelected = { viewModel.onEvent(PlayerEvent.OnSourceStreamSelected(it)) },
                     onExpandStreams = { viewModel.controller.expandSourceFilteredStreamsIfNeeded() },
                     onPlayNextBestSource = { viewModel.onEvent(PlayerEvent.OnForgetRememberedStream) },
+                    showServerTabs = useCustomPlayer && !com.nuvio.tv.ui.mobile.isTvFlavorBuild,
                     modifier = if (touchWindowed) Modifier.align(Alignment.BottomEnd)
                         else Modifier.align(Alignment.CenterEnd)
                 )

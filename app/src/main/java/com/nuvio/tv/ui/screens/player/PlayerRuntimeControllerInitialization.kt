@@ -1436,6 +1436,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                                 }
                                 tunneledFirstFrameAssumed = !hasRenderedFirstFrame
                                 hasRenderedFirstFrame = true
+                                clearDesiredAudioRollback()
                             }
                             when (val action = readyTransition.action) {
                                 is PlayerStartupPlaybackPolicy.ReadyAction.TunneledFirstReady -> {
@@ -1594,6 +1595,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     override fun onRenderedFirstFrame() {
                         val isFirstFrame = !hasRenderedFirstFrame  // capture BEFORE flipping
                         hasRenderedFirstFrame = true
+                        clearDesiredAudioRollback()
                         if (isFirstFrame) {
                             recordPlayedRelease()
                             SessionRecorder.log(

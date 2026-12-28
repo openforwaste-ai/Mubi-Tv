@@ -160,6 +160,7 @@ private fun Stream.isReadyForDebridPreparation(): Boolean =
         (isDirectDebrid() || (needsLocalDebridResolve() && debridCacheStatus?.state == StreamDebridCacheState.CACHED))
 
 internal fun PlayerRuntimeController.showSourcesPanel() {
+    syncWarmedTorrentHashes()
     _uiState.update {
         it.copy(
             showSourcesPanel = true,
@@ -971,6 +972,18 @@ private fun PlayerRuntimeController.openExternalStreamInBrowser(
  * needed) and selects its matching track once tracks arrive.
  * Position is preserved by the normal source-switch path.
  */
+internal fun PlayerRuntimeController.syncWarmedTorrentHashes() {
+    val hashes = torrentService.warmedInfoHashesSnapshot()
+    if (_uiState.value.warmedTorrentHashes != hashes) {
+        _uiState.update { it.copy(warmedTorrentHashes = hashes) }
+    }
+}
+
+internal fun PlayerRuntimeController.clearDesiredAudioRollback() {
+    desiredRollbackStream = null
+    desiredRollbackStreamKey = null
+}
+
 internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: String) {
     // Ignore accidental double/queued taps of the same language:
     // each accepted tap cancels the previous search, but switches
@@ -1158,6 +1171,16 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             return@launch
         }
         SessionRecorder.log("audio", "desired_pick ${SessionRecorder.describe(matchedCandidate)}")
+        // Arm the rollback safety net: if this switch dies before
+        // its first frame, the playing stream returns (same
+        // position) instead of the fallback pool chaining on.
+        if (hasRenderedFirstFrame) {
+            desiredRollbackStream = pool.firstOrNull { it.isCurrentStream() }
+            desiredRollbackStreamKey = matchedCandidate.sourceFallbackKey()
+            if (desiredRollbackStream == null) desiredRollbackStreamKey = null
+        } else {
+            clearDesiredAudioRollback()
+        }
         beginStreamFallbackSession(matchedCandidate, pool)
         switchToSourceStream(matchedCandidate)
         // The new file may start on its default track: once its
@@ -1192,6 +1215,13 @@ internal fun PlayerRuntimeController.switchToSourceStream(
         "play",
         "switch_to ${SessionRecorder.describe(stream)} panel=$keepSourcesPanel"
     )
+    // A switch to anything other than the armed desired-audio
+    // candidate cancels the rollback safety net.
+    if (desiredRollbackStream != null &&
+        stream.sourceFallbackKey() != desiredRollbackStreamKey
+    ) {
+        clearDesiredAudioRollback()
+    }
     if (resolveUsenetForSwitch(stream, fromEpisodePanel = false)) return
     sourceStreamsScope?.cancel()
     sourceStreamsScope = null
@@ -2732,7 +2762,10 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
                         trackers,
                         titleKeys = listOf(contentId, nextVideo.id)
                     )
-                    if (warmed == TorrentPrefetchResult.WARMED) warmedNextSuccesses++
+                    if (warmed == TorrentPrefetchResult.WARMED) {
+                        warmedNextSuccesses++
+                        syncWarmedTorrentHashes()
+                    }
                 }
               } catch (error: CancellationException) {
                 throw error

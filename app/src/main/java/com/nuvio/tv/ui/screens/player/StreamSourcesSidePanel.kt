@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,6 +66,16 @@ import com.nuvio.tv.R
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import androidx.compose.ui.platform.LocalContext
 import com.nuvio.tv.ui.screens.stream.CinemaSource
+import com.nuvio.tv.ui.screens.stream.ClipServerRow
+import com.nuvio.tv.ui.screens.stream.ClipServerTabs
+import com.nuvio.tv.ui.screens.stream.ServerTab
+import com.nuvio.tv.ui.screens.stream.groupedByServerLanguage
+import com.nuvio.tv.ui.screens.stream.isServerFastLoadReady
+import com.nuvio.tv.ui.screens.stream.primaryServerLanguage
+import com.nuvio.tv.ui.screens.stream.serverDescriptorFastLoad
+import com.nuvio.tv.ui.screens.stream.serverDescriptorLanguage
+import com.nuvio.tv.ui.screens.stream.serverDescriptorStandard
+import com.nuvio.tv.ui.screens.stream.serverLanguageName
 import com.nuvio.tv.ui.screens.stream.SourceFilterPills
 import com.nuvio.tv.ui.screens.stream.SourceListFilters
 import com.nuvio.tv.ui.screens.stream.applySourceFilters
@@ -81,6 +92,7 @@ internal fun StreamSourcesSidePanel(
     onStreamSelected: (Stream) -> Unit,
     onExpandStreams: () -> Unit = {},
     onPlayNextBestSource: (() -> Unit)? = null,
+    showServerTabs: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isRtl = isRtlLayout()
@@ -122,8 +134,54 @@ internal fun StreamSourcesSidePanel(
     val allPanelSources = remember(uiState.sourceFilteredStreams) {
         cinemaSources(uiState.sourceFilteredStreams, knownPanelSources)
     }
-    val displayedPanelSources = remember(allPanelSources, sourceFilters) {
-        allPanelSources.applySourceFilters(sourceFilters)
+    // ClipBox-style server tabs (touch builds): FastLoad / Standard /
+    // More languages. Null = follow availability (FastLoad once any
+    // server is ready, Standard until then).
+    var serverTab by remember { mutableStateOf<ServerTab?>(null) }
+    val effectiveServerTab = serverTab ?: if (
+        allPanelSources.any { it.isServerFastLoadReady(uiState.warmedTorrentHashes) }
+    ) {
+        ServerTab.FASTLOAD
+    } else {
+        ServerTab.STANDARD
+    }
+    val displayedPanelSources = remember(
+        allPanelSources,
+        sourceFilters,
+        showServerTabs,
+        effectiveServerTab,
+        uiState.warmedTorrentHashes
+    ) {
+        if (showServerTabs) {
+            when (effectiveServerTab) {
+                ServerTab.FASTLOAD -> allPanelSources.filter {
+                    it.isServerFastLoadReady(uiState.warmedTorrentHashes)
+                }
+                ServerTab.STANDARD -> allPanelSources
+                ServerTab.MORE_LANGUAGES -> allPanelSources.groupedByServerLanguage()
+            }
+        } else {
+            allPanelSources.applySourceFilters(sourceFilters)
+        }
+    }
+    // Stable "Server N" numbers from the full (unfiltered) pool, so a
+    // server keeps its number across tabs and in the top-bar pill.
+    val serverNumbers = remember(uiState.sourceAllStreams) {
+        val master = cinemaSources(uiState.sourceAllStreams, knownPanelSources)
+        master.mapIndexed { index, source -> source.key to index + 1 }.toMap()
+    }
+    val languageOptionIndex = remember(displayedPanelSources, effectiveServerTab, showServerTabs) {
+        if (!showServerTabs || effectiveServerTab != ServerTab.MORE_LANGUAGES) {
+            emptyMap()
+        } else {
+            val counts = HashMap<String, Int>()
+            displayedPanelSources.associate { source ->
+                val language = source.primaryServerLanguage()
+                val next = (counts[language] ?: 0) + 1
+                counts[language] = next
+                source.key to next
+            }
+        }
     }
     val displayedStreams = remember(displayedPanelSources) {
         displayedPanelSources.map { it.stream }
@@ -202,7 +260,8 @@ internal fun StreamSourcesSidePanel(
         val hasAddonChips = orderedAddonNames.isNotEmpty() ||
             uiState.sourceAvailableAddons.isNotEmpty() || uiState.sourceChips.isNotEmpty()
         runCatching {
-            if (hasAddonChips) allFocusRequester.requestFocus()
+            if (showServerTabs) firstFilterFocusRequester.requestFocus()
+            else if (hasAddonChips) allFocusRequester.requestFocus()
             else closeButtonFocusRequester.requestFocus()
         }
     }
@@ -361,7 +420,8 @@ internal fun StreamSourcesSidePanel(
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
 
             AnimatedVisibility(
-                visible = uiState.sourceChips.isNotEmpty() || uiState.sourceAvailableAddons.isNotEmpty(),
+                visible = !showServerTabs &&
+                    (uiState.sourceChips.isNotEmpty() || uiState.sourceAvailableAddons.isNotEmpty()),
                 enter = fadeIn(animationSpec = tween(200)),
                 exit = fadeOut(animationSpec = tween(120))
             ) {
@@ -398,19 +458,62 @@ internal fun StreamSourcesSidePanel(
 
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
 
-            SourceFilterPills(
-                filters = sourceFilters,
-                onFilters = { sourceFilters = it },
-                sources = allPanelSources,
-                maxSizeMb = uiState.sourceMaxSizeMb,
-                firstPillFocusRequester = firstFilterFocusRequester,
-                onUpKey = {
-                    val idx = if (uiState.sourceSelectedAddonFilter == null) 1
-                        else (orderedAddonNames.indexOf(uiState.sourceSelectedAddonFilter) + 2).coerceAtLeast(1)
-                    requestChipFocus(idx)
-                },
-                onPlayNextBestSource = onPlayNextBestSource
-            )
+            if (showServerTabs) {
+                ClipServerTabs(
+                    selected = effectiveServerTab,
+                    onSelected = { serverTab = it },
+                    firstTabFocusRequester = firstFilterFocusRequester,
+                    onUpKey = {
+                        try { closeButtonFocusRequester.requestFocus() } catch (_: Exception) {}
+                    }
+                )
+                if (effectiveServerTab == ServerTab.MORE_LANGUAGES && uiState.isLoadingSourceStreams) {
+                    val totalChips = uiState.sourceChips.size
+                    val checkedChips = uiState.sourceChips.count { it.status != SourceChipStatus.LOADING }
+                    Row(
+                        modifier = Modifier.padding(top = NuvioTheme.spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
+                    ) {
+                        Box(modifier = Modifier.size(18.dp)) {
+                            LoadingIndicator()
+                        }
+                        Column {
+                            Text(
+                                text = stringResource(R.string.server_finding_languages),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NuvioTheme.colors.TextPrimary
+                            )
+                            if (totalChips > 0) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.server_found_checked,
+                                        allPanelSources.size,
+                                        checkedChips,
+                                        totalChips
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NuvioTheme.extendedColors.textSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                SourceFilterPills(
+                    filters = sourceFilters,
+                    onFilters = { sourceFilters = it },
+                    sources = allPanelSources,
+                    maxSizeMb = uiState.sourceMaxSizeMb,
+                    firstPillFocusRequester = firstFilterFocusRequester,
+                    onUpKey = {
+                        val idx = if (uiState.sourceSelectedAddonFilter == null) 1
+                            else (orderedAddonNames.indexOf(uiState.sourceSelectedAddonFilter) + 2).coerceAtLeast(1)
+                        requestChipFocus(idx)
+                    },
+                    onPlayNextBestSource = onPlayNextBestSource
+                )
+            }
 
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
 
@@ -447,7 +550,13 @@ internal fun StreamSourcesSidePanel(
                         verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
                     ) {
                         Text(
-                            text = stringResource(R.string.sources_no_streams_matching_filters),
+                            text = stringResource(
+                                if (showServerTabs) {
+                                    R.string.server_no_fast
+                                } else {
+                                    R.string.sources_no_streams_matching_filters
+                                }
+                            ),
                             style = MaterialTheme.typography.bodyLarge,
                             color = Color.White.copy(alpha = 0.7f)
                         )
@@ -455,11 +564,20 @@ internal fun StreamSourcesSidePanel(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(NuvioTheme.radii.md))
                                 .background(Color.White.copy(alpha = 0.12f))
-                                .clickable { sourceFilters = SourceListFilters() }
+                                .clickable {
+                                    if (showServerTabs) {
+                                        serverTab = ServerTab.STANDARD
+                                    } else {
+                                        sourceFilters = SourceListFilters()
+                                    }
+                                }
                                 .padding(horizontal = NuvioTheme.spacing.lg, vertical = NuvioTheme.spacing.md)
                         ) {
                             Text(
-                                text = stringResource(R.string.sources_clear_filters),
+                                text = stringResource(
+                                    if (showServerTabs) R.string.server_show_all
+                                    else R.string.sources_clear_filters
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color.White
                             )
@@ -555,6 +673,55 @@ internal fun StreamSourcesSidePanel(
                         itemsIndexed(displayedStreams, key = { index, _ ->
                             streamKeys[index]
                         }) { index, stream ->
+                            if (showServerTabs) {
+                                val source = displayedPanelSources[index]
+                                val number = serverNumbers[source.key] ?: (index + 1)
+                                val language = source.primaryServerLanguage()
+                                ClipServerRow(
+                                    number = number,
+                                    title = if (effectiveServerTab == ServerTab.MORE_LANGUAGES) {
+                                        serverLanguageName(language)
+                                    } else {
+                                        stringResource(R.string.server_n, number)
+                                    },
+                                    descriptor = when (effectiveServerTab) {
+                                        ServerTab.FASTLOAD -> serverDescriptorFastLoad(
+                                            isCurrent = index == currentStreamIndex
+                                        )
+                                        ServerTab.STANDARD -> serverDescriptorStandard(source)
+                                        ServerTab.MORE_LANGUAGES -> serverDescriptorLanguage(
+                                            source,
+                                            languageOptionIndex[source.key] ?: 1,
+                                            serverLanguageName(language)
+                                        )
+                                    },
+                                    qualityBadge = source.heightLabel,
+                                    isCurrent = index == currentStreamIndex,
+                                    focusRequester = if (index == 0) {
+                                        streamsFocusRequester
+                                    } else {
+                                        streamFocusRequesters.getValue(streamKeys[index])
+                                    },
+                                    onClick = { onStreamSelected(stream) },
+                                    onFocusChanged = { focused ->
+                                        if (focused) {
+                                            focusedStreamKey = streamKeys[index]
+                                        }
+                                        if (index == 0) {
+                                            firstCardHasFocus = focused
+                                        }
+                                    },
+                                    onUpKey = if (index == 0) {{
+                                        try {
+                                            firstFilterFocusRequester.requestFocus()
+                                        } catch (_: Exception) {
+                                            val idx = if (uiState.sourceSelectedAddonFilter == null) 1
+                                                      else orderedAddonNames.indexOf(uiState.sourceSelectedAddonFilter) + 2
+                                            requestChipFocus(idx.coerceAtLeast(1))
+                                        }
+                                    }} else null
+                                )
+                            } else {
                             StreamItem(
                                 stream = stream,
                                 focusRequester = if (index == 0) {
@@ -585,6 +752,7 @@ internal fun StreamSourcesSidePanel(
                                     }
                                 }} else null
                             )
+                            }
                         }
                         if (uiState.isLoadingSourceStreams) {
                             item(key = "loading-more") {

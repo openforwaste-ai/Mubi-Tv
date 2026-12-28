@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -205,7 +208,12 @@ internal fun SourceRow(
     onClick: () -> Unit,
     onSide: (Int) -> Unit,
     onVertical: (Int, Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // ClipBox-style server presentation ("Server N" + descriptor);
+    // null keeps the classic release-name row.
+    serverNumber: Int? = null,
+    serverTitle: String? = null,
+    serverDescriptor: String? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     val fill = animateColorAsState(if (focused) CinemaTokens.RowFocused else RowFill, tween(140), label = "sourceFill")
@@ -217,7 +225,7 @@ internal fun SourceRow(
         cinemaScale = 1.018f,
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(if (serverNumber != null) 58.dp else 52.dp)
             .onFocusChanged {
                 focused = it.hasFocus
                 if (it.hasFocus) onFocus(source)
@@ -255,6 +263,39 @@ internal fun SourceRow(
                 .padding(horizontal = 22.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (serverNumber != null) {
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(ink.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = serverNumber.toString(),
+                        style = SourceText.Title,
+                        color = ink,
+                        maxLines = 1
+                    )
+                }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(
+                        text = serverTitle ?: stringResource(R.string.server_n, serverNumber),
+                        style = SourceText.Title,
+                        color = ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = serverDescriptor.orEmpty(),
+                        style = SourceText.Detail,
+                        color = ink.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                source.heightLabel?.let { ServerQualityBadge(it, dark = focused) }
+            } else {
             Text(
                 source.heightLabel ?: "–",
                 style = SourceText.Height,
@@ -296,6 +337,7 @@ internal fun SourceRow(
                 maxLines = 1,
                 modifier = Modifier.width(64.dp)
             )
+            }
         }
     }
 }

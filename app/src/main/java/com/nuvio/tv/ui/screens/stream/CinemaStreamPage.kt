@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.screens.stream
 
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
+
 import android.view.KeyEvent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -130,6 +132,9 @@ internal fun CinemaStreamPage(
     val streamListTop = if (portraitStreamPage) 449.dp else SourceListTop + 35.dp
     val filterPrefsContext = LocalContext.current
     var sourceFilters by remember { mutableStateOf(SourceFilterPreferences.load(filterPrefsContext)) }
+    // ClipBox-style server tabs on touch builds (TV keeps the pills).
+    val serverTabsMode = !isTvFlavorBuild
+    var serverTab by remember { mutableStateOf(ServerTab.STANDARD) }
     LaunchedEffect(sourceFilters) { SourceFilterPreferences.save(filterPrefsContext, sourceFilters) }
     var current by remember { mutableStateOf<CinemaSource?>(null) }
     // Until a key is pressed the page keeps the best result under focus as better ones arrive.
@@ -143,8 +148,32 @@ internal fun CinemaStreamPage(
         sources = withContext(Dispatchers.Default) { synchronized(known) { cinemaSources(streams, known) } }
         sourcesOf = streams
     }
-    val narrowed = !sourceFilters.isDefault
-    val shown = remember(sources, sourceFilters) { sources.applySourceFilters(sourceFilters) }
+    val narrowed = !sourceFilters.isDefault && !serverTabsMode
+    val shown = remember(sources, sourceFilters, serverTab, serverTabsMode) {
+        if (!serverTabsMode) {
+            sources.applySourceFilters(sourceFilters)
+        } else when (serverTab) {
+            ServerTab.FASTLOAD -> sources.filter { it.isServerFastLoadReady(emptySet()) }
+            ServerTab.STANDARD -> sources
+            ServerTab.MORE_LANGUAGES -> sources.groupedByServerLanguage()
+        }
+    }
+    val serverNumbers = remember(sources) {
+        sources.mapIndexed { index, source -> source.key to index + 1 }.toMap()
+    }
+    val languageOptionIndex = remember(shown, serverTab, serverTabsMode) {
+        if (!serverTabsMode || serverTab != ServerTab.MORE_LANGUAGES) {
+            emptyMap()
+        } else {
+            val counts = HashMap<String, Int>()
+            shown.associate { source ->
+                val language = source.primaryServerLanguage()
+                val next = (counts[language] ?: 0) + 1
+                counts[language] = next
+                source.key to next
+            }
+        }
+    }
     // Results come a page at a time; a filter or a sort has to see all of them.
     LaunchedEffect(narrowed, state.filteredStreams.size) { if (narrowed) onMoreNeeded() }
 
@@ -467,22 +496,39 @@ internal fun CinemaStreamPage(
                 )
                 .fillMaxWidth()
         ) {
-            SourceFilterPills(
-                filters = sourceFilters,
-                onFilters = { sourceFilters = it; startOver() },
-                sources = sources,
-                maxSizeMb = state.maxSizeMb,
-                onPlayNextBestSource = onPlayNextBestSource?.let { callback ->
-                    { callback(shown.map { it.stream }) }
-                },
-                firstPillFocusRequester = firstFilterPill,
-                onUpKey = {
-                    sourceMoveScope.launch {
-                        showSelectedTab()
-                        selectedTab.requestFocusAfterFrames(frames = 1)
+            if (serverTabsMode) {
+                ClipServerTabs(
+                    selected = serverTab,
+                    onSelected = { serverTab = it; startOver() },
+                    firstTabFocusRequester = firstFilterPill,
+                    onUpKey = {
+                        sourceMoveScope.launch {
+                            showSelectedTab()
+                            selectedTab.requestFocusAfterFrames(frames = 1)
+                        }
+                    },
+                    modifier = Modifier.padding(
+                        end = if (portraitStreamPage) streamContentStart else CinemaTokens.SideMargin
+                    )
+                )
+            } else {
+                SourceFilterPills(
+                    filters = sourceFilters,
+                    onFilters = { sourceFilters = it; startOver() },
+                    sources = sources,
+                    maxSizeMb = state.maxSizeMb,
+                    onPlayNextBestSource = onPlayNextBestSource?.let { callback ->
+                        { callback(shown.map { it.stream }) }
+                    },
+                    firstPillFocusRequester = firstFilterPill,
+                    onUpKey = {
+                        sourceMoveScope.launch {
+                            showSelectedTab()
+                            selectedTab.requestFocusAfterFrames(frames = 1)
+                        }
                     }
-                }
-            )
+                )
+            }
         }
 
         val focusCentreInListPx = with(density) {
@@ -539,6 +585,23 @@ internal fun CinemaStreamPage(
                         onClick = { onSelected(source.stream) },
                         onSide = step,
                         onVertical = moveSourceFocus,
+                        serverNumber = if (serverTabsMode) serverNumbers[source.key] else null,
+                        serverTitle = if (serverTabsMode && serverTab == ServerTab.MORE_LANGUAGES) {
+                            serverLanguageName(source.primaryServerLanguage())
+                        } else {
+                            null
+                        },
+                        serverDescriptor = if (!serverTabsMode) {
+                            null
+                        } else when (serverTab) {
+                            ServerTab.FASTLOAD -> serverDescriptorFastLoad(isCurrent = false)
+                            ServerTab.STANDARD -> serverDescriptorStandard(source)
+                            ServerTab.MORE_LANGUAGES -> serverDescriptorLanguage(
+                                source,
+                                languageOptionIndex[source.key] ?: 1,
+                                serverLanguageName(source.primaryServerLanguage())
+                            )
+                        },
                         modifier = Modifier
                             .focusRequester(sourceFocusRequesters.getOrPut(source.key) { FocusRequester() })
                             .onFocusChanged { if (it.hasFocus) focusedSourceIndex = index + sharedRows }
