@@ -1155,3 +1155,10 @@ internal fun Stream.isHevc10BitLike(): Boolean {
     val text = autoPlaySearchableText()
     return HEVC_WORD_REGEX.containsMatchIn(text) && TEN_BIT_WORD_REGEX.containsMatchIn(text)
 }
+
+val HEVC_WORD_REGEX = Regex("\\b(hevc|x265|h\\.265)\\b", RegexOption.IGNORE_CASE)
+
+val TEN_BIT_WORD_REGEX = Regex(
+    "10-?bit|main\\s?10|\\bhdr\\b|dolby|\\bdv\\b",
+    RegexOption.IGNORE_CASE
+)
