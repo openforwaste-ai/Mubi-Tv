@@ -996,7 +996,21 @@ internal fun PlayerRuntimeController.currentAudioLanguageLabel(): String? {
         }
     val fromTrack = selected?.label()
     if (fromTrack != null) return fromTrack
-    return state.currentStreamLanguage?.takeIf { it.isNotBlank() }
+    // Fall back to the playing stream's declared languages (first
+    // one, Multi/dual markers dropped when a specific code exists).
+    val declared = StreamRankingFacts.parse(
+        buildString {
+            append(state.currentStreamName.orEmpty()).append(' ')
+            append(state.currentStreamDescription.orEmpty())
+        }
+    ).languages
+    val specific = declared.firstOrNull { it != "multi" && it != "dual" } ?: declared.firstOrNull()
+    return specific?.let { code ->
+        AUTO_PLAY_AUDIO_LANGUAGE_CODES.entries.firstOrNull { it.value == code }?.key
+            ?: Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH)
+                ?.replaceFirstChar { it.titlecase(Locale.ENGLISH) }
+                ?.takeIf { it.isNotBlank() }
+    }
 }
 
 private fun rawLanguageCodeMatch(text: String, desiredLabels: List<String>): Boolean {
@@ -1327,19 +1341,19 @@ private fun PlayerRuntimeController.desiredCandidatesFromPool(): List<Stream> {
     if (pool.isEmpty()) return emptyList()
     val isEpisode = contentType in listOf("series", "tv")
     val settings = currentPlayerSettingsForReport
-    val known = mutableMapOf<Stream, CinemaSource>()
+    val known = mutableMapOf<Stream, com.nuvio.tv.ui.screens.stream.CinemaSource>()
     val panelFiltered = try {
         cinemaSources(pool, known).filter { !it.isSupportAsk }.map { it.stream }
             .filterOutBelowQualitySizeFloors(isEpisode)
     } catch (_: Exception) {
         pool.filterOutBelowQualitySizeFloors(isEpisode)
     }
-    val rankedIds = IdentityHashMap<Stream, Int>()
+    val rankedIds = java.util.IdentityHashMap<Stream, Int>()
     val rankList = StreamAutoPlaySelector.rankedAutoPlayCandidates(
         streams = panelFiltered,
-        mode = runCatching { StreamAutoPlayMode.valueOf(settings.streamAutoPlayMode) }.getOrDefault(StreamAutoPlayMode.AUTO),
+        mode = settings.streamAutoPlayMode,
         regexPattern = settings.streamAutoPlayRegex,
-        source = runCatching { StreamAutoPlaySource.valueOf(settings.streamAutoPlaySource) }.getOrDefault(StreamAutoPlaySource.ALL_SOURCES),
+        source = settings.streamAutoPlaySource,
         installedAddonNames = streamAddonsFor(currentVideoId ?: contentId ?: "").map { it.displayName }.toSet(),
         selectedAddons = settings.streamAutoPlaySelectedAddons,
         selectedPlugins = settings.streamAutoPlaySelectedPlugins,
