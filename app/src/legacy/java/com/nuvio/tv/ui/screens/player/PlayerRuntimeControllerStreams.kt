@@ -1919,7 +1919,7 @@ private fun PlayerRuntimeController.selectPreferredServerStream(
         } else {
             streams.filter { it.behaviorHints?.bingeGroup == bingeGroup }
         }
-    }
+    }.filterOutDisallowedAudioLanguages(contentLanguage)
     if (pool.isEmpty()) return null
     val autoSettings = settings?.takeIf { it.streamAutoPlayMode != StreamAutoPlayMode.MANUAL }
     val constrainedPool = autoSettings?.let { s ->
@@ -1933,7 +1933,7 @@ private fun PlayerRuntimeController.selectPreferredServerStream(
     } ?: pool
     if (constrainedPool.isEmpty()) return null
     if (autoSettings != null) {
-        StreamAutoPlaySelector.selectBestMatch(constrainedPool)?.let { return it }
+        StreamAutoPlaySelector.selectBestMatch(constrainedPool, contentLanguage)?.let { return it }
     }
     // Same flavour as the episode that is playing: strongest bracket-token
     // overlap ([1080p], [DUB], codec...), then the rendition closest to the

@@ -561,8 +561,9 @@ object StreamAutoPlaySelector {
      * the chosen version still goes through quality ranking instead of
      * simply being the first version that source listed.
      */
-    fun selectBestMatch(streams: List<Stream>): Stream? =
-        streams.mapIndexed { index, stream -> stream.toBestMatchCandidate(index) }
+    fun selectBestMatch(streams: List<Stream>, originalCodeRaw: String? = null): Stream? =
+        streams.filterOutDisallowedAudioLanguages(originalCodeRaw)
+            .mapIndexed { index, stream -> stream.toBestMatchCandidate(index) }
             .minWithOrNull(bestMatchComparator)?.stream
 
     /**
@@ -879,6 +880,7 @@ object StreamAutoPlaySelector {
         class Scored(val stream: Stream, val index: Int, val score: Float)
         val scored = streams
             .filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
+            .filterOutDisallowedAudioLanguages(originalAudioLanguage)
             .mapIndexedNotNull { index, stream ->
             if (stream.isExternal() || !isPlayable(stream)) {
                 null

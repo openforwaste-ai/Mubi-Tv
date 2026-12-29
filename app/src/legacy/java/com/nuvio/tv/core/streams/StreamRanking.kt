@@ -185,6 +185,8 @@ private object StreamReleaseParser {
         "pa" to token("punjabi|pan"),
         "ru" to token("russian|rus|ru"), "uk" to token("ukrainian|ukr"), "ar" to token("arabic|ara"), "he" to token("hebrew|heb"),
         "pl" to token("polish|pol"), "tr" to token("turkish|tur"),
+        "id" to token("indonesian|indo|ind|id"), "vi" to token("vietnamese|vie|vi"),
+        "th" to token("thai|tha|th"), "ms" to token("malay|melayu|msa|ms"), "fil" to token("filipino|tagalog|fil|tl"),
         "multi" to token("multi|multi[ ._-]?audio|multiple[ ._-]?audio|multilang"),
         "dual" to token("dual|dual[ ._-]?audio|double[ ._-]?audio")
     )
