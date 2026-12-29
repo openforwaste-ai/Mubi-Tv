@@ -1384,18 +1384,22 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
     }
 }
 
-private suspend fun PlayerRuntimeController.desiredCandidatesFromPool(): List<Stream> =
+private suspend fun PlayerRuntimeController.desiredCandidatesFromPool(): List<Stream> {
+    val pool = _uiState.value.sourceAllStreams
+    if (pool.isEmpty()) return emptyList()
+    val installedAddonNames = streamAddonsFor(currentVideoId ?: contentId ?: "").map { it.displayName }.toSet()
     // Parsing/ranking hundreds of streams on the main thread freezes
     // the UI past Android's ANR window: taps queue up, even dismissing
     // the popup stops responding, and the system kills the app.
-    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-        desiredCandidatesFromPoolBlocking()
+    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        desiredCandidatesFromPoolBlocking(pool, installedAddonNames)
     }
+}
 
-private fun PlayerRuntimeController.desiredCandidatesFromPoolBlocking(): List<Stream> {
-    val state = _uiState.value
-    val pool = state.sourceAllStreams
-    if (pool.isEmpty()) return emptyList()
+private fun PlayerRuntimeController.desiredCandidatesFromPoolBlocking(
+    pool: List<Stream>,
+    installedAddonNames: Set<String>
+): List<Stream> {
     val isEpisode = contentType in listOf("series", "tv")
     val settings = currentPlayerSettingsForReport
     val known = mutableMapOf<Stream, com.nuvio.tv.ui.screens.stream.CinemaSource>()
@@ -1413,7 +1417,7 @@ private fun PlayerRuntimeController.desiredCandidatesFromPoolBlocking(): List<St
         mode = settings.streamAutoPlayMode,
         regexPattern = settings.streamAutoPlayRegex,
         source = settings.streamAutoPlaySource,
-        installedAddonNames = streamAddonsFor(currentVideoId ?: contentId ?: "").map { it.displayName }.toSet(),
+        installedAddonNames = installedAddonNames,
         selectedAddons = settings.streamAutoPlaySelectedAddons,
         selectedPlugins = settings.streamAutoPlaySelectedPlugins,
         maxQuality = settings.streamAutoPlayMaxQuality,
