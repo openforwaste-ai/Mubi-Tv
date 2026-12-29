@@ -1157,7 +1157,8 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         // caps, but only streams that actually carry the desired
         // audio count. Untagged streams count as English: most
         // files never label their (English) audio in the name.
-        val matching = pool.filter { stream ->
+        val matching = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            pool.filter { stream ->
             if (stream.isCurrentStream()) {
                 false
             } else {
@@ -1168,6 +1169,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                     // token patterns miss ("- hi", "eng-hi"): check the
                     // raw text for the ISO code or its 3-letter form.
                     rawLanguageCodeMatch(stream.autoPlaySearchableText(), ranked)
+            }
             }
         }
         fun Stream.sameStreamAs(other: Stream): Boolean =
@@ -1203,7 +1205,9 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
 
         val filterCode = desiredCode ?: when { isMulti -> "multi"; isOthers -> "others"; else -> null }
         if (filterCode == null) {
-            val legacyPick = pickFromMatching(matching)
+            val legacyPick = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                pickFromMatching(matching)
+            }
             if (legacyPick == null) {
                 reconcileDesiredAudioAfterFailure(currentAudioLanguageLabel(), languageLabel)
                 Toast.makeText(
@@ -1224,31 +1228,32 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         // streams, in order, until one really plays the requested
         // language. The player never leaves the current screen.
         val poolRanked = desiredCandidatesFromPool()
-        val panelFiltered = cinemaSources(poolRanked, mutableMapOf())
-            .applySourceFilters(SourceListFilters(languages = setOf(filterCode)))
-            .map { it.stream }
-            .filterNot { it.isCurrentStream() }
-        val orderedCandidates: List<Stream> = if (panelFiltered.isNotEmpty()) {
-            panelFiltered
-        } else {
-            // No stream advertises the language by name. Try ranked
-            // streams that carry no audio-language signal at all:
-            // plugins and servers often don't label their audio, and
-            // only opening one tells (verified below, bounded to the
-            // top few -- best ranked, like a manual first pick).
-            val untagged = poolRanked.filter { stream ->
-                !stream.isCurrentStream() &&
-                    StreamRankingFacts.parse(stream.autoPlaySearchableText()).languages.isEmpty()
-            }.take(3)
-            // Multi/dual streams carry no single language tag but
-            // usually include the wanted audio -- try them next.
-            val multiTagged = poolRanked.filter { stream ->
-                !stream.isCurrentStream() &&
-                    StreamRankingFacts.parse(stream.autoPlaySearchableText()).languages
-                        .any { it == "multi" || it == "dual" }
-            }.take(2)
-            untagged + multiTagged
-        }
+        val orderedCandidates: List<Stream> =
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val panelFiltered = cinemaSources(poolRanked, mutableMapOf())
+                    .applySourceFilters(SourceListFilters(languages = setOf(filterCode)))
+                    .map { it.stream }
+                    .filterNot { it.isCurrentStream() }
+                if (panelFiltered.isNotEmpty()) {
+                    panelFiltered
+                } else {
+                    // No stream advertises the language by name. Try
+                    // ranked streams carrying no audio-language signal
+                    // (plugins/servers often don't label audio; only
+                    // opening one tells -- verified below, bounded to
+                    // the top few, best ranked), then multi/dual ones.
+                    val untagged = poolRanked.filter { stream ->
+                        !stream.isCurrentStream() &&
+                            StreamRankingFacts.parse(stream.autoPlaySearchableText()).languages.isEmpty()
+                    }.take(3)
+                    val multiTagged = poolRanked.filter { stream ->
+                        !stream.isCurrentStream() &&
+                            StreamRankingFacts.parse(stream.autoPlaySearchableText()).languages
+                                .any { it == "multi" || it == "dual" }
+                    }.take(2)
+                    untagged + multiTagged
+                }
+            }
         if (orderedCandidates.isEmpty()) {
             reconcileDesiredAudioAfterFailure(currentAudioLanguageLabel(), languageLabel)
             Toast.makeText(
@@ -1379,7 +1384,15 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
     }
 }
 
-private suspend fun PlayerRuntimeController.desiredCandidatesFromPool(): List<Stream> {
+private suspend fun PlayerRuntimeController.desiredCandidatesFromPool(): List<Stream> =
+    // Parsing/ranking hundreds of streams on the main thread freezes
+    // the UI past Android's ANR window: taps queue up, even dismissing
+    // the popup stops responding, and the system kills the app.
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        desiredCandidatesFromPoolBlocking()
+    }
+
+private fun PlayerRuntimeController.desiredCandidatesFromPoolBlocking(): List<Stream> {
     val state = _uiState.value
     val pool = state.sourceAllStreams
     if (pool.isEmpty()) return emptyList()

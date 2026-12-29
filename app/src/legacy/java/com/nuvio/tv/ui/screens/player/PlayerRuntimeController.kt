@@ -55,6 +55,8 @@ import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.repository.AddonRepository
 import com.nuvio.tv.domain.repository.MetaRepository
+import com.nuvio.tv.domain.repository.NetworkResult
+import kotlinx.coroutines.flow.first
 import com.nuvio.tv.domain.repository.StreamRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import androidx.media3.session.MediaSession
@@ -379,6 +381,29 @@ class PlayerRuntimeController(
         // has been detected.
         _uiState.update {
             it.copy(desiredAudioLanguageOptions = preferredDesiredAudioOptions(contentLanguage))
+        }
+        // Some play paths arrive without the TMDB original language in
+        // their navigation args (the Desired pane then cannot tell
+        // Original from English). Fill it from meta when missing.
+        if (contentLanguage.isNullOrBlank()) {
+            val metaId = contentId?.takeIf { it.isNotBlank() }
+                ?: currentVideoId?.substringBefore(":")?.takeIf { it.isNotBlank() }
+            val metaType = contentType?.takeIf { it.isNotBlank() }
+            if (metaId != null && metaType != null) {
+                scope.launch {
+                    val language = runCatching {
+                        metaRepository.getMetaFromAllAddons(type = metaType, id = metaId)
+                            .first { it !is NetworkResult.Loading }
+                            .let { (it as? NetworkResult.Success)?.data?.language }
+                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                    if (!language.isNullOrBlank() && contentLanguage.isNullOrBlank()) {
+                        contentLanguage = language
+                        _uiState.update {
+                            it.copy(desiredAudioLanguageOptions = preferredDesiredAudioOptions(language))
+                        }
+                    }
+                }
+            }
         }
         scope.launch {
             _uiState

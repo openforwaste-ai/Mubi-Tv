@@ -170,7 +170,7 @@ class StreamScreenViewModel @Inject constructor(
     private val year: String? = savedStateHandle.getOptionalString("year")
     private val contentId: String? = savedStateHandle.getOptionalString("contentId")
     private val contentName: String? = savedStateHandle.getOptionalString("contentName")
-    private val contentLanguage: String? = savedStateHandle.getOptionalString("contentLanguage")
+    private var contentLanguage: String? = savedStateHandle.getOptionalString("contentLanguage")
     private val playbackProfileId: Int = savedStateHandle.get<String>("profileId")?.toIntOrNull()
         ?: profileManager.activeProfileId.value
     private val manualSelection: Boolean = savedStateHandle.get<String>("manualSelection")
@@ -1876,6 +1876,13 @@ class StreamScreenViewModel @Inject constructor(
             if (result !is NetworkResult.Success) return@launch
 
             val meta = result.data
+            // Some entry paths arrive without the TMDB original
+            // language; fill it from meta so language eviction and
+            // the Desired pane never lose the original (e.g. a
+            // Korean drama must not lose its Korean streams).
+            if (contentLanguage.isNullOrBlank()) {
+                contentLanguage = meta.language?.takeIf { it.isNotBlank() }
+            }
             playbackMetaVideos = meta.videos
             if (!requiresMetadataLookup) return@launch
             val metaGenres = meta.genres.takeIf { it.isNotEmpty() }

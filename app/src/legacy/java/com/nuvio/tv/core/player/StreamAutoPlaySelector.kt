@@ -238,7 +238,7 @@ internal fun preferredDesiredAudioOptions(originalCodeRaw: String?): List<String
  * versions (Korean drama, Marathi film, ...) survive.
  */
 internal fun Stream.isAllowedAudioLanguage(originalCodeRaw: String?): Boolean {
-    val languages = StreamRankingFacts.parse(autoPlaySearchableText()).languages
+    val languages = StreamRankingFacts.languagesOf(autoPlaySearchableText())
     if (languages.isEmpty()) return true
     if ("multi" in languages || "dual" in languages) return true
     val original = normalizeOriginalAudioLanguageCode(originalCodeRaw)
