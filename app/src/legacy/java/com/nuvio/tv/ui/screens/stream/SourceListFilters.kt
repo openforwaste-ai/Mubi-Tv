@@ -125,6 +125,8 @@ internal fun sourceLanguageOptions(sources: List<CinemaSource>): List<String> {
         if ("multi" in present || "dual" in present) add("multi")
         LANGUAGE_ORDER.filter { it in present }.forEach { add(it) }
         (present - LANGUAGE_ORDER.toSet() - setOf("multi", "dual")).sorted().forEach { add(it) }
+        // Streams with no recognised audio language group under Others.
+        if (sources.any { it.languages.isEmpty() }) add("others")
     }
 }
 
@@ -172,6 +174,8 @@ internal fun List<CinemaSource>.applySourceFilters(
             (filters.languages.isEmpty() || filters.languages.any { language ->
                 if (language == "multi") {
                     "multi" in source.languages || "dual" in source.languages
+                } else if (language == "others") {
+                    source.languages.isEmpty()
                 } else {
                     language in source.languages
                 }
@@ -326,6 +330,7 @@ internal fun SourceFilterPills(
                         label = when (option) {
                             "All" -> all
                             "multi" -> multi
+                            "others" -> "Others"
                             else -> languageName(option)
                         },
                         selected = if (option == "All") filters.languages.isEmpty()

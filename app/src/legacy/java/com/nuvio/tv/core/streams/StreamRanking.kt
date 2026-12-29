@@ -191,7 +191,10 @@ private object StreamReleaseParser {
     private fun NativePattern.has(text: String) = matcher(text).find()
     fun languages(title: String): Set<String> {
         val languageTitle = ITUNES_SOURCE_TAG.replace(title, " ")
-        return languagePatterns.filterValues { it.has(languageTitle) }.keys.toSet()
+        val found = languagePatterns.filterValues { it.has(languageTitle) }.keys.toMutableSet()
+        // The Indian flag alone marks Hindi audio on many releases.
+        if (languageTitle.contains("\uD83C\uDDEE\uD83C\uDDF3")) found += "hi"
+        return found
     }
     fun parse(title: String): StreamRankingFacts {
         // Bound custom/indexer input before applying even linear-time matchers.

@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import com.nuvio.tv.core.player.BitrateAwareLoadControl
+import com.nuvio.tv.core.player.preferredDesiredAudioOptions
 import com.nuvio.tv.core.player.LastPlaybackDiagnostics
 import com.nuvio.tv.core.debrid.DirectDebridResolver
 import com.nuvio.tv.core.debrid.DirectDebridStreamPreparer
@@ -371,13 +372,13 @@ class PlayerRuntimeController(
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     init {
-        scope.launch {
-            com.nuvio.tv.core.player.StreamAudioLanguagePool.labelsByVideoId.collect { byVideoId ->
-                val labels = byVideoId[currentVideoId].orEmpty()
-                if (labels != _uiState.value.desiredAudioLanguageOptions) {
-                    _uiState.update { it.copy(desiredAudioLanguageOptions = labels) }
-                }
-            }
+        // Desired audio offers only the content's original language
+        // (TMDB), Hindi, English and Others (unrecognised) --
+        // independent of what the search pool happens to have found,
+        // so Hindi is always listed even before any Hindi stream
+        // has been detected.
+        _uiState.update {
+            it.copy(desiredAudioLanguageOptions = preferredDesiredAudioOptions(contentLanguage))
         }
         scope.launch {
             _uiState

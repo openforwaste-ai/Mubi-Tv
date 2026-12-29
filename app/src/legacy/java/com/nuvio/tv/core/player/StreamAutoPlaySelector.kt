@@ -202,6 +202,52 @@ internal const val AUTO_PLAY_AUDIO_ORIGINAL_LABEL = "Original"
 internal val AUTO_PLAY_AUDIO_LANGUAGE_LABELS: List<String> =
     AUTO_PLAY_AUDIO_LANGUAGE_CODES.keys.toList() + AUTO_PLAY_AUDIO_MULTI_LABEL + AUTO_PLAY_AUDIO_ORIGINAL_LABEL
 
+/** Desired-audio bucket for streams whose audio language nothing recognises. */
+internal const val AUTO_PLAY_OTHERS_LABEL = "Others"
+
+internal fun audioLanguageLabelForCode(code: String?): String? =
+    code?.let { value ->
+        AUTO_PLAY_AUDIO_LANGUAGE_CODES.entries.firstOrNull { it.value.equals(value, ignoreCase = true) }?.key
+    }
+
+/**
+ * The only Desired-audio choices ever offered, in preference order:
+ * the content's original language (TMDB, shown by name -- "Korean"
+ * for a K-drama, "Chinese" for a C-drama, "Turkish" for a Turkish
+ * drama; "Original" when unknown), then Hindi, then English, then
+ * Others (streams with no recognised audio language). Marathi is
+ * not listed separately: Marathi content has original = Marathi,
+ * which appears here as the first choice.
+ */
+internal fun preferredDesiredAudioOptions(originalCodeRaw: String?): List<String> {
+    val originalLabel = audioLanguageLabelForCode(normalizeOriginalAudioLanguageCode(originalCodeRaw))
+        ?: AUTO_PLAY_AUDIO_ORIGINAL_LABEL
+    return listOf(originalLabel, "Hindi", "English", AUTO_PLAY_OTHERS_LABEL)
+        .distinctBy { it.lowercase() }
+}
+
+/**
+ * Whether this stream may be listed or auto-selected at all. Only
+ * auditing the user's three languages -- the content's original
+ * (TMDB) language, Hindi and English -- plus untagged streams
+ * ("Others", checked by opening them when asked) and multi/dual
+ * streams (they may carry any of the three). A stream recognised
+ * only in some other language (Tamil-only on an English film, ...)
+ * is evicted from every list and from the ranking, so it can never
+ * be picked. The original language is always kept, so origin
+ * versions (Korean drama, Marathi film, ...) survive.
+ */
+internal fun Stream.isAllowedAudioLanguage(originalCodeRaw: String?): Boolean {
+    val languages = StreamRankingFacts.parse(autoPlaySearchableText()).languages
+    if (languages.isEmpty()) return true
+    if ("multi" in languages || "dual" in languages) return true
+    val original = normalizeOriginalAudioLanguageCode(originalCodeRaw)
+    return languages.any { it == "en" || it == "hi" || (original != null && it == original) }
+}
+
+internal fun List<Stream>.filterOutDisallowedAudioLanguages(originalCodeRaw: String?): List<Stream> =
+    filter { it.isAllowedAudioLanguage(originalCodeRaw) }
+
 private val ORIGINAL_LANGUAGE_CODES: Map<String, String> = mapOf(
     "korean" to "ko", "kor" to "ko",
     "japanese" to "ja", "jpn" to "ja",
@@ -932,6 +978,7 @@ object StreamAutoPlaySelector {
             StreamAutoPlaySource.INSTALLED_ADDONS_ONLY -> streams.filter { it.serverTarget != null || isAddonStream(it) }
             StreamAutoPlaySource.ENABLED_PLUGINS_ONLY -> streams.filter { !isAddonStream(it) }
         }.filterOutBelowQualitySizeFloors(isEpisode = false)
+            .filterOutDisallowedAudioLanguages(originalAudioLanguage)
         val candidateStreams = sourceScopedStreams.filter { stream ->
             if (stream.serverTarget != null) {
                 true

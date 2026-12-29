@@ -51,7 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.tv.R
-import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_LABELS
+import com.nuvio.tv.core.player.preferredDesiredAudioOptions
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.domain.model.Subtitle
 import java.util.Locale
@@ -305,7 +305,7 @@ internal fun ClipAudioPopup(
     // search has found streams). Tapping one selects the matching
     // track in place when this file carries it, otherwise switches
     // to the best stream that does, position preserved.
-    val labels = state.desiredAudioLanguageOptions.ifEmpty { AUTO_PLAY_AUDIO_LANGUAGE_LABELS }
+    val labels = state.desiredAudioLanguageOptions.ifEmpty { preferredDesiredAudioOptions(originalCode) }
     val desiredSelected = state.desiredAudioLanguages.firstOrNull()
     Column {
         Text(

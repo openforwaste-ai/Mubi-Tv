@@ -19,6 +19,7 @@ import com.nuvio.tv.core.player.StreamAutoPlayPolicy
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.player.filterByStreamConstraints
 import com.nuvio.tv.core.player.filterOutBelowQualitySizeFloors
+import com.nuvio.tv.core.player.filterOutDisallowedAudioLanguages
 import com.nuvio.tv.core.player.matchesStreamConstraints
 import com.nuvio.tv.core.tracking.TrackingMediaKind
 import com.nuvio.tv.core.tracking.TrackingMediaReference
@@ -302,7 +303,7 @@ class StreamScreenViewModel @Inject constructor(
                                 updatedAllStreams
                             } else {
                                 updatedAllStreams.filter { it.addonGroupName == currentFilter }
-                            }).filterOutBelowQualitySizeFloors(isEpisode = contentType in listOf("series", "tv")).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
+                            }).filterOutBelowQualitySizeFloors(isEpisode = contentType in listOf("series", "tv")).filterOutDisallowedAudioLanguages(contentLanguage).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
                         )
                         streamFilterFullList = fullFiltered
                         val pageEnd = state.filteredStreams.size
@@ -1243,7 +1244,7 @@ class StreamScreenViewModel @Inject constructor(
                         allStreams
                     } else {
                         allStreams.filter { it.addonGroupName == currentFilter }
-                    }).filterOutBelowQualitySizeFloors(isEpisode = contentType in listOf("series", "tv")).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
+                    }).filterOutBelowQualitySizeFloors(isEpisode = contentType in listOf("series", "tv")).filterOutDisallowedAudioLanguages(contentLanguage).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
                 )
                 streamFilterFullList = fullFiltered
                 val currentPageSize = _uiState.value.filteredStreams.size
@@ -1368,7 +1369,7 @@ class StreamScreenViewModel @Inject constructor(
                                         updatedAllStreams
                                     } else {
                                         updatedAllStreams.filter { it.addonGroupName == currentFilter }
-                                    }).filterOutBelowQualitySizeFloors(isEpisode = contentType in listOf("series", "tv")).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
+                                    }).filterOutBelowQualitySizeFloors(isEpisode = contentType in listOf("series", "tv")).filterOutDisallowedAudioLanguages(contentLanguage).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
                                 )
                                 streamFilterFullList = fullFiltered
                                 val pageEnd = state.filteredStreams.size
@@ -1469,8 +1470,8 @@ class StreamScreenViewModel @Inject constructor(
                                     selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
                                     preferredBingeGroup = persistedBingeGroup,
                                     preferBingeGroupInSelection = true,
-                                    bingeGroupOnly = true
-                                ,
+                                    bingeGroupOnly = true,
+                                    originalAudioLanguage = contentLanguage,
                                     preferDirectOverTorrentOnly = true
                                 )
                                 if (earlyMatch != null) {
@@ -1945,7 +1946,7 @@ class StreamScreenViewModel @Inject constructor(
                     state.allStreams
                 } else {
                     state.allStreams.filter { it.addonGroupName == addonName }
-                }).filterOutBelowQualitySizeFloors(isEpisode = contentType in listOf("series", "tv")).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
+                }).filterOutBelowQualitySizeFloors(isEpisode = contentType in listOf("series", "tv")).filterOutDisallowedAudioLanguages(contentLanguage).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
             )
             streamFilterFullList = fullFiltered
             val paginatedStreams = if (fullFiltered.size > STREAM_FILTER_PAGE_SIZE) {
