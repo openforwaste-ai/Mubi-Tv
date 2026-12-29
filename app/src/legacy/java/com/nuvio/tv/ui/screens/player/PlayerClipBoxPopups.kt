@@ -287,7 +287,8 @@ private fun trackLanguageName(track: TrackInfo): Pair<String?, String?> {
 
 /** Trimmed available-audio label: language only, e.g. "Hindi" / "Hindi dubbed". */
 private fun trimmedAudioLabel(track: TrackInfo, originalCode: String?): String {
-    val (langCode, langName) = trackLanguageName(track)
+    val (langCode, langNameRaw) = trackLanguageName(track)
+    val langName = langNameRaw ?: track.name
     val dubbed = langCode != null && originalCode != null && langCode != originalCode
     return if (dubbed) "$langName dubbed" else langName
 }
