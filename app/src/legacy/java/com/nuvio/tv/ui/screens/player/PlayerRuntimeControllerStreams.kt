@@ -31,6 +31,7 @@ import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.ui.screens.stream.SourceListFilters
 import com.nuvio.tv.ui.screens.stream.applySourceFilters
 import com.nuvio.tv.ui.screens.stream.cinemaSources
+import com.nuvio.tv.ui.screens.stream.isSupportAsk
 import com.nuvio.tv.domain.model.scraperIdFromPluginBingeGroup
 import com.nuvio.tv.domain.model.StreamDebridCacheState
 import com.nuvio.tv.domain.model.Video
@@ -1335,7 +1336,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
     }
 }
 
-private fun PlayerRuntimeController.desiredCandidatesFromPool(): List<Stream> {
+private suspend fun PlayerRuntimeController.desiredCandidatesFromPool(): List<Stream> {
     val state = _uiState.value
     val pool = state.sourceAllStreams
     if (pool.isEmpty()) return emptyList()
