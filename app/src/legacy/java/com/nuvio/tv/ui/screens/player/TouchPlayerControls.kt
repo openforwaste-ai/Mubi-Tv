@@ -521,6 +521,12 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val audio = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var visible by remember { mutableStateOf(false) }
+    // ClipBox-style popup cards (touch builds): audio / subtitles,
+    // one at a time, inside the player box.
+    var clipPopup by remember { mutableStateOf(ClipPopup.None) }
+    LaunchedEffect(clipPopup != ClipPopup.None) {
+        if (clipPopup != ClipPopup.None) visible = true
+    }
     var pipDialogResult by remember { mutableStateOf<PipEntryResult?>(null) }
     // TV builds drive this touch chrome with D-pad/mouse instead of taps.
     val tvBuild = isTvFlavorBuild
@@ -635,6 +641,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // The system back gesture closes the player (or a settings panel first);
     // in true fullscreen it exits fullscreen first, like the reference.
     androidx.activity.compose.BackHandler(enabled = !panelOpen) {
+        if (clipPopup != ClipPopup.None) {
+            clipPopup = ClipPopup.None
+            return@BackHandler
+        }
         // PiP flavor option: Back opens the PiP window instead of leaving
         // (falls through to the normal exit if PiP refuses to start).
         val pipResult = if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value && TouchUiBridge.pipOnBack.value) {
@@ -745,8 +755,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         }
     }
 
-    LaunchedEffect(visible, state.isPlaying, touches, drag != null, rootChildFocused) {
-        if (visible && state.isPlaying && drag == null && !rootChildFocused) {
+    LaunchedEffect(visible, state.isPlaying, touches, drag != null, rootChildFocused, clipPopup) {
+        if (visible && state.isPlaying && drag == null && !rootChildFocused && clipPopup == ClipPopup.None) {
             delay(4000)
             visible = false
         }
@@ -1354,7 +1364,9 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BarIcon(Icons.Filled.Subtitles, "Subtitles", tvBuild = tvBuild) { send(PlayerEvent.OnShowSubtitleOverlay) }
+                    BarIcon(Icons.Filled.Subtitles, "Subtitles", tvBuild = tvBuild) {
+                        if (tvBuild) send(PlayerEvent.OnShowSubtitleOverlay) else clipPopup = ClipPopup.Subtitles
+                    }
                     // Playback speed chip: shows the current rate, opens the
                     // speed picker (0.25x-2x) shared with the audio settings.
                     Box(
@@ -1376,7 +1388,9 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     }
                     // Audio-track symbol (not volume, not a gear): this
                     // button only opens the audio settings panel.
-                    BarIcon(Icons.Filled.Audiotrack, "Audio", tvBuild = tvBuild) { send(PlayerEvent.OnShowAudioOverlay) }
+                    BarIcon(Icons.Filled.Audiotrack, "Audio", tvBuild = tvBuild) {
+                        if (tvBuild) send(PlayerEvent.OnShowAudioOverlay) else clipPopup = ClipPopup.Audio
+                    }
                     // Sources/servers button: opens the same source panel
                     // as the portrait pill, so the source can be changed
                     // from fullscreen too. Hidden in the windowed portrait
@@ -1409,6 +1423,63 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             tvBuild = tvBuild
                         ) { onToggleFullscreen() }
                     }
+                }
+            }
+        }
+        if (clipPopup != ClipPopup.None) {
+            ClipPopupScrim(onDismiss = { clipPopup = ClipPopup.None }) {
+                when (clipPopup) {
+                    ClipPopup.Audio -> ClipAudioPopup(
+                        state = state,
+                        originalCode = normalizeOriginalAudioLanguageCode(
+                            viewModel.controller.contentLanguage
+                        ),
+                        onSelectTrack = { index ->
+                            clipPopup = ClipPopup.None
+                            send(PlayerEvent.OnSelectAudioTrack(index))
+                        },
+                        onSelectDesired = { label ->
+                            clipPopup = ClipPopup.None
+                            send(PlayerEvent.OnSelectDesiredAudioLanguage(label))
+                        },
+                        onAdvanced = {
+                            clipPopup = ClipPopup.None
+                            send(PlayerEvent.OnShowAudioOverlay)
+                        }
+                    )
+                    ClipPopup.Subtitles -> ClipSubtitlesPopup(
+                        state = state,
+                        onToggleSubtitles = { turnOn ->
+                            clipPopup = ClipPopup.None
+                            if (turnOn) {
+                                val firstIndex = state.serverSubtitleTracks
+                                    .ifEmpty { state.subtitleTracks }
+                                    .firstOrNull()?.index
+                                if (firstIndex != null) {
+                                    send(PlayerEvent.OnSelectSubtitleTrack(firstIndex))
+                                }
+                            } else {
+                                send(PlayerEvent.OnDisableSubtitles)
+                            }
+                        },
+                        onOpenOverlay = {
+                            clipPopup = ClipPopup.None
+                            send(PlayerEvent.OnShowSubtitleOverlay)
+                        },
+                        onOpenAutoSync = {
+                            clipPopup = ClipPopup.None
+                            send(PlayerEvent.OnOpenSubtitleSyncPanel)
+                        },
+                        onOpenAppearance = {
+                            clipPopup = ClipPopup.None
+                            send(PlayerEvent.OnOpenSubtitleStylePanel)
+                        },
+                        onOpenTiming = {
+                            clipPopup = ClipPopup.None
+                            send(PlayerEvent.OnShowSubtitleDelayOverlay)
+                        }
+                    )
+                    ClipPopup.None -> Unit
                 }
             }
         }

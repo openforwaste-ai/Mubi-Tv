@@ -3940,4 +3940,18 @@
     <string name="settings_backup_import_confirm_message">This will overwrite your current settings with the ones in the selected backup file. This cannot be undone.</string>
     <string name="settings_backup_confirm">Import</string>
     <string name="settings_backup_cancel">Cancel</string>
+    <string name="player_pick_audio_title">Pick an audio track</string>
+    <string name="player_more_languages">More languages…</string>
+    <string name="player_audio_advanced">Advanced audio settings…</string>
+    <string name="player_btn_subtitles">Subtitles</string>
+    <string name="player_subtitles_options">Options</string>
+    <string name="player_subtitles_turn_on">Turn subtitles on</string>
+    <string name="player_subtitles_turn_off">Turn subtitles off</string>
+    <string name="player_subs_language">Language</string>
+    <string name="player_subs_auto_sync">Auto-sync subtitles</string>
+    <string name="player_subs_find_online">Find subtitles online</string>
+    <string name="player_subs_appearance">Subtitle appearance</string>
+    <string name="player_subs_timing">Adjust timing (sync)</string>
+    <string name="player_subs_preparing">Preparing subtitles…</string>
+    <string name="player_subs_off">Off</string>
 </resources>
