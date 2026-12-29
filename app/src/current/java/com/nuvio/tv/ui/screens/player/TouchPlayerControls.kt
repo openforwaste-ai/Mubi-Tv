@@ -92,7 +92,6 @@ import com.nuvio.tv.ui.mobile.openPipPermissionSettings
 import com.nuvio.tv.ui.mobile.pipDiagnostics
 import android.widget.Toast
 import com.nuvio.tv.R
-import com.nuvio.tv.core.diagnostics.SessionRecorder
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.ui.screens.detail.formatReleaseDate
 import com.nuvio.tv.ui.screens.stream.CinemaSource
@@ -845,10 +844,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             it.qualityValue == height && !isCurrentStream(it)
         }
         if (candidate != null) {
-            SessionRecorder.log(
-                "play",
-                "quality_switch height=$height to=${SessionRecorder.describe(candidate)}"
-            )
             send(PlayerEvent.OnSourceStreamSelected(candidate))
         } else {
             val label = CinemaSource.heightLabel(height) ?: height.toString()

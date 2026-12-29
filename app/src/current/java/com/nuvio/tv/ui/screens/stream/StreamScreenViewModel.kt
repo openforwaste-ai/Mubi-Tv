@@ -1,7 +1,6 @@
 package com.nuvio.tv.ui.screens.stream
 
 import android.content.Context
-import com.nuvio.tv.core.diagnostics.SessionRecorder
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -261,10 +260,6 @@ class StreamScreenViewModel @Inject constructor(
                 state
             } else {
                 if (next.directAutoPlayMessage != state.directAutoPlayMessage) {
-                    SessionRecorder.log(
-                        "screen",
-                        "status=${next.directAutoPlayMessage?.take(90)}"
-                    )
                 }
                 next
             }
@@ -686,10 +681,6 @@ class StreamScreenViewModel @Inject constructor(
     }
 
     private fun loadStreams(forceRefresh: Boolean = false) {
-        SessionRecorder.log(
-            "search",
-            "start video=$videoId S$season E$episode refresh=$forceRefresh manual=$manualSelection"
-        )
         usenetSelectionStarted = false
         if (forceRefresh) com.nuvio.tv.core.usenet.UsenetSidecar.peek()?.cancelPrefetch(usenetPrefetchOwner)
         streamRepository.setLocalPluginSearchPaused(false)
@@ -709,19 +700,6 @@ class StreamScreenViewModel @Inject constructor(
             val playerSettings = playerSettingsDataStore.playerSettings.first()
             streamMaxQuality = playerSettings.streamAutoPlayMaxQuality
             streamMaxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
-            if (SessionRecorder.isEnabled()) {
-                SessionRecorder.log(
-                    "search",
-                    "settings mode=${playerSettings.streamAutoPlayMode} " +
-                        "maxQ=${playerSettings.streamAutoPlayMaxQuality} " +
-                        "maxSizeMb=${playerSettings.streamAutoPlayMaxSizeMb} " +
-                        "regexLen=${playerSettings.streamAutoPlayRegex.length} " +
-                        "regexHash=${playerSettings.streamAutoPlayRegex.hashCode()} " +
-                        "fbMax=${playerSettings.streamAutoPlayFallbackMaxSources} " +
-                        "fbTimeoutS=${playerSettings.streamAutoPlayFallbackStartupTimeoutSeconds} " +
-                        "preloadNext=${playerSettings.preloadNextEpisodeSources}"
-                )
-            }
             if (manualSelection) {
                 directAutoPlayModeInitializedForSession = true
                 directAutoPlayFlowEnabledForSession = false
@@ -1114,21 +1092,10 @@ class StreamScreenViewModel @Inject constructor(
                 // long each server took to answer this search.
                 mergedAddonStreams.forEach { group ->
                     if (seenAddonNames.add(group.addonName)) {
-                        SessionRecorder.log(
-                            "search",
-                            "addon_arrived name=${group.addonName} " +
-                                "after_ms=${android.os.SystemClock.elapsedRealtime() - searchStartedAtMs} " +
-                                "streams=${group.streams.size}"
-                        )
                     }
                 }
                 if (isAllLoaded && !searchCompletedLogged) {
                     searchCompletedLogged = true
-                    SessionRecorder.log(
-                        "search",
-                        "complete elapsed_ms=${android.os.SystemClock.elapsedRealtime() - searchStartedAtMs} " +
-                            "addons=${mergedAddonStreams.size} streams=${allStreams.size}"
-                    )
                 }
 
                 val warmedInfoHashes = if (isMobileTestBuild) {
@@ -1264,10 +1231,6 @@ class StreamScreenViewModel @Inject constructor(
                         )) {
                             if (goodEnoughEarlyPlayStream != probe) {
                                 goodEnoughEarlyPlayStream = probe
-                                SessionRecorder.log(
-                                    "play",
-                                    "probe_lock ${SessionRecorder.describe(probe)}"
-                                )
                             }
                         } else if (!deferProbe && firstRegexMatchAtMs == null) {
                             firstRegexMatchAtMs = android.os.SystemClock.elapsedRealtime()
@@ -1302,10 +1265,6 @@ class StreamScreenViewModel @Inject constructor(
                 }
                 if (selectedAutoPlayStream != null) {
                     if (!resolvedAutoPlayTarget) {
-                        SessionRecorder.log(
-                            "play",
-                            "autoplay_pick ${SessionRecorder.describe(selectedAutoPlayStream)}"
-                        )
                     }
                     resolvedAutoPlayTarget = true
                 }
@@ -1558,11 +1517,6 @@ class StreamScreenViewModel @Inject constructor(
                             }
                         }
                         is NetworkResult.Error -> {
-                            SessionRecorder.log(
-                                "search",
-                                "error after_ms=${android.os.SystemClock.elapsedRealtime() - searchStartedAtMs} " +
-                                    "msg=${result.message.toString().take(160)}"
-                            )
                             if (directAutoPlayFlowEnabledForSession) {
                                 directAutoPlayFlowEnabledForSession = false
                             }
@@ -2362,11 +2316,6 @@ class StreamScreenViewModel @Inject constructor(
                         "Auto-selected source from ${failed.addonName} could not be resolved, " +
                             "falling back to ${next.name ?: next.addonName} from ${next.addonName}"
                     )
-                    SessionRecorder.log(
-                        "play",
-                        "resolve_fallback from=${failed.addonName} " +
-                            "to=${SessionRecorder.describe(next)}"
-                    )
                 }
             }
         )
@@ -2476,11 +2425,6 @@ class StreamScreenViewModel @Inject constructor(
      * to whether a rewatch should be offered, and building the item must not cancel stream loads.
      */
     suspend fun preparePlaybackForStream(progressPercent: Double) {
-        SessionRecorder.log(
-            "play",
-            "prepare_playback progress=$progressPercent " +
-                "dwell_ms=${SessionRecorder.dwellSinceDetailOpenMs()}"
-        )
         val item = buildCurrentMediaScrobbleItem() ?: return
         trackingScrobbleCoordinator.preparePlayback(item, progressPercent)
     }
@@ -2874,7 +2818,6 @@ class StreamScreenViewModel @Inject constructor(
                     val stateLabel = torrentState.javaClass.simpleName
                     if (stateLabel != lastTorrentStateLabel) {
                         lastTorrentStateLabel = stateLabel
-                        SessionRecorder.log("torrent_screen", "state=$stateLabel")
                     }
                     when (torrentState) {
                         is TorrentState.Idle -> { /* No-op */ }
@@ -2890,14 +2833,6 @@ class StreamScreenViewModel @Inject constructor(
                             val nowStatsMs = android.os.SystemClock.elapsedRealtime()
                             if (nowStatsMs - lastTorrentStatsLogMs >= 5_000L) {
                                 lastTorrentStatsLogMs = nowStatsMs
-                                SessionRecorder.log(
-                                    "torrent_screen",
-                                    "streaming speedKBs=${torrentState.downloadSpeed / 1024} " +
-                                        "seeds=${torrentState.seeds} peers=${torrentState.peers} " +
-                                        "loadedMB=${torrentState.loadedBytes / (1024 * 1024)} " +
-                                        "buffer%=${(torrentState.bufferProgress * 100).toInt()} " +
-                                        "total%=${(torrentState.totalProgress * 100).toInt()}"
-                                )
                             }
                             val message = if (statsHidden) {
                                 null
@@ -2922,10 +2857,6 @@ class StreamScreenViewModel @Inject constructor(
                             }
                         }
                         is TorrentState.Error -> {
-                            SessionRecorder.log(
-                                "torrent_screen",
-                                "error=${torrentState.message?.take(160)}"
-                            )
                             preloadCompleted.completeExceptionally(Exception(torrentState.message))
                         }
                     }

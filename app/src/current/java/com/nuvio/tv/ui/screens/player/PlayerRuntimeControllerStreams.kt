@@ -7,7 +7,6 @@ import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.network.NetworkResult
-import com.nuvio.tv.core.diagnostics.SessionRecorder
 import com.nuvio.tv.core.torrent.TorrentPrefetchResult
 import android.widget.Toast
 import com.nuvio.tv.R
@@ -1042,10 +1041,6 @@ internal fun PlayerRuntimeController.warmPriorityLanguageCandidates(pool: List<S
                 trackers = trackers,
                 titleKeys = listOfNotNull(contentId, currentVideoId)
             )
-            SessionRecorder.log(
-                "warm",
-                "priority hash=${hash.take(8)} result=$result addon=${candidate.addonName}"
-            )
             // Busy-lock deferrals retry on the next pool load; real
             // failures stay attempted for this playback session.
             if (result == TorrentPrefetchResult.DEFERRED) {
@@ -1068,7 +1063,6 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
     lastDesiredAudioTapLabel = languageLabel
     lastDesiredAudioTapAtElapsedMs = nowElapsedMs
     desiredAudioLanguageJob?.cancel()
-    SessionRecorder.log("audio", "desired_language_selected label=$languageLabel")
     desiredAudioLanguageJob = scope.launch {
         val isMulti = languageLabel.equals(AUTO_PLAY_AUDIO_MULTI_LABEL, ignoreCase = true)
         val ranked = if (isMulti) {
@@ -1100,7 +1094,6 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                 name.contains(languageLabel, ignoreCase = true)
 
         fun selectTrack(index: Int) {
-            SessionRecorder.log("audio", "track_selected index=$index for=$languageLabel")
             if (_uiState.value.serverAudioTracks.isNotEmpty()) {
                 selectServerAudio(index)
             } else {
@@ -1245,7 +1238,6 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         }
         val matchedCandidate = desiredTiers.firstNotNullOfOrNull { pickDesiredFrom(it) }
         if (matchedCandidate == null) {
-            SessionRecorder.log("audio", "desired_no_match label=$languageLabel")
             Toast.makeText(
                 context,
                 context.getString(R.string.audio_desired_no_match, languageLabel),
@@ -1253,7 +1245,6 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             ).show()
             return@launch
         }
-        SessionRecorder.log("audio", "desired_pick ${SessionRecorder.describe(matchedCandidate)}")
         // Arm the rollback safety net: if this switch dies before
         // its first frame, the playing stream returns (same
         // position) instead of the fallback pool chaining on.
@@ -1294,10 +1285,6 @@ internal fun PlayerRuntimeController.switchToSourceStream(
     // user can watch which source is being tried (auto-scrolled into view).
     keepSourcesPanel: Boolean = false
 ) {
-    SessionRecorder.log(
-        "play",
-        "switch_to ${SessionRecorder.describe(stream)} panel=$keepSourcesPanel"
-    )
     // Tapping the server that is already playing (or a mirror addon
     // serving the identical torrent file) must not release and
     // re-buffer the same stream -- that was the "tap a server and
@@ -1319,7 +1306,6 @@ internal fun PlayerRuntimeController.switchToSourceStream(
             false
         }
         if (sameServer) {
-            SessionRecorder.log("play", "switch_skip_same_server")
             if (!keepSourcesPanel) {
                 _uiState.update { it.copy(showSourcesPanel = false) }
             }
@@ -2895,7 +2881,6 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
                 // Warming is best-effort background work: it must
                 // never crash playback (an uncaught throw in this
                 // collector could kill the app mid-episode).
-                SessionRecorder.log("next_ep_warm", "failed: ${error.message}")
               }
             }
         }

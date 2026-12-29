@@ -1,8 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.ui.mobile.isMobileTestBuild
-import com.nuvio.tv.core.diagnostics.SessionRecorder
-import com.nuvio.tv.core.player.Hevc10BitGate
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncTaps
 import android.content.Context
 import android.content.res.Resources
@@ -1198,7 +1196,6 @@ internal fun PlayerRuntimeController.initializePlayer(
                 applyStartupSubtitlePreparation(startupSubtitlePreparation)
                 val startupSubtitleConfigurations = buildStartupSubtitleConfigurations(startupSubtitlePreparation)
                 val initialResumePosition = resolvePendingInitialResumePosition()
-                SessionRecorder.log("player", "resume_position_ms=$initialResumePosition")
                 playbackAnalyticsDiagnostics.setStartupStartPosition(initialResumePosition)
                 playbackAnalyticsDiagnostics.recordRawEventLine(
                     "PLAYER_INIT: engine=EXOPLAYER host=${url.safeHost()} " +
@@ -1295,18 +1292,6 @@ internal fun PlayerRuntimeController.initializePlayer(
                             "exo_playback_state",
                             "playbackState=$playbackState playWhenReady=$playWhenReady isPlaying=$isPlaying " +
                                 "userPaused=$userPausedManually"
-                        )
-                        SessionRecorder.log(
-                            "player",
-                            "exo_state=" +
-                                when (playbackState) {
-                                    Player.STATE_IDLE -> "IDLE"
-                                    Player.STATE_BUFFERING -> "BUFFERING"
-                                    Player.STATE_READY -> "READY"
-                                    Player.STATE_ENDED -> "ENDED"
-                                    else -> playbackState.toString()
-                                } +
-                                " pos_ms=$currentPosition playing=$isPlaying"
                         )
                         if (playbackState == Player.STATE_READY) {
                             mediaSourceFactory.unlockStartupPrefetch()
@@ -1428,11 +1413,6 @@ internal fun PlayerRuntimeController.initializePlayer(
                             if (readyTransition.nextState.hasRenderedFirstFrame && isTunneledPlayback) {
                                 if (!hasRenderedFirstFrame) {
                                     recordPlayedRelease()
-                                    SessionRecorder.log(
-                                        "play",
-                                        "first_frame_tunneled elapsed_ms=" +
-                                            "${launchStartedAtElapsedMs?.let { android.os.SystemClock.elapsedRealtime() - it }}"
-                                    )
                                 }
                                 tunneledFirstFrameAssumed = !hasRenderedFirstFrame
                                 hasRenderedFirstFrame = true
@@ -1547,10 +1527,6 @@ internal fun PlayerRuntimeController.initializePlayer(
                             "isPlaying=$isPlaying playbackState=$playbackState playWhenReady=$playWhenReady " +
                                 "userPaused=$userPausedManually"
                         )
-                        SessionRecorder.log(
-                            "player",
-                            "is_playing=$isPlaying user_paused=$userPausedManually pos_ms=$currentPosition"
-                        )
                         _uiState.update { it.copy(isPlaying = isPlaying) }
                         if (isPlaying) {
                             userPausedManually = false
@@ -1598,11 +1574,6 @@ internal fun PlayerRuntimeController.initializePlayer(
                         clearDesiredAudioRollback()
                         if (isFirstFrame) {
                             recordPlayedRelease()
-                            SessionRecorder.log(
-                                "play",
-                                "first_frame elapsed_ms=" +
-                                    "${launchStartedAtElapsedMs?.let { android.os.SystemClock.elapsedRealtime() - it }}"
-                            )
                         }
                         tunneledFirstFrameAssumed = false
                         mediaSourceFactory.unlockStartupPrefetch()
@@ -1650,16 +1621,6 @@ internal fun PlayerRuntimeController.initializePlayer(
                         if (isReleasingPlayer && error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT) return
                         cancelFirstFrameWatchdog()
                         val detailedError = error.toDisplayMessage(context)
-                        SessionRecorder.log(
-                            "player",
-                            "exo_error code=${error.errorCode} msg=${detailedError.take(160)}"
-                        )
-                        if (detailedError.contains("MediaCodecVideoRenderer") ||
-                            detailedError.contains("video/hevc")
-                        ) {
-                            Hevc10BitGate.markFailed()
-                            Hevc10BitGate.markFailedStreamName(_uiState.value.currentStreamName)
-                        }
                         val audioDrmFailure = error.isAudioDrmFailure() &&
                             !isAudioDisabledForCurrentPlayback
                         if (returnToFeatureAfterExtraFailure(detailedError)) return

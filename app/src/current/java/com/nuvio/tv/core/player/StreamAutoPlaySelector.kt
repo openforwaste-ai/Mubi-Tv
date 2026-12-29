@@ -4,7 +4,6 @@ import android.content.Context
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import com.nuvio.tv.BuildConfig
-import com.nuvio.tv.core.diagnostics.SessionRecorder
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.streams.StreamRankingFacts
 import com.nuvio.tv.core.streams.StreamReleaseQuality
@@ -232,22 +231,15 @@ internal fun Stream.isHevc10BitLike(): Boolean {
 }
 
 /**
- * Test-build gate: is HEVC 10-bit playback blocked on this device?
- * Starts from the decoder list, then learns at runtime -- the
- * first MediaCodec video failure against an HEVC stream blocks
- * the class for the rest of the session (the selector then ranks
- * such streams last while any decodable stream exists).
+ * Test-build gate: does this device lack an HEVC Main10 decoder?
+ * Static check of the platform codec list only -- no runtime
+ * learning. When unsupported, the selector ranks HEVC 10-bit
+ * streams last while any decodable stream exists.
  */
 internal object Hevc10BitGate {
 
     @Volatile
     private var declaredUnsupported = false
-
-    @Volatile
-    private var learnedFailed = false
-
-    @Volatile
-    private var learnedFailedNames: Set<String> = emptySet()
 
     @Volatile
     private var initialized = false
@@ -258,7 +250,6 @@ internal object Hevc10BitGate {
             initialized = true
             declaredUnsupported = !hasMain10HevcDecoder()
             if (declaredUnsupported) {
-                SessionRecorder.log("codec", "hevc10_bit declared_unsupported=true")
             }
         } catch (_: Throwable) {
             // Best-effort: unknown support must never block playback.
@@ -266,33 +257,7 @@ internal object Hevc10BitGate {
         }
     }
 
-    fun markFailed() {
-        if (!learnedFailed) {
-            learnedFailed = true
-            SessionRecorder.log("codec", "hevc10_bit learned_failed=true")
-        }
-    }
-
-    /**
-     * Some servers (PenguPlay packs especially) hide the codec in
-     * their labels, so text-based HEVC10 detection misses them.
-     * Remember the exact stream names that died at the decoder
-     * this session and keep them out of later picks while any
-     * alternative exists.
-     */
-    fun markFailedStreamName(name: String?) {
-        val normalized = name?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return
-        if (normalized !in learnedFailedNames) {
-            learnedFailedNames = learnedFailedNames + normalized
-            SessionRecorder.log("codec", "hevc10_bit learned_failed_name=$normalized")
-        }
-    }
-
-    fun isLearnedFailedName(stream: Stream): Boolean =
-        learnedFailedNames.isNotEmpty() &&
-            stream.name?.trim()?.lowercase() in learnedFailedNames
-
-    fun isBlocked(): Boolean = learnedFailed || (initialized && declaredUnsupported)
+    fun isBlocked(): Boolean = initialized && declaredUnsupported
 
     fun isBlockedStream(stream: Stream): Boolean = isBlocked() && stream.isHevc10BitLike()
 
@@ -1185,12 +1150,7 @@ object StreamAutoPlaySelector {
         } else {
             sdFilteredPool
         }
-        val selectionPool = if (preferDirectOverTorrentOnly) {
-            runtimeFilteredPool.filterNot { Hevc10BitGate.isLearnedFailedName(it) }
-                .ifEmpty { runtimeFilteredPool }
-        } else {
-            runtimeFilteredPool
-        }
+        val selectionPool = runtimeFilteredPool
 
         return when (mode) {
             StreamAutoPlayMode.MANUAL -> null

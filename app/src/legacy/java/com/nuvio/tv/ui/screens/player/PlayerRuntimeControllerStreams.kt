@@ -3298,8 +3298,3 @@ private fun List<AddonStreams>.withoutAddonsWhenContinuingPlugin(bingeGroup: Str
         if (streams.isEmpty()) null else group.copy(streams = streams)
     }
 }
-
-// Compatibility shim for the shared current UI files (non-test
-// variants): same helper the test build's copy has.
-internal fun PlayerRuntimeController.expectedRuntimeMinutesForCurrent(): Int? =
-    _uiState.value.episodes.firstOrNull { it.id == currentVideoId }?.runtime?.takeIf { it > 0 }

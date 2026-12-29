@@ -30,7 +30,7 @@ import coil3.request.allowRgb565
 import coil3.bitmapFactoryMaxParallelism
 
 import okio.Path.Companion.toOkioPath
-import com.nuvio.tv.core.diagnostics.SessionRecorder
+import com.nuvio.tv.core.player.Hevc10BitGate
 import com.nuvio.tv.core.diagnostics.SentryInitializer
 import com.nuvio.tv.core.image.StaleWhileRevalidateCacheStrategy
 import com.nuvio.tv.core.runtime.PluginRuntimeHooks
@@ -197,22 +197,14 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (SessionRecorder.isEnabled()) {
-            SessionRecorder.log("app", "onTrimMemory level=$level")
-            SessionRecorder.flushNow()
-        }
     }
 
     override fun onCreate() {
         // Before super.onCreate(): Hilt creates injected services there, and the budget is read once.
         MemoryBudget.init(this)
         super.onCreate()
-        // Test app only: start recording the whole session (every
-        // tap, pick, retry and load time, plus crashes) from the
-        // very first moment, for exported bug reports.
-        if (isMobileTestBuild) {
-            SessionRecorder.start(this)
-        }
+        // Static HEVC 10-bit decoder detection for stream ranking.
+        Hevc10BitGate.init(this)
         registerActivityLifecycleCallbacks(com.nuvio.tv.core.usenet.UsenetAppLifecycle())
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
