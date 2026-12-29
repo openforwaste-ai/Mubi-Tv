@@ -525,6 +525,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // ClipBox-style popup cards (touch builds): audio / subtitles,
     // one at a time, inside the player box.
     var clipPopup by remember { mutableStateOf(ClipPopup.None) }
+    var clipSubPage by remember { mutableStateOf(ClipSubPage.Root) }
     LaunchedEffect(clipPopup != ClipPopup.None) {
         if (clipPopup != ClipPopup.None) visible = true
     }
@@ -1366,7 +1367,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     BarIcon(Icons.Filled.Subtitles, "Subtitles", tvBuild = tvBuild) {
-                        if (tvBuild) send(PlayerEvent.OnShowSubtitleOverlay) else clipPopup = ClipPopup.Subtitles
+                        if (tvBuild) send(PlayerEvent.OnShowSubtitleOverlay) else { clipSubPage = ClipSubPage.Root; clipPopup = ClipPopup.Subtitles }
                     }
                     // Playback speed chip: shows the current rate, opens the
                     // speed picker (0.25x-2x) shared with the audio settings.
@@ -1428,7 +1429,18 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             }
         }
         if (clipPopup != ClipPopup.None) {
-            ClipPopupScrim(onDismiss = { clipPopup = ClipPopup.None }) {
+            ClipPopupScrim(
+                onDismiss = {
+                    clipPopup = ClipPopup.None
+                    clipSubPage = ClipSubPage.Root
+                },
+                maxWidth = when {
+                    clipPopup == ClipPopup.Audio -> 640.dp
+                    clipPopup == ClipPopup.Subtitles &&
+                        clipSubPage == ClipSubPage.Language -> 640.dp
+                    else -> 420.dp
+                }
+            ) {
                 when (clipPopup) {
                     ClipPopup.Audio -> ClipAudioPopup(
                         state = state,
@@ -1450,6 +1462,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     )
                     ClipPopup.Subtitles -> ClipSubtitlesPopup(
                         state = state,
+                        page = clipSubPage,
+                        onPageChange = { clipSubPage = it },
                         onToggleSubtitles = { turnOn ->
                             clipPopup = ClipPopup.None
                             if (turnOn) {
@@ -1463,21 +1477,25 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                 send(PlayerEvent.OnDisableSubtitles)
                             }
                         },
-                        onOpenOverlay = {
-                            clipPopup = ClipPopup.None
-                            send(PlayerEvent.OnShowSubtitleOverlay)
-                        },
                         onOpenAutoSync = {
                             clipPopup = ClipPopup.None
                             send(PlayerEvent.OnOpenSubtitleSyncPanel)
                         },
-                        onOpenAppearance = {
-                            clipPopup = ClipPopup.None
-                            send(PlayerEvent.OnOpenSubtitleStylePanel)
+                        onSelectInternal = { index ->
+                            send(PlayerEvent.OnSelectSubtitleTrack(index))
                         },
-                        onOpenTiming = {
-                            clipPopup = ClipPopup.None
-                            send(PlayerEvent.OnShowSubtitleDelayOverlay)
+                        onSelectAddon = { subtitle ->
+                            send(PlayerEvent.OnSelectAddonSubtitle(subtitle))
+                        },
+                        onDisableSubtitles = {
+                            send(PlayerEvent.OnDisableSubtitles)
+                        },
+                        onStyleEvent = { send(it) },
+                        onAdjustDelay = { delta ->
+                            send(PlayerEvent.OnAdjustSubtitleDelay(delta, showOverlay = false))
+                        },
+                        onResetDelay = {
+                            send(PlayerEvent.OnResetSubtitleDelay(showOverlay = false))
                         }
                     )
                     ClipPopup.None -> Unit

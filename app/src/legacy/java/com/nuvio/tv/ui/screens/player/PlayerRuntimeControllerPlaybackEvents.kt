@@ -1983,7 +1983,6 @@ fun PlayerRuntimeController.onEvent(
             selectInternalSubtitleByUser(event.index)
             _uiState.update {
                 it.copy(
-                    showSubtitleOverlay = true,
                     showSubtitleStylePanel = false,
                     showSubtitleTimingDialog = false,
                     showSubtitleDelayOverlay = false,
@@ -2000,7 +1999,6 @@ fun PlayerRuntimeController.onEvent(
             disableSubtitlesByUser()
             _uiState.update {
                 it.copy(
-                    showSubtitleOverlay = true,
                     showSubtitleStylePanel = false,
                     showSubtitleTimingDialog = false,
                     showSubtitleDelayOverlay = false,
@@ -2018,7 +2016,6 @@ fun PlayerRuntimeController.onEvent(
             selectAddonSubtitleByUser(event.subtitle)
             _uiState.update {
                 it.copy(
-                    showSubtitleOverlay = true,
                     showSubtitleStylePanel = false,
                     showSubtitleTimingDialog = false,
                     showSubtitleDelayOverlay = false,

@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
+import java.util.Locale
+
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
@@ -978,10 +980,15 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         }
         val desiredCode = AUTO_PLAY_AUDIO_LANGUAGE_CODES[languageLabel]
 
-        fun TrackInfo.matchesDesiredAudio(): Boolean =
-            desiredCode != null &&
-                (normalizeOriginalAudioLanguageCode(language) == desiredCode ||
-                    name.contains(languageLabel, ignoreCase = true))
+        fun TrackInfo.matchesDesiredAudio(): Boolean {
+            if (desiredCode == null) return false
+            val code = normalizeOriginalAudioLanguageCode(language)
+            // A known language tag wins over the display name: plenty
+            // of rips are *named* "Hindi" while the audio inside is
+            // really English, and the name alone must not count.
+            return if (code != null) code == desiredCode
+            else name.contains(languageLabel, ignoreCase = true)
+        }
 
         fun selectTrack(index: Int) {
             if (_uiState.value.serverAudioTracks.isNotEmpty()) {
@@ -1075,13 +1082,62 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             ).show()
             return@launch
         }
-        beginStreamFallbackSession(matchedCandidate, pool)
-        switchToSourceStream(matchedCandidate)
-        // The new file may start on its default track: once its
-        // audio tracks arrive, select the desired one.
-        if (desiredCode != null) {
-            var trackWaits = 0
-            while (trackWaits < 40) {
+        if (desiredCode == null) {
+            beginStreamFallbackSession(matchedCandidate, pool)
+            switchToSourceStream(matchedCandidate)
+            return@launch
+        }
+        // Switch and verify: a stream's name can claim a language
+        // its audio does not actually have ("Hindi" rips that play
+        // in English). After switching, wait for the new file's
+        // audio tracks and confirm the desired language is really
+        // there; if it is not, fall through to the next-best
+        // candidate instead of leaving the wrong language selected.
+        fun Stream.sameStreamAs(other: Stream): Boolean =
+            addonName == other.addonName &&
+                (name ?: addonName) == (other.name ?: other.addonName) &&
+                getEffectiveInfoHash().equals(other.getEffectiveInfoHash(), ignoreCase = true)
+
+        fun TrackInfo.detectedAudioLabel(): String? =
+            normalizeOriginalAudioLanguageCode(language)?.let { code ->
+                AUTO_PLAY_AUDIO_LANGUAGE_CODES.entries
+                    .firstOrNull { it.value == code }?.key
+                    ?: Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH)
+                        ?.replaceFirstChar { it.titlecase(Locale.ENGLISH) }
+                        ?.takeIf { it.isNotBlank() }
+            }
+
+        var poolLeft = matching
+        var lastActualLabel: String? = null
+        var verified = false
+        var tries = 0
+        while (!verified && tries < 3 && poolLeft.isNotEmpty()) {
+            val candidate = StreamAutoPlaySelector.selectAutoPlayStream(
+                streams = poolLeft,
+                mode = StreamAutoPlayMode.REGEX_MATCH,
+                regexPattern = "",
+                source = StreamAutoPlaySource.ALL_SOURCES,
+                installedAddonNames = emptySet(),
+                selectedAddons = emptySet(),
+                selectedPlugins = emptySet(),
+                maxQuality = "ANY",
+                maxSizeMb = 0L,
+                audioLanguages = ranked,
+                originalAudioLanguage = contentLanguage,
+                warmedInfoHashes = torrentService.warmedInfoHashesSnapshot(),
+                preferDirectOverTorrentOnly = true
+            ) ?: break
+            tries++
+            val preSwitchSignature = _uiState.value.serverAudioTracks
+                .ifEmpty { _uiState.value.audioTracks }
+                .map { it.index to it.name }
+            beginStreamFallbackSession(candidate, pool)
+            switchToSourceStream(candidate)
+            // Once the new file's audio tracks arrive, select the
+            // desired one and confirm it really is in this file.
+            var waits = 0
+            var settledWaits = 0
+            while (waits < 32 && !verified) {
                 if (!isActive) return@launch
                 val tracks = _uiState.value.serverAudioTracks.ifEmpty { _uiState.value.audioTracks }
                 val match = tracks.firstOrNull { it.matchesDesiredAudio() }
@@ -1089,10 +1145,41 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                     val selected = _uiState.value.serverAudioTracks.firstOrNull { it.isSelected }?.index
                         ?: _uiState.value.selectedAudioTrackIndex
                     if (match.index != selected) selectTrack(match.index)
-                    return@launch
+                    verified = true
+                    break
+                }
+                val signature = tracks.map { it.index to it.name }
+                if (tracks.isNotEmpty() && signature != preSwitchSignature) {
+                    settledWaits++
+                    if (settledWaits >= 12) break
                 }
                 delay(250)
-                trackWaits++
+                waits++
+            }
+            if (!verified) {
+                val nowTracks = _uiState.value.serverAudioTracks.ifEmpty { _uiState.value.audioTracks }
+                val playing = nowTracks.firstOrNull { it.isSelected }
+                    ?: nowTracks.firstOrNull { it.index == _uiState.value.selectedAudioTrackIndex }
+                    ?: nowTracks.firstOrNull()
+                playing?.detectedAudioLabel()?.let { lastActualLabel = it }
+                poolLeft = poolLeft.filterNot { it.sameStreamAs(candidate) }
+            }
+        }
+        if (!verified) {
+            // Every candidate lacked the requested language in its
+            // actual audio: point the selection at what is really
+            // playing instead of leaving the requested language lit.
+            val actual = lastActualLabel
+            if (actual != null && !actual.equals(languageLabel, ignoreCase = true)) {
+                val corrected = listOf(actual, AUTO_PLAY_AUDIO_MULTI_LABEL)
+                playerSettingsDataStore.setStreamAutoPlayAudioLanguages(corrected)
+                _uiState.update { it.copy(desiredAudioLanguages = corrected) }
+            } else {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.audio_desired_no_match, languageLabel),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }

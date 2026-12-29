@@ -456,7 +456,7 @@ fun PlayerScreen(
             // The no-connection popup: back leaves the player instead of being
             // swallowed by the touch player's fullscreen handling.
             exitPlayerFromError()
-        } else if (uiState.subtitleSyncPanel != null && uiState.showSubtitleOverlay) {
+        } else if (uiState.subtitleSyncPanel != null) {
             viewModel.onEvent(PlayerEvent.OnDismissSubtitleSyncPanel)
         } else if (uiState.showAudioOverlay || uiState.showSubtitleOverlay) {
             viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay)
@@ -2568,7 +2568,7 @@ fun PlayerScreen(
         var lastSubtitleSyncPanel by remember { mutableStateOf<SubtitleSyncPanelState?>(null) }
         uiState.subtitleSyncPanel?.let { lastSubtitleSyncPanel = it }
         AnimatedVisibility(
-            visible = uiState.subtitleSyncPanel != null && uiState.showSubtitleOverlay && uiState.error == null,
+            visible = uiState.subtitleSyncPanel != null && uiState.error == null,
             enter = slideInHorizontally(animationSpec = tween(220), initialOffsetX = { it.towardEnd(isRtl) }),
             exit = slideOutHorizontally(animationSpec = tween(220), targetOffsetX = { it.towardEnd(isRtl) }),
             modifier = Modifier

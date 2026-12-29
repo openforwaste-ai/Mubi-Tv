@@ -3953,5 +3953,22 @@
     <string name="player_subs_appearance">Subtitle appearance</string>
     <string name="player_subs_timing">Adjust timing (sync)</string>
     <string name="player_subs_preparing">Preparing subtitles…</string>
-    <string name="player_subs_off">Off</string>
+        <string name="player_audio_available">Available audio</string>
+    <string name="player_audio_desired">Desired audio</string>
+    <string name="player_subtype_small">Small</string>
+    <string name="player_subtype_normal">Normal</string>
+    <string name="player_subtype_large">Large</string>
+    <string name="player_subtype_huge">Huge</string>
+    <string name="player_subtype_position">Position</string>
+    <string name="player_subtype_higher">Higher</string>
+    <string name="player_subtype_lower">Lower</string>
+    <string name="player_subtype_custom_color">Custom colour</string>
+    <string name="player_subtype_preview">Subtitle preview</string>
+    <string name="player_subtype_background">Background box</string>
+    <string name="player_subtype_done">Done</string>
+    <string name="player_subtype_loading">Loading subtitles…</string>
+    <string name="player_subtype_no_tracks">No subtitles available in this language</string>
+    <string name="player_subtype_delay_earlier">Earlier</string>
+    <string name="player_subtype_delay_later">Later</string>
+<string name="player_subs_off">Off</string>
 </resources>
