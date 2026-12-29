@@ -1025,7 +1025,8 @@ class StreamScreenViewModel @Inject constructor(
                             },
                             persistedBingeGroup,
                             playerSettings.streamAutoPlayMaxQuality,
-                            playerSettings.streamAutoPlayMaxSizeMb
+                            playerSettings.streamAutoPlayMaxSizeMb,
+                            contentLanguage
                         )
                     } else null
                     // Try binge group + infoHash when filename match failed or was unavailable
@@ -1037,7 +1038,8 @@ class StreamScreenViewModel @Inject constructor(
                             },
                             persistedBingeGroup,
                             playerSettings.streamAutoPlayMaxQuality,
-                            playerSettings.streamAutoPlayMaxSizeMb
+                            playerSettings.streamAutoPlayMaxSizeMb,
+                            contentLanguage
                         )
                     } else null
                     // Fall back to binge group alone

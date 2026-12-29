@@ -22,6 +22,7 @@ import com.nuvio.tv.core.player.filterByStreamConstraints
 import com.nuvio.tv.core.player.filterOutBelowQualitySizeFloors
 import com.nuvio.tv.core.player.filterOutDisallowedAudioLanguages
 import com.nuvio.tv.core.player.AUTO_PLAY_OTHERS_LABEL
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_ORIGINAL_LABEL
 import com.nuvio.tv.core.player.audioLanguageLabelForCode
 import com.nuvio.tv.core.player.matchesStreamConstraints
 import com.nuvio.tv.data.local.PlayerSettings
@@ -988,17 +989,26 @@ internal fun PlayerRuntimeController.currentAudioLanguageLabel(): String? {
     val tracks = state.serverAudioTracks.ifEmpty { state.audioTracks }
     val selected = tracks.firstOrNull { it.index == state.selectedAudioTrackIndex }
         ?: tracks.firstOrNull()
-    fun TrackInfo.label(): String? =
-        normalizeOriginalAudioLanguageCode(language)?.let { code ->
-            AUTO_PLAY_AUDIO_LANGUAGE_CODES.entries
-                .firstOrNull { it.value == code }?.key
-                ?: Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH)
-                    ?.replaceFirstChar { it.titlecase(Locale.ENGLISH) }
-                    ?.takeIf { it.isNotBlank() }
-        } ?: AUTO_PLAY_AUDIO_LANGUAGE_CODES.keys.firstOrNull { key ->
-            name.contains(key, ignoreCase = true)
+    val originalCode = normalizeOriginalAudioLanguageCode(contentLanguage)
+    // The Desired pane only knows Original / Hindi / English / Others:
+    // a playing language outside those (Tamil on a Telugu film,
+    // undetermined tags, ...) collapses to Others, while the
+    // Available side keeps showing the file's real track names.
+    fun paneLabelForCode(code: String): String? {
+        val normalized = normalizeOriginalAudioLanguageCode(code) ?: return null
+        return when {
+            normalized == "hi" -> "Hindi"
+            normalized == "en" -> "English"
+            originalCode != null && normalized == originalCode ->
+                audioLanguageLabelForCode(originalCode) ?: AUTO_PLAY_AUDIO_ORIGINAL_LABEL
+            else -> AUTO_PLAY_OTHERS_LABEL
         }
-    val fromTrack = selected?.label()
+    }
+    fun TrackInfo.detectedCode(): String? =
+        normalizeOriginalAudioLanguageCode(language)
+            ?: AUTO_PLAY_AUDIO_LANGUAGE_CODES.entries
+                .firstOrNull { entry -> name.contains(entry.key, ignoreCase = true) }?.value
+    val fromTrack = selected?.detectedCode()?.let { paneLabelForCode(it) }
     if (fromTrack != null) return fromTrack
     // Fall back to the playing stream's declared languages (first
     // one, Multi/dual markers dropped when a specific code exists).
@@ -1009,12 +1019,7 @@ internal fun PlayerRuntimeController.currentAudioLanguageLabel(): String? {
         }
     ).languages
     val specific = declared.firstOrNull { it != "multi" && it != "dual" } ?: declared.firstOrNull()
-    val specificLabel = specific?.let { code ->
-        AUTO_PLAY_AUDIO_LANGUAGE_CODES.entries.firstOrNull { it.value == code }?.key
-            ?: Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH)
-                ?.replaceFirstChar { it.titlecase(Locale.ENGLISH) }
-                ?.takeIf { it.isNotBlank() }
-    }
+    val specificLabel = specific?.let { paneLabelForCode(it) }
     if (specificLabel != null) return specificLabel
     // Nothing recognised anywhere: the playing stream sits in Others.
     return if (declared.isEmpty()) AUTO_PLAY_OTHERS_LABEL else null
@@ -2296,7 +2301,8 @@ private suspend fun PlayerRuntimeController.selectEpisodeAutoPlayStream(
         streams,
         rememberedEpisodeStream,
         settings.streamAutoPlayMaxQuality,
-        settings.streamAutoPlayMaxSizeMb
+        settings.streamAutoPlayMaxSizeMb,
+        contentLanguage
     )?.let { return it }
     val installedAddonNames = streamAddonsFor(video.id).map { it.displayName }.toSet()
     return StreamAutoPlaySelector.selectAutoPlayStream(
@@ -3017,7 +3023,8 @@ private suspend fun PlayerRuntimeController.prefetchNextEpisodeSelectionBytes() 
         allStreams,
         rememberedNextStream,
         prefetchSettings.streamAutoPlayMaxQuality,
-        prefetchSettings.streamAutoPlayMaxSizeMb
+        prefetchSettings.streamAutoPlayMaxSizeMb,
+        contentLanguage
     )
         ?: StreamAutoPlaySelector.selectSameReleaseForNextEpisode(
         streams = allStreams,
@@ -3194,7 +3201,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     streams = allStreams,
                     remembered = rememberedNextStream,
                     maxQuality = playerSettings.streamAutoPlayMaxQuality,
-                    maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
+                    maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
+                    originalCodeRaw = contentLanguage
                 )?.let { return it }
                 // Same release by filename identity (addons without a stable
                 // binge group): keeps the current server and quality/audio
@@ -3256,7 +3264,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                         },
                         currentStreamBingeGroup.orEmpty(),
                         playerSettings.streamAutoPlayMaxQuality,
-                        playerSettings.streamAutoPlayMaxSizeMb
+                        playerSettings.streamAutoPlayMaxSizeMb,
+                        contentLanguage
                     )
                     if (bingeAndFilename != null) return bingeAndFilename
                 }

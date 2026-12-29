@@ -789,10 +789,12 @@ object StreamAutoPlaySelector {
         streams: List<Stream>,
         targetBingeGroup: String,
         maxQuality: String = "ANY",
-        maxSizeMb: Long = 0L
+        maxSizeMb: Long = 0L,
+        originalCodeRaw: String? = null
     ): Stream? {
         if (targetBingeGroup.isBlank()) return null
         val visible = streams.filter { !it.isExternal() && it.matchesStreamConstraints(maxQuality, maxSizeMb) }
+            .filterOutDisallowedAudioLanguages(originalCodeRaw)
         val exact = visible.firstOrNull { it.behaviorHints?.bingeGroup == targetBingeGroup }
         if (exact != null) return exact
         if (scraperIdFromPluginBingeGroup(targetBingeGroup) == null) return null
@@ -813,11 +815,13 @@ object StreamAutoPlaySelector {
         streams: List<Stream>,
         remembered: LastPlayedStream?,
         maxQuality: String = "ANY",
-        maxSizeMb: Long = 0L
+        maxSizeMb: Long = 0L,
+        originalCodeRaw: String? = null
     ): Stream? {
         if (remembered == null) return null
         val playable = streams.filter { !it.isExternal() && isPlayable(it) }
             .filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
+            .filterOutDisallowedAudioLanguages(originalCodeRaw)
         if (playable.isEmpty()) return null
         val rememberedHash = remembered.infoHash?.takeIf { it.isNotBlank() }?.lowercase()
         if (rememberedHash != null) {
@@ -999,7 +1003,8 @@ object StreamAutoPlaySelector {
             // filters (a persisted group must auto-play regardless);
             // only the quality/size floors still apply.
             val bingeGroupMatch = selectBingeGroupMatch(
-                streams.filterOutBelowQualitySizeFloors(isEpisode = false),
+                streams.filterOutBelowQualitySizeFloors(isEpisode = false)
+                    .filterOutDisallowedAudioLanguages(originalAudioLanguage),
                 targetBingeGroup, maxQuality, maxSizeMb
             )
             if (bingeGroupMatch != null) return listOf(bingeGroupMatch)
