@@ -89,8 +89,7 @@ internal fun ClipPopupScrim(
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = maxWidth)
+                .widthIn(min = 240.dp, max = maxWidth)
                 .heightIn(max = 560.dp)
                 .clip(RoundedCornerShape(24.dp))
                 .background(ClipCardBg)
@@ -111,7 +110,6 @@ private fun ClipRadioRow(
 ) {
     Row(
         modifier = modifier
-            .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .padding(vertical = 13.dp, horizontal = 4.dp),
@@ -157,7 +155,6 @@ private fun ClipOptionRow(
 ) {
     Row(
         modifier = modifier
-            .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .padding(vertical = 10.dp, horizontal = 4.dp),
@@ -212,7 +209,6 @@ private fun ClipMenuRow(
 ) {
     Row(
         modifier = modifier
-            .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .padding(vertical = 12.dp, horizontal = 4.dp),
@@ -320,10 +316,9 @@ internal fun ClipAudioPopup(
         )
         Spacer(modifier = Modifier.height(16.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.width(196.dp)) {
                 Text(
                     text = stringResource(R.string.player_audio_available),
                     color = ClipMuted,
@@ -346,7 +341,7 @@ internal fun ClipAudioPopup(
                     }
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.width(196.dp)) {
                 Text(
                     text = stringResource(R.string.player_audio_desired),
                     color = ClipMuted,
@@ -604,7 +599,6 @@ private fun ClipSubtitlesLanguagePage(
         )
         Spacer(modifier = Modifier.height(14.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Column(
@@ -628,7 +622,6 @@ private fun ClipSubtitlesLanguagePage(
             }
             Column(
                 modifier = Modifier
-                    .weight(1f)
                     .heightIn(max = 400.dp)
                     .verticalScroll(rememberScrollState())
             ) {
@@ -724,7 +717,6 @@ private fun ClipColorDot(
 private fun ClipToggleRow(label: String, on: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
-            .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .padding(vertical = 12.dp, horizontal = 4.dp),
@@ -733,8 +725,7 @@ private fun ClipToggleRow(label: String, on: Boolean, onClick: () -> Unit) {
         Text(
             text = label,
             color = Color.White,
-            fontSize = 15.sp,
-            modifier = Modifier.weight(1f)
+            fontSize = 15.sp
         )
         Text(
             text = stringResource(

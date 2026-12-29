@@ -1435,10 +1435,12 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     clipSubPage = ClipSubPage.Root
                 },
                 maxWidth = when {
-                    clipPopup == ClipPopup.Audio -> 640.dp
+                    clipPopup == ClipPopup.Audio -> 560.dp
                     clipPopup == ClipPopup.Subtitles &&
-                        clipSubPage == ClipSubPage.Language -> 640.dp
-                    else -> 420.dp
+                        clipSubPage == ClipSubPage.Language -> 560.dp
+                    clipPopup == ClipPopup.Subtitles &&
+                        clipSubPage == ClipSubPage.Appearance -> 420.dp
+                    else -> 340.dp
                 }
             ) {
                 when (clipPopup) {
