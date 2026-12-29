@@ -1146,61 +1146,83 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         for (candidate in orderedCandidates.take(4)) {
             if (verified || inconclusive) break
             if (!isActive) return@launch
-            val preSwitchSignature = _uiState.value.serverAudioTracks
+            val baseSignature = _uiState.value.serverAudioTracks
                 .ifEmpty { _uiState.value.audioTracks }
                 .map { "${it.index}|${it.name}|${it.language}" }
+            val candidateKey = "${candidate.addonName}|${candidate.name ?: candidate.addonName}|${candidate.getEffectiveInfoHash()?.lowercase()}"
             beginStreamFallbackSession(candidate, pool)
             switchToSourceStream(candidate)
-            // Wait for the new file's audio tracks. Direct streams
-            // answer in about a second; torrents may need far longer
-            // just to fetch metadata, so patience only runs out when
-            // the new tracks have actually arrived and settled --
-            // if they never arrive, accept the stream provisionally
-            // instead of thrashing through more switches.
+            // Verify the stream that ends up playing (normally this
+            // candidate; if an error fallback intervened, whichever
+            // stream replaced it). A verdict is only reached once
+            // the track list has arrived AND stopped changing --
+            // tracks frequently trickle in over several seconds on
+            // torrent streams, and reading a half-arrived list as
+            // "language missing" is what caused switch thrashing.
+            // Candidates come from the panel-filtered list in panel
+            // order (best quality first); the first one that
+            // verifies wins and switching stops for good.
             var waits = 0
-            var settledWaits = 0
-            while (waits < 80 && !verified) {
+            var stablePolls = 0
+            var lastSignature: List<String>? = null
+            var changedEver = false
+            var adoptedKey: String? = null
+            var failedStable = false
+            while (waits < 96 && !verified && !failedStable) {
                 if (!isActive) return@launch
-                val tracks = _uiState.value.serverAudioTracks.ifEmpty { _uiState.value.audioTracks }
+                val nowState = _uiState.value
+                val tracks = nowState.serverAudioTracks.ifEmpty { nowState.audioTracks }
                 val signature = tracks.map { "${it.index}|${it.name}|${it.language}" }
-                val changed = tracks.isNotEmpty() && signature != preSwitchSignature
+                if (tracks.isNotEmpty() && signature != baseSignature) changedEver = true
+                // Another stream took over underneath us (error
+                // fallback): adopt it as the stream under test and
+                // restart stability counting for its track list.
+                val identityKey = "${nowState.currentStreamAddonName}|${nowState.currentStreamName}|${nowState.currentStreamInfoHash?.lowercase()}"
+                if (identityKey != candidateKey && identityKey != adoptedKey &&
+                    !nowState.currentStreamName.isNullOrBlank()
+                ) {
+                    adoptedKey = identityKey
+                    lastSignature = null
+                    stablePolls = 0
+                }
                 val match = if (isMulti) {
-                    if (changed && tracks.size >= 2) tracks.first() else null
+                    if (changedEver && tracks.size >= 2) tracks.first() else null
                 } else {
                     tracks.firstOrNull { it.matchesDesiredAudio() }
                 }
-                if (match != null && (changed || !isMulti)) {
+                if (match != null && changedEver) {
                     if (!isMulti) {
-                        val selected = _uiState.value.serverAudioTracks.firstOrNull { it.isSelected }?.index
-                            ?: _uiState.value.selectedAudioTrackIndex
+                        val selected = tracks.firstOrNull { it.isSelected }?.index
+                            ?: nowState.selectedAudioTrackIndex
                         if (match.index != selected) selectTrack(match.index)
                     }
                     verified = true
                     break
                 }
-                if (changed) {
-                    settledWaits++
-                    if (settledWaits >= 12) break
+                if (signature == lastSignature && tracks.isNotEmpty()) {
+                    stablePolls++
+                } else {
+                    stablePolls = 0
+                    lastSignature = signature
+                }
+                if (changedEver && stablePolls >= 10) {
+                    // Track list arrived and settled without the
+                    // wanted language: this stream only claims it.
+                    val playing = tracks.firstOrNull { it.isSelected }
+                        ?: tracks.firstOrNull { it.index == nowState.selectedAudioTrackIndex }
+                        ?: tracks.firstOrNull()
+                    playing?.detectedAudioLabel()?.let { lastActualLabel = it }
+                    failedStable = true
+                    break
                 }
                 delay(250)
                 waits++
             }
-            if (!verified) {
-                if (settledWaits >= 12) {
-                    // Tracks arrived and settled without the language:
-                    // this stream only *claims* it. Remember what is
-                    // really playing and try the next filtered stream.
-                    val nowTracks = _uiState.value.serverAudioTracks.ifEmpty { _uiState.value.audioTracks }
-                    val playing = nowTracks.firstOrNull { it.isSelected }
-                        ?: nowTracks.firstOrNull { it.index == _uiState.value.selectedAudioTrackIndex }
-                        ?: nowTracks.firstOrNull()
-                    playing?.detectedAudioLabel()?.let { lastActualLabel = it }
-                } else {
-                    // Still waiting on metadata/connection after ~20s:
-                    // leave this stream loading rather than restarting
-                    // the whole switch on the next candidate.
-                    inconclusive = true
-                }
+            if (!verified && !failedStable) {
+                // Nothing conclusive within ~24s (slow metadata /
+                // connection): leave the current stream loading
+                // instead of hopping to the next candidate.
+                inconclusive = true
             }
         }
         if (!verified && !inconclusive) {
