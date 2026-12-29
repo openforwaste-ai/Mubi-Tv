@@ -55,7 +55,7 @@ import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.repository.AddonRepository
 import com.nuvio.tv.domain.repository.MetaRepository
-import com.nuvio.tv.domain.repository.NetworkResult
+import com.nuvio.tv.core.network.NetworkResult
 import kotlinx.coroutines.flow.first
 import com.nuvio.tv.domain.repository.StreamRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
