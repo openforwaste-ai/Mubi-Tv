@@ -1357,23 +1357,25 @@ class StreamAutoPlaySelectorTest {
     }
 
     @Test
-    fun `warmed torrent exemption is ceilinged at the hard 2560MB cap`() {
-        // The autoplay size cap is a hard ceiling in every build: a
-        // warmed torrent (metadata already fetched on the detail
-        // page) may bypass the cap, but only up to the hard 2560MB
-        // ceiling -- above that even a warmed torrent stays excluded.
+    fun `oversized warmed torrent is not excluded by the size cap in test build`() {
+        // The Ramayana pattern: the 1080p Torrentio file is over the
+        // 2560MB autoplay cap, so the cap used to filter it out of the
+        // pool entirely and autoplay never tried it -- while a manual
+        // pick (no cap) started in seconds because its metadata was
+        // already warmed on the detail page.
+        val torrent = stream(
+            addonName = "Torrentio",
+            name = "Movie 1080p BluRay 3.5GB",
+            infoHash = "cccccccccccccccccccccccccccccccccccccccc"
+        )
         val direct = stream(
             addonName = "Plugin",
             url = "https://example.com/movie-1080p.m3u8",
             name = "Movie 1080p WEB-DL 1.5GB"
         )
+        val warmed = setOf("cccccccccccccccccccccccccccccccccccccccc")
 
-        fun selectWith(
-            warmedHashes: Set<String>,
-            preferDirect: Boolean,
-            streams: List<Stream>,
-            maxSizeMb: Long
-        ) =
+        fun selectWith(warmedHashes: Set<String>, preferDirect: Boolean, streams: List<Stream>) =
             StreamAutoPlaySelector.selectAutoPlayStream(
                 streams = streams,
                 mode = StreamAutoPlayMode.REGEX_MATCH,
@@ -1383,31 +1385,25 @@ class StreamAutoPlaySelectorTest {
                 selectedAddons = emptySet(),
                 selectedPlugins = emptySet(),
                 maxQuality = "1080p",
-                maxSizeMb = maxSizeMb,
+                maxSizeMb = 2560L,
                 preferDirectOverTorrentOnly = preferDirect,
                 warmedInfoHashes = warmedHashes
             )
 
-        // Within the ceiling: a 2.5GB warmed torrent bypasses a
-        // 2048MB autoplay cap and wins at the same resolution.
-        val torrent25 = stream(
-            addonName = "Torrentio",
-            name = "Movie 1080p BluRay 2.5GB",
-            infoHash = "cccccccccccccccccccccccccccccccccccccccc"
-        )
-        val warmed25 = setOf("cccccccccccccccccccccccccccccccccccccccc")
-        assertEquals(torrent25, selectWith(warmed25, true, listOf(direct, torrent25), 2048L))
+        // Warmed + test build: the oversized warmed torrent is in the
+        // pool and wins at the same resolution.
+        assertEquals(torrent, selectWith(warmed, true, listOf(direct, torrent)))
         // Cold torrent: still cap-excluded, direct plays.
-        assertEquals(direct, selectWith(emptySet(), true, listOf(direct, torrent25), 2048L))
-        // Direct preference off: the cap still excludes the oversized
-        // torrent even when warmed hashes are passed.
-        assertEquals(direct, selectWith(warmed25, false, listOf(direct, torrent25), 2048L))
-
-        // Above the hard ceiling: a 3.5GB warmed torrent does NOT get
-        // the exemption and stays cap-excluded.
-        val torrent35 = stream(
+        assertEquals(direct, selectWith(emptySet(), true, listOf(direct, torrent)))
+        // Regular-build semantics (direct preference off): the cap
+        // still excludes the oversized torrent even when warmed
+        // hashes are passed.
+        assertEquals(direct, selectWith(warmed, false, listOf(direct, torrent)))
+        // The exemption is size-only: a warmed 2160p torrent still
+        // loses to the 1080p quality cap.
+        val torrent2160 = stream(
             addonName = "Torrentio",
-            name = "Movie 1080p BluRay 3.5GB",
+            name = "Movie 2160p BluRay 3.5GB",
             infoHash = "dddddddddddddddddddddddddddddddddddddddd"
         )
         assertEquals(
@@ -1415,29 +1411,10 @@ class StreamAutoPlaySelectorTest {
             selectWith(
                 setOf("dddddddddddddddddddddddddddddddddddddddd"),
                 true,
-                listOf(direct, torrent35),
-                2560L
-            )
-        )
-
-        // The exemption is size-only: a warmed 2160p torrent still
-        // loses to the 1080p quality cap.
-        val torrent2160 = stream(
-            addonName = "Torrentio",
-            name = "Movie 2160p BluRay 2.5GB",
-            infoHash = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-        )
-        assertEquals(
-            direct,
-            selectWith(
-                setOf("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"),
-                true,
-                listOf(direct, torrent2160),
-                2560L
+                listOf(direct, torrent2160)
             )
         )
     }
-
     @Test
     fun `warmed torrent competes in regex group even when its labels miss the pattern`() {
         // Torrentio streams carry sparse labels (often little more

@@ -64,17 +64,16 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
             if (_uiState.value.error != null || isInBackground) return@launch
             val isTorrentStart = _uiState.value.isTorrentStream || isTorrentStream
             effectiveTimeoutMs = when {
-                isMobileTestBuild && isTorrentStart ->
+                isTorrentStart ->
                     maxOf(baseTimeoutMs, TORRENT_STARTUP_TIMEOUT_MS)
-                // Test-build direct links: fail over fast (see the
+                // Direct links: fail over fast (see the
                 // DIRECT_STARTUP_TIMEOUT_* constants) instead of
                 // burning the full configured budget per source.
-                isMobileTestBuild -> minOf(
+                else -> minOf(
                     baseTimeoutMs,
                     if (sourceFallbackAttempts == 0) DIRECT_STARTUP_TIMEOUT_FIRST_MS
                     else DIRECT_STARTUP_TIMEOUT_RETRY_MS
                 )
-                else -> baseTimeoutMs
             }
             if (android.os.SystemClock.elapsedRealtime() - startedAtMs >= effectiveTimeoutMs) break
         }
@@ -341,6 +340,8 @@ internal fun nextSourceFallbackCandidate(
         audioLanguages = settings.streamAutoPlayRankedAudioLanguages,
         originalAudioLanguage = originalAudioLanguage,
         warmedInfoHashes = warmedInfoHashes
+    ,
+        preferDirectOverTorrentOnly = true
     )
     // Test build, before the ranked ladder: a torrent whose metadata
     // was warmed on the detail page starts in seconds (its wait is
@@ -353,7 +354,7 @@ internal fun nextSourceFallbackCandidate(
     // warmed torrent has been tried (hash present in the tried keys
     // or failed hashes), the normal ladder resumes, so a dead torrent
     // cannot burn the budget either.
-    if (isMobileTestBuild && warmedInfoHashes.isNotEmpty()) {
+    if (warmedInfoHashes.isNotEmpty()) {
         val warmedLower = warmedInfoHashes.map { it.lowercase() }.toSet()
         val warmedAlreadyTried = failedHashes.any { it.lowercase() in warmedLower } ||
             triedKeys.any { key -> warmedLower.any { hash -> key.contains(hash) } }

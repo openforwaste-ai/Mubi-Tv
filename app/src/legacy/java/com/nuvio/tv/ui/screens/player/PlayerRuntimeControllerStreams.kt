@@ -2,7 +2,6 @@ package com.nuvio.tv.ui.screens.player
 
 import android.content.Intent
 import android.net.Uri
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
@@ -1064,6 +1063,8 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             audioLanguages = ranked,
             originalAudioLanguage = contentLanguage,
             warmedInfoHashes = torrentService.warmedInfoHashesSnapshot()
+        ,
+            preferDirectOverTorrentOnly = true
         )
         if (matchedCandidate == null) {
             Toast.makeText(
@@ -1982,6 +1983,8 @@ private suspend fun PlayerRuntimeController.selectEpisodeAutoPlayStream(
         selectedPlugins = settings.streamAutoPlaySelectedPlugins,
         maxQuality = settings.streamAutoPlayMaxQuality,
         maxSizeMb = settings.streamAutoPlayMaxSizeMb
+    ,
+        preferDirectOverTorrentOnly = true
     )
 }
 
@@ -2608,7 +2611,7 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
         ).collect { result ->
             // Results are cached by StreamSearchSessionCache; the
             // collection here only drives next-episode warming.
-            if (isMobileTestBuild && warmedNextSuccesses < maxNextWarmedSuccesses &&
+            if (warmedNextSuccesses < maxNextWarmedSuccesses &&
                 attemptedNextHashes.size < maxNextWarmedAttempts &&
                 result is NetworkResult.Success
             ) {
@@ -2707,6 +2710,8 @@ private suspend fun PlayerRuntimeController.prefetchNextEpisodeSelectionBytes() 
         maxQuality = prefetchSettings.streamAutoPlayMaxQuality,
         maxSizeMb = prefetchSettings.streamAutoPlayMaxSizeMb,
         audioLanguages = prefetchSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage
+    ,
+        preferDirectOverTorrentOnly = true
     )
     val candidate = selected ?: return
     if (candidate.isExternal() || candidate.serverTarget != null) return
@@ -2891,6 +2896,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     maxQuality = playerSettings.streamAutoPlayMaxQuality,
                     maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
                     audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage
+                ,
+                    preferDirectOverTorrentOnly = true
                 )
             }
 
@@ -2939,6 +2946,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     maxQuality = playerSettings.streamAutoPlayMaxQuality,
                     maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
                     audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage
+                ,
+                    preferDirectOverTorrentOnly = true
                 )
             }
 
@@ -3183,11 +3192,7 @@ private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
     val installedAddonNames = streamAddonsFor(nextVideo.id).map { addon -> addon.displayName }.toSet()
     return resolveWithSourceFallback<Stream, Unit>(
         first = selected,
-        maxSources = if (isMobileTestBuild) {
-            maxOf(settings.streamAutoPlayFallbackMaxSources, 10)
-        } else {
-            settings.streamAutoPlayFallbackMaxSources
-        },
+        maxSources = maxOf(settings.streamAutoPlayFallbackMaxSources, 10),
         resolve = { candidate ->
             // A Usenet stream is opened by the engine when it is switched to, not resolved here.
             (if (candidate.isUsenet()) candidate

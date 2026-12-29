@@ -55,7 +55,6 @@ import com.nuvio.tv.domain.repository.StreamRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import com.nuvio.tv.data.local.WatchedItemsPreferences
 import com.nuvio.tv.data.local.TrailerSettingsDataStore
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.data.trailer.TrailerService
 import com.nuvio.tv.core.util.withAppLocale
@@ -1160,7 +1159,7 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     private fun prefetchHeroStreams(meta: Meta) {
-        if (!isMobileTestBuild || isServerItem) return
+        if (isServerItem) return
         val state = _uiState.value
         val video = resolveHeroPlaybackVideo(
             meta = meta,
@@ -1214,7 +1213,7 @@ class MetaDetailsViewModel @Inject constructor(
      * prefetch, so nothing is ever searched twice.
      */
     private fun prefetchMovieStreamsEarly() {
-        if (!isMobileTestBuild || isServerItem) return
+        if (isServerItem) return
         if (!itemType.equals("movie", ignoreCase = true)) return
         streamPrefetchJob = viewModelScope.launch {
             // Slippage: the TMDB->IMDB conversion is time-boxed so a

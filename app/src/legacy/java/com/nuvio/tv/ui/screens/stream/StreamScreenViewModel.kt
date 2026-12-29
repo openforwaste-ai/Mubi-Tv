@@ -1056,6 +1056,8 @@ class StreamScreenViewModel @Inject constructor(
                         bingeGroupOnly = true,
                         maxQuality = playerSettings.streamAutoPlayMaxQuality,
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
+                    ,
+                        preferDirectOverTorrentOnly = true
                     )
                 } else null
                 // No usable binge group (typical for addons that do not send
@@ -1079,11 +1081,7 @@ class StreamScreenViewModel @Inject constructor(
                 // so the probe treats them as instant-play eligible
                 // and the final pick does not demote them behind
                 // direct streams (which may be slower to first frame).
-                val warmedInfoHashes = if (isMobileTestBuild) {
-                    torrentService.warmedInfoHashesSnapshot()
-                } else {
-                    emptySet()
-                }
+                val warmedInfoHashes = torrentService.warmedInfoHashesSnapshot()
                 // Exact-episode warmed set for the probe deferral:
                 // videoId only, never the series contentId bucket --
                 // that one accumulates every warmed episode's hashes,
@@ -1135,6 +1133,8 @@ class StreamScreenViewModel @Inject constructor(
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
                         audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage,
                         warmedInfoHashes = warmedInfoHashes
+                    ,
+                        preferDirectOverTorrentOnly = true
                     )
                     // The probe runs on a partial pool (some addons may not
                     // have responded yet): never lock in — or even start the
@@ -1238,6 +1238,8 @@ class StreamScreenViewModel @Inject constructor(
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
                         audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage,
                         warmedInfoHashes = warmedInfoHashes
+                    ,
+                        preferDirectOverTorrentOnly = true
                     )
                 }
                 if (selectedAutoPlayStream != null) {
@@ -1477,6 +1479,8 @@ class StreamScreenViewModel @Inject constructor(
                                     preferredBingeGroup = persistedBingeGroup,
                                     preferBingeGroupInSelection = true,
                                     bingeGroupOnly = true
+                                ,
+                                    preferDirectOverTorrentOnly = true
                                 )
                                 if (earlyMatch != null) {
                                     resolvedAutoPlayTarget = true
@@ -2231,6 +2235,8 @@ class StreamScreenViewModel @Inject constructor(
             maxQuality = settings.streamAutoPlayMaxQuality,
             maxSizeMb = settings.streamAutoPlayMaxSizeMb,
             audioLanguages = settings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage
+        ,
+            preferDirectOverTorrentOnly = true
         )
     }
 
@@ -2275,11 +2281,7 @@ class StreamScreenViewModel @Inject constructor(
                     triedKeys = triedKeys,
                     failedAddonName = failed.addonName,
                     failedInfoHash = failed.getEffectiveInfoHash(),
-                    warmedInfoHashes = if (isMobileTestBuild) {
-                        torrentService.warmedInfoHashesSnapshot()
-                    } else {
-                        emptySet()
-                    }
+                    warmedInfoHashes = torrentService.warmedInfoHashesSnapshot()
                 )?.also { next ->
                     Log.i(
                         TAG,

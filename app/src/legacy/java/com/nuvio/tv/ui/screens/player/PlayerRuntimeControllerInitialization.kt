@@ -2153,7 +2153,7 @@ internal suspend fun PlayerRuntimeController.resolveAutoInternalPlayerEngine(): 
         // The meta genres only steer the anime/MPV engine choice; in
         // the test build never stall startup waiting for it.
         metaFetchJob?.let { job ->
-            withTimeoutOrNull(if (isMobileTestBuild) 300L else 3000L) { job.join() }
+            withTimeoutOrNull(300L) { job.join() }
         }
 
         val hasAnimeGenre = metaGenres.any { it.equals("anime", ignoreCase = true) }

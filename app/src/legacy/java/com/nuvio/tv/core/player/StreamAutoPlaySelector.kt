@@ -882,15 +882,10 @@ object StreamAutoPlaySelector {
                     // opens in seconds; filtering it out left autoplay
                     // walking slow direct streams while the same
                     // torrent tapped manually started right away.
-                    // The quality cap still applies, and the exemption
-                    // itself is ceilinged at the hard 2560MB cap (see
-                    // WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB below).
+                    // The quality cap still applies.
                     (preferDirectOverTorrentOnly &&
                         stream.isWarmedTorrent(warmedInfoHashes) &&
-                        stream.matchesStreamConstraints(maxQuality, 0L) &&
-                        (stream.streamSizeBytesOrNull()?.let { size ->
-                            size <= WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB * 1024L * 1024L
-                        } ?: true))
+                        stream.matchesStreamConstraints(maxQuality, 0L))
             }
         } else {
             candidateStreams
@@ -979,8 +974,3 @@ object StreamAutoPlaySelector {
         }
     }
 }
-
-// Hard ceiling for the warmed-torrent size exemption in the
-// selection pool above: the exemption may bypass a lower autoplay
-// cap, but never this hard 2560MB ceiling.
-internal const val WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB = 2_560L
