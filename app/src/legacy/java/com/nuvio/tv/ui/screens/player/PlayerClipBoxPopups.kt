@@ -346,12 +346,6 @@ internal fun ClipAudioPopup(
                     }
                 }
             }
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .fillMaxHeight()
-                    .background(Color.White.copy(alpha = 0.12f))
-            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.player_audio_desired),
