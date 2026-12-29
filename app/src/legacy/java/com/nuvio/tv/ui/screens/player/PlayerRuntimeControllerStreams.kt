@@ -19,6 +19,7 @@ import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.core.streams.StreamRankingFacts
 import com.nuvio.tv.core.player.matchesAutoPlayRegex
 import com.nuvio.tv.core.player.filterByStreamConstraints
+import com.nuvio.tv.core.player.filterOutBelowQualitySizeFloors
 import com.nuvio.tv.core.player.matchesStreamConstraints
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
@@ -302,7 +303,11 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
                         } else {
                             availableAddons
                         }
-                        val selectedAddon = it.sourceSelectedAddonFilter?.takeIf { name -> name in mergedAvailableAddons }
+                        // Never drop the user's addon filter because a
+                        // still-arriving batch has no such addon yet --
+                        // keep it so the list settles filtered (top
+                        // filter and Lang pill then compose).
+                        val selectedAddon = it.sourceSelectedAddonFilter
                         val filteredStreams = withCurrentStreamIncluded(
                             badgePreserved,
                             filterWithinAutoPlayCaps(badgePreserved.filterByAddon(selectedAddon))
@@ -968,6 +973,61 @@ private fun PlayerRuntimeController.openExternalStreamInBrowser(
  * needed) and selects its matching track once tracks arrive.
  * Position is preserved by the normal source-switch path.
  */
+
+/**
+ * The currently playing audio language as a popup label: the selected
+ * in-file track's detected language, else the label of its language
+ * tag/name, else the original-language name, else null.
+ */
+internal fun PlayerRuntimeController.currentAudioLanguageLabel(): String? {
+    val state = _uiState.value
+    val tracks = state.serverAudioTracks.ifEmpty { state.audioTracks }
+    val selected = tracks.firstOrNull { it.index == state.selectedAudioTrackIndex }
+        ?: tracks.firstOrNull()
+    fun TrackInfo.label(): String? =
+        normalizeOriginalAudioLanguageCode(language)?.let { code ->
+            AUTO_PLAY_AUDIO_LANGUAGE_CODES.entries
+                .firstOrNull { it.value == code }?.key
+                ?: Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH)
+                    ?.replaceFirstChar { it.titlecase(Locale.ENGLISH) }
+                    ?.takeIf { it.isNotBlank() }
+        } ?: AUTO_PLAY_AUDIO_LANGUAGE_CODES.keys.firstOrNull { key ->
+            name.contains(key, ignoreCase = true)
+        }
+    val fromTrack = selected?.label()
+    if (fromTrack != null) return fromTrack
+    return state.currentStreamLanguage?.takeIf { it.isNotBlank() }
+}
+
+private fun rawLanguageCodeMatch(text: String, desiredLabels: List<String>): Boolean {
+    val lower = text.lowercase(Locale.getDefault())
+    return desiredLabels.any { label ->
+        val code = AUTO_PLAY_AUDIO_LANGUAGE_CODES[label] ?: return@any false
+        val three = when (code) {
+            "en" -> "eng"; "de" -> "ger|deu"; "fr" -> "fre|fra"; "es" -> "spa"
+            "pt" -> "por"; "zh" -> "chi|zho"; "ja" -> "jpn"; "ko" -> "kor"
+            "hi" -> "hin"; "nl" -> "nld"; "it" -> "ita"; "ru" -> "rus"
+            "ar" -> "ara"; "tr" -> "tur"; "pl" -> "pol"; "he" -> "heb"
+            "uk" -> "ukr"; "ta" -> "tam"; "te" -> "tel"; "ml" -> "mal"
+            "kn" -> "kan"; "bn" -> "ben"; "mr" -> "mar"; "pa" -> "pan"
+            "ur" -> "urd"; "id" -> "ind"
+            else -> code
+        }
+        Regex("(?:^|[^a-z0-9])(?:$code|$three)(?:[^a-z0-9]|$)")
+            .containsMatchIn(lower) ||
+            Regex("(?:^|[^a-z0-9])(?:$code|$three)(?:[^a-z0-9]|$)")
+                .containsMatchIn(lower.replace('-', ' '))
+    }
+}
+
+private fun PlayerRuntimeController.reconcileDesiredAudioAfterFailure(
+    actualLabel: String?,
+    requestedLabel: String
+) {
+    val target = actualLabel?.takeIf { it.isNotBlank() } ?: requestedLabel
+    _uiState.update { it.copy(desiredAudioLanguages = listOf(target)) }
+}
+
 internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: String) {
     desiredAudioLanguageJob?.cancel()
     desiredAudioLanguageJob = scope.launch {
@@ -1002,6 +1062,13 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             }
         }
 
+        // Start fetching servers right away -- the tap must never wait
+        // for the audio popup to reopen. The panel pool loader runs in
+        // the background and unpauses plugin search too (enabled
+        // plugins are part of the pool, not just addons).
+        streamRepository.setLocalPluginSearchPaused(false)
+        loadSourceStreams(forceRefresh = false)
+
         // Already in this file? Select its matching track and done.
         val currentTracks = _uiState.value.serverAudioTracks.ifEmpty { _uiState.value.audioTracks }
         if (desiredCode != null) {
@@ -1019,29 +1086,26 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         // search this title directly instead of depending on the
         // panel loader having populated state (which is how every
         // language tap used to end in the no-match toast).
+        // Wait briefly for the background pool load (kicked above) to
+        // land, so the candidate list comes from the panel pipeline --
+        // same floors and same prioritisation as a manual pick.
         var pool = _uiState.value.sourceAllStreams
         if (pool.isEmpty()) {
-            val request = currentSourceStreamsRequest()
-            if (request != null) {
-                var searched: List<Stream> = emptyList()
-                withTimeoutOrNull(20_000L) {
-                    streamRepository.getStreamsFromAllAddons(
-                        type = request.type,
-                        videoId = request.videoId,
-                        season = request.season,
-                        episode = request.episode,
-                        forceRefresh = false,
-                        priorityBingeGroup = null,
-                        contentId = contentId ?: request.videoId
-                    ).collect { result ->
-                        if (result is NetworkResult.Success) {
-                            searched = result.data.flatMap { it.streams }
-                        }
-                    }
+            withTimeoutOrNull(25_000L) {
+                while (isActive && _uiState.value.sourceAllStreams.isEmpty()) {
+                    delay(250L)
                 }
-                pool = searched
-                recordDetectedAudioLanguagesFromStreams(searched)
             }
+            pool = _uiState.value.sourceAllStreams
+        }
+        if (pool.isEmpty()) {
+            reconcileDesiredAudioAfterFailure(currentAudioLanguageLabel(), languageLabel)
+            Toast.makeText(
+                context,
+                context.getString(R.string.audio_desired_no_match, languageLabel),
+                Toast.LENGTH_SHORT
+            ).show()
+            return@launch
         }
         val stateNow = _uiState.value
         fun Stream.isCurrentStream(): Boolean =
@@ -1058,7 +1122,11 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             } else {
                 val languages = StreamRankingFacts.parse(stream.autoPlaySearchableText()).languages
                 audioLanguageScore(languages, ranked, contentLanguage) > 0 ||
-                    (desiredCode == "en" && (languages.isEmpty() || "en" in languages))
+                    (desiredCode == "en" && (languages.isEmpty() || "en" in languages)) ||
+                    // Plugin/server filenames use tag-style codes the
+                    // token patterns miss ("- hi", "eng-hi"): check the
+                    // raw text for the ISO code or its 3-letter form.
+                    rawLanguageCodeMatch(stream.autoPlaySearchableText(), ranked)
             }
         }
         fun Stream.sameStreamAs(other: Stream): Boolean =
@@ -1096,6 +1164,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         if (filterCode == null) {
             val legacyPick = pickFromMatching(matching)
             if (legacyPick == null) {
+                reconcileDesiredAudioAfterFailure(currentAudioLanguageLabel(), languageLabel)
                 Toast.makeText(
                     context,
                     context.getString(R.string.audio_desired_no_match, languageLabel),
@@ -1113,25 +1182,27 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         // list, same order the panel shows) and try only those
         // streams, in order, until one really plays the requested
         // language. The player never leaves the current screen.
-        val panelFiltered = cinemaSources(pool, mutableMapOf())
+        val poolRanked = desiredCandidatesFromPool()
+        val panelFiltered = cinemaSources(poolRanked, mutableMapOf())
             .applySourceFilters(SourceListFilters(languages = setOf(filterCode)))
             .map { it.stream }
             .filterNot { it.isCurrentStream() }
         val orderedCandidates: List<Stream> = if (panelFiltered.isNotEmpty()) {
             panelFiltered
         } else {
-            // No stream advertises the language in the panel's terms;
-            // fall back to selector-ranked picks from the scored pool.
-            val picks = mutableListOf<Stream>()
-            var leftPool = matching
-            while (picks.size < 4) {
-                val pick = pickFromMatching(leftPool) ?: break
-                picks += pick
-                leftPool = leftPool.filterNot { it.sameStreamAs(pick) }
-            }
-            picks
+            // No stream advertises the language by name. Try ranked
+            // streams that carry no audio-language signal at all:
+            // plugins and servers often don't label their audio, and
+            // only opening one tells (verified below, bounded to the
+            // top few -- best ranked, like a manual first pick).
+            val untagged = poolRanked.filter { stream ->
+                !stream.isCurrentStream() &&
+                    StreamRankingFacts.parse(stream.autoPlaySearchableText()).languages.isEmpty()
+            }.take(3)
+            untagged
         }
         if (orderedCandidates.isEmpty()) {
+            reconcileDesiredAudioAfterFailure(currentAudioLanguageLabel(), languageLabel)
             Toast.makeText(
                 context,
                 context.getString(R.string.audio_desired_no_match, languageLabel),
@@ -1225,6 +1296,11 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                 inconclusive = true
             }
         }
+        if (inconclusive && !verified) {
+            // Left the stream loading without a verdict: the panes
+            // must still agree with whatever ends up playing.
+            reconcileDesiredAudioAfterFailure(currentAudioLanguageLabel(), languageLabel)
+        }
         if (!verified && !inconclusive) {
             // Every filtered stream lacked the requested language in
             // its actual audio: point the selection at what is really
@@ -1243,6 +1319,37 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             }
         }
     }
+}
+
+private fun PlayerRuntimeController.desiredCandidatesFromPool(): List<Stream> {
+    val state = _uiState.value
+    val pool = state.sourceAllStreams
+    if (pool.isEmpty()) return emptyList()
+    val isEpisode = contentType in listOf("series", "tv")
+    val settings = currentPlayerSettingsForReport
+    val known = mutableMapOf<Stream, CinemaSource>()
+    val panelFiltered = try {
+        cinemaSources(pool, known).filter { !it.isSupportAsk }.map { it.stream }
+            .filterOutBelowQualitySizeFloors(isEpisode)
+    } catch (_: Exception) {
+        pool.filterOutBelowQualitySizeFloors(isEpisode)
+    }
+    val rankedIds = IdentityHashMap<Stream, Int>()
+    val rankList = StreamAutoPlaySelector.rankedAutoPlayCandidates(
+        streams = panelFiltered,
+        mode = runCatching { StreamAutoPlayMode.valueOf(settings.streamAutoPlayMode) }.getOrDefault(StreamAutoPlayMode.AUTO),
+        regexPattern = settings.streamAutoPlayRegex,
+        source = runCatching { StreamAutoPlaySource.valueOf(settings.streamAutoPlaySource) }.getOrDefault(StreamAutoPlaySource.ALL_SOURCES),
+        installedAddonNames = streamAddonsFor(currentVideoId ?: contentId ?: "").map { it.displayName }.toSet(),
+        selectedAddons = settings.streamAutoPlaySelectedAddons,
+        selectedPlugins = settings.streamAutoPlaySelectedPlugins,
+        maxQuality = settings.streamAutoPlayMaxQuality,
+        maxSizeMb = settings.streamAutoPlayMaxSizeMb,
+        preferDirectOverTorrentOnly = true
+    )
+    rankList.forEachIndexed { index, stream -> rankedIds[stream] = index }
+    return panelFiltered.sortedWith(compareBy<Stream> { rankedIds[it] ?: Int.MAX_VALUE }
+        .thenBy { rankList.indexOf(it) })
 }
 
 private fun PlayerRuntimeController.recordDetectedAudioLanguagesFromStreams(streams: List<Stream>) {
@@ -2241,7 +2348,9 @@ internal fun List<Stream>.filterByAddon(addonName: String?): List<Stream> =
      */
 private fun PlayerRuntimeController.filterWithinAutoPlayCaps(streams: List<Stream>): List<Stream> {
     val settings = currentPlayerSettingsForReport
-    return streams.filterByStreamConstraints(
+    return streams
+        .filterOutBelowQualitySizeFloors(isEpisode = contentType in listOf("series", "tv"))
+        .filterByStreamConstraints(
         settings.streamAutoPlayMaxQuality,
         settings.streamAutoPlayMaxSizeMb
     )

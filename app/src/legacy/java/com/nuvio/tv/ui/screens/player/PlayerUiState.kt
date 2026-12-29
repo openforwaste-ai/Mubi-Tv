@@ -396,6 +396,8 @@ sealed class PlayerEvent {
     data class OnSelectAudioTrack(val index: Int) : PlayerEvent()
     /** Test build: desired audio language label (e.g. "Hindi"). */
     data class OnSelectDesiredAudioLanguage(val languageLabel: String) : PlayerEvent()
+    /** Re-opening the audio popup: clear taps that no longer match what plays. */
+    data object OnAudioPopupOpened : PlayerEvent()
     data class OnSetAudioDelayMs(val delayMs: Int) : PlayerEvent()
     data class OnSetAudioAmplificationDb(val db: Int) : PlayerEvent()
     data class OnSetPersistAudioAmplification(val enabled: Boolean) : PlayerEvent()

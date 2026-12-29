@@ -82,6 +82,23 @@ internal fun Stream.matchesStreamConstraints(maxQuality: String, maxSizeMb: Long
  * quality/size limit are shown (unknown size/quality still passes).
  * No fallback — when nothing fits, the list is simply empty.
  */
+/**
+ * Hard quality/size floors, applied to every list and ranking: streams
+ * below 480p, and tiny streams (under 500 MB for movies, 250 MB for
+ * episodes), are never shown or ranked. Unknown size/resolution still
+ * passes -- only KNOWN-too-small streams are evicted.
+ */
+internal fun Stream.isBelowQualitySizeFloors(isEpisode: Boolean): Boolean {
+    val quality = streamQualityValueOrNull() ?: 0
+    if (quality in 1 until 480) return true
+    val size = streamSizeBytesOrNull() ?: return false
+    val floorBytes = (if (isEpisode) 250L else 500L) * 1024L * 1024L
+    return size in 0 until floorBytes
+}
+
+internal fun List<Stream>.filterOutBelowQualitySizeFloors(isEpisode: Boolean): List<Stream> =
+    filter { !it.isBelowQualitySizeFloors(isEpisode) }
+
 internal fun List<Stream>.filterByStreamConstraints(maxQuality: String, maxSizeMb: Long): List<Stream> {
     if (maxQuality.equals("ANY", ignoreCase = true) && maxSizeMb <= 0L) return this
     return filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
@@ -865,8 +882,39 @@ object StreamAutoPlaySelector {
         // any quality-ranking advantage. Regular builds keep the
         // quality-first ranking for torrents.
         preferDirectOverTorrentOnly: Boolean = BuildConfig.IS_TEST_BUILD
-    ): Stream? {
-        if (streams.isEmpty()) return null
+    ): Stream? = rankedAutoPlayCandidates(
+        streams, mode, regexPattern, source, installedAddonNames, selectedAddons,
+        selectedPlugins, preferredBingeGroup, preferBingeGroupInSelection, bingeGroupOnly,
+        maxQuality, maxSizeMb, audioLanguages, originalAudioLanguage, warmedInfoHashes,
+        preferDirectOverTorrentOnly
+    ).firstOrNull()
+
+    /**
+     * The selector's full ranking (regex, tiers, quality, size,
+     * addon order) as an ordered candidate list -- the same prioritisation
+     * normal playback uses to pick its first stream. Callers that need a
+     * filtered subset (e.g. a desired audio language) apply their filter
+     * to this order and take the head, instead of reinventing ranking.
+     */
+    fun rankedAutoPlayCandidates(
+        streams: List<Stream>,
+        mode: StreamAutoPlayMode,
+        regexPattern: String,
+        source: StreamAutoPlaySource,
+        installedAddonNames: Set<String>,
+        selectedAddons: Set<String>,
+        selectedPlugins: Set<String>,
+        preferredBingeGroup: String? = null,
+        preferBingeGroupInSelection: Boolean = false,
+        bingeGroupOnly: Boolean = false,
+        maxQuality: String = "ANY",
+        maxSizeMb: Long = 0L,
+        audioLanguages: List<String> = emptyList(),
+        originalAudioLanguage: String? = null,
+        warmedInfoHashes: Set<String> = emptySet(),
+        preferDirectOverTorrentOnly: Boolean = BuildConfig.IS_TEST_BUILD
+    ): List<Stream> {
+        if (streams.isEmpty()) return emptyList()
 
         val effectiveSource = if (!AppFeaturePolicy.pluginsEnabled && source == StreamAutoPlaySource.ENABLED_PLUGINS_ONLY) {
             StreamAutoPlaySource.INSTALLED_ADDONS_ONLY
@@ -883,7 +931,7 @@ object StreamAutoPlaySelector {
             StreamAutoPlaySource.ALL_SOURCES -> streams
             StreamAutoPlaySource.INSTALLED_ADDONS_ONLY -> streams.filter { it.serverTarget != null || isAddonStream(it) }
             StreamAutoPlaySource.ENABLED_PLUGINS_ONLY -> streams.filter { !isAddonStream(it) }
-        }
+        }.filterOutBelowQualitySizeFloors(isEpisode = false)
         val candidateStreams = sourceScopedStreams.filter { stream ->
             if (stream.serverTarget != null) {
                 true
@@ -900,19 +948,19 @@ object StreamAutoPlaySelector {
         // filter would otherwise drop a plugin result set and open the sidebar.
         val targetBingeGroup = preferredBingeGroup?.trim().orEmpty()
         if (preferBingeGroupInSelection && targetBingeGroup.isNotEmpty()) {
-            val bingeGroupMatch = selectBingeGroupMatch(streams, targetBingeGroup, maxQuality, maxSizeMb)
-            if (bingeGroupMatch != null) return bingeGroupMatch
+            val bingeGroupMatch = selectBingeGroupMatch(sourceScopedStreams, targetBingeGroup, maxQuality, maxSizeMb)
+            if (bingeGroupMatch != null) return listOf(bingeGroupMatch)
             // When bingeGroupOnly is set (MANUAL mode with only binge-group
             // preference enabled), don't fall back to a non-matching stream —
             // return null so the caller shows the stream picker instead.
-            if (bingeGroupOnly) return null
+            if (bingeGroupOnly) return emptyList()
         }
 
-        if (bingeGroupOnly) return null
+        if (bingeGroupOnly) return emptyList()
 
-        if (candidateStreams.isEmpty()) return null
+        if (candidateStreams.isEmpty()) return emptyList()
 
-        if (mode == StreamAutoPlayMode.MANUAL) return null
+        if (mode == StreamAutoPlayMode.MANUAL) return emptyList()
 
         // Quality/size caps are hard limits: when caps are set, only
         // streams within them are selectable. If nothing fits, return
@@ -939,14 +987,19 @@ object StreamAutoPlaySelector {
         }
 
         return when (mode) {
-            StreamAutoPlayMode.MANUAL -> null
+            StreamAutoPlayMode.MANUAL -> emptyList()
             StreamAutoPlayMode.FIRST_STREAM -> {
+                // The same preference order selectAutoPlayStream used to
+                // return from: warmed torrents first, then direct, then
+                // the rest (direct-first only in test-build mode) -- as a
+                // full ordering for filtered callers.
+                val playable = selectionPool.filter { isPlayable(it) }
                 if (preferDirectOverTorrentOnly) {
-                    selectionPool.firstOrNull { isPlayable(it) && it.isWarmedTorrent(warmedInfoHashes) }
-                        ?: selectionPool.firstOrNull { isPlayable(it) && !it.isTorrent() }
-                        ?: selectionPool.firstOrNull { isPlayable(it) }
+                    playable.filter { it.isWarmedTorrent(warmedInfoHashes) } +
+                        playable.filter { !it.isTorrent() && !it.isWarmedTorrent(warmedInfoHashes) } +
+                        playable.filter { it.isTorrent() && !it.isWarmedTorrent(warmedInfoHashes) }
                 } else {
-                    selectionPool.firstOrNull { isPlayable(it) }
+                    playable
                 }
             }
             StreamAutoPlayMode.REGEX_MATCH -> {
@@ -959,11 +1012,11 @@ object StreamAutoPlaySelector {
                 // The pattern (preset or custom) orders the pool instead
                 // of filtering it: preset-matching streams rank first,
                 // everything else stays behind them in the same best-match
-                // order — still ahead of opening the picker. Caps, source
+                // order -- still ahead of opening the picker. Caps, source
                 // and playability remain the hard gates (selectionPool
                 // above); inside a group the ranking is tier, prefix,
                 // resolution, audio language, audio format, then codec
-                // — see bestMatchComparator.
+                // -- see bestMatchComparator.
                 val rankedMatches = selectionPool
                     .filter { isPlayable(it) }
                     .mapIndexed { index, stream ->
@@ -983,7 +1036,7 @@ object StreamAutoPlaySelector {
                 // group -- and within the overall pool when nothing
                 // matches -- the best direct stream beats every
                 // torrent-only stream; torrents are the last resort.
-                fun pickBest(candidates: List<Pair<BestMatchCandidate, Boolean>>): Stream? {
+                fun orderGroup(candidates: List<Pair<BestMatchCandidate, Boolean>>): List<Stream> {
                     val pool = if (preferDirectOverTorrentOnly) {
                         candidates.filter {
                             !it.first.stream.isTorrent() || it.first.stream.isWarmedTorrent(warmedInfoHashes)
@@ -991,7 +1044,7 @@ object StreamAutoPlaySelector {
                     } else {
                         candidates
                     }
-                    return pool.minWithOrNull(pairRanking)?.first?.stream
+                    return pool.sortedWith(pairRanking).map { it.first.stream }
                 }
                 // Test build: a warmed torrent competes in the regex
                 // group even when its sparse labels miss the pattern.
@@ -1015,7 +1068,13 @@ object StreamAutoPlaySelector {
                 } else {
                     regexMatches
                 }
-                pickBest(regexGroup) ?: pickBest(rankedMatches)
+                val ordered = orderGroup(regexGroup)
+                // Everything else stays behind the regex group in the same
+                // best-match order, so filtered callers keep trying in
+                // ranked sequence instead of giving up after one pick.
+                val rest = orderGroup(rankedMatches.filter { it.first.stream !in ordered }
+                    .map { it.first to it.second })
+                ordered + rest
             }
 
         }

@@ -1391,6 +1391,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     // Audio-track symbol (not volume, not a gear): this
                     // button only opens the audio settings panel.
                     BarIcon(Icons.Filled.Audiotrack, "Audio", tvBuild = tvBuild) {
+                        send(PlayerEvent.OnAudioPopupOpened)
                         if (tvBuild) send(PlayerEvent.OnShowAudioOverlay) else clipPopup = ClipPopup.Audio
                     }
                     // Sources/servers button: opens the same source panel

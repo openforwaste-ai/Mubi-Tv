@@ -1933,6 +1933,19 @@ fun PlayerRuntimeController.onEvent(
                 )
             }
         }
+        PlayerEvent.OnAudioPopupOpened -> {
+            // Reopening the audio popup clears taps that no longer
+            // match what is actually playing, so Available and Desired
+            // agree: a stale requested language never stays lit.
+            val actual = currentAudioLanguageLabel()
+            _uiState.update { state ->
+                if (actual == null) {
+                    state.copy(desiredAudioLanguages = emptyList())
+                } else {
+                    state.copy(desiredAudioLanguages = listOf(actual))
+                }
+            }
+        }
         is PlayerEvent.OnSelectDesiredAudioLanguage -> {
             selectDesiredAudioLanguage(event.languageLabel)
         }
@@ -2069,6 +2082,14 @@ fun PlayerRuntimeController.onEvent(
             }
         }
         PlayerEvent.OnShowAudioOverlay -> {
+            // Same reconciliation as the touch popup: stale requested
+            // languages are cleared to what is actually playing.
+            val actual = currentAudioLanguageLabel()
+            _uiState.update { state ->
+                state.copy(
+                    desiredAudioLanguages = actual?.let { listOf(it) } ?: emptyList()
+                )
+            }
             _uiState.update {
                 it.copy(
                     showAudioOverlay = true,

@@ -18,6 +18,7 @@ import com.nuvio.tv.core.torrent.TorrentState
 import com.nuvio.tv.core.player.StreamAutoPlayPolicy
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.player.filterByStreamConstraints
+import com.nuvio.tv.core.player.filterOutBelowQualitySizeFloors
 import com.nuvio.tv.core.player.matchesStreamConstraints
 import com.nuvio.tv.core.tracking.TrackingMediaKind
 import com.nuvio.tv.core.tracking.TrackingMediaReference
@@ -301,7 +302,7 @@ class StreamScreenViewModel @Inject constructor(
                                 updatedAllStreams
                             } else {
                                 updatedAllStreams.filter { it.addonGroupName == currentFilter }
-                            }).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
+                            }).filterOutBelowQualitySizeFloors(isEpisode = _uiState.value.requestType == "series").filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
                         )
                         streamFilterFullList = fullFiltered
                         val pageEnd = state.filteredStreams.size
@@ -1242,7 +1243,7 @@ class StreamScreenViewModel @Inject constructor(
                         allStreams
                     } else {
                         allStreams.filter { it.addonGroupName == currentFilter }
-                    }).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
+                    }).filterOutBelowQualitySizeFloors(isEpisode = _uiState.value.requestType == "series").filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
                 )
                 streamFilterFullList = fullFiltered
                 val currentPageSize = _uiState.value.filteredStreams.size
@@ -1367,7 +1368,7 @@ class StreamScreenViewModel @Inject constructor(
                                         updatedAllStreams
                                     } else {
                                         updatedAllStreams.filter { it.addonGroupName == currentFilter }
-                                    }).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
+                                    }).filterOutBelowQualitySizeFloors(isEpisode = _uiState.value.requestType == "series").filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
                                 )
                                 streamFilterFullList = fullFiltered
                                 val pageEnd = state.filteredStreams.size
@@ -1944,7 +1945,7 @@ class StreamScreenViewModel @Inject constructor(
                     state.allStreams
                 } else {
                     state.allStreams.filter { it.addonGroupName == addonName }
-                }).filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
+                }).filterOutBelowQualitySizeFloors(isEpisode = _uiState.value.requestType == "series").filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
             )
             streamFilterFullList = fullFiltered
             val paginatedStreams = if (fullFiltered.size > STREAM_FILTER_PAGE_SIZE) {
