@@ -111,9 +111,13 @@ data class PlayerUiState(
     val playerStatsHudButtonAvailable: Boolean = false,
     val showPauseOverlay: Boolean = false,
     val audioTracks: List<TrackInfo> = emptyList(),
-    // Test-build desired-audio preference (mirror of the ranked
-    // autoplay audio languages setting) for the audio menu checkmark.
+    // Desired-audio preference (mirror of the ranked autoplay audio
+    // languages setting) for the audio menu checkmark.
     val desiredAudioLanguages: List<String> = emptyList(),
+    // Languages detected across all streams found for this title,
+    // updated live while the stream search continues behind playback;
+    // shown in the Desired audio section of the audio menu.
+    val desiredAudioLanguageOptions: List<String> = emptyList(),
     val serverAudioTracks: List<TrackInfo> = emptyList(),
     val serverSubtitleTracks: List<TrackInfo> = emptyList(),
     val isServerStream: Boolean = false,

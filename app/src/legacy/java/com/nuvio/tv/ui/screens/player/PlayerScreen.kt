@@ -178,9 +178,7 @@ import com.nuvio.tv.core.network.observeNetworkOnline
 import com.nuvio.tv.ui.screens.party.ConfirmDialog
 import com.nuvio.tv.ui.screens.party.PartyPanel
 import com.nuvio.tv.ui.screens.party.PartyStatusPill
-import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_LABELS
 import com.nuvio.tv.core.player.PlayerWindowBackdrop
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.util.keepLtr
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import com.nuvio.tv.data.local.InternalPlayerEngine
@@ -2517,7 +2515,7 @@ fun PlayerScreen(
                 nightMode = uiState.nightMode,
                 isNightModeAvailable = uiState.isNightModeAvailable,
                 onTrackSelected = { viewModel.onEvent(PlayerEvent.OnSelectAudioTrack(it)) },
-                desiredLanguages = if (isMobileTestBuild) AUTO_PLAY_AUDIO_LANGUAGE_LABELS else emptyList(),
+                desiredLanguages = uiState.desiredAudioLanguageOptions,
                 selectedDesiredLanguage = uiState.desiredAudioLanguages.firstOrNull(),
                 onDesiredLanguageSelected = { viewModel.onEvent(PlayerEvent.OnSelectDesiredAudioLanguage(it)) },
                 onAudioDelayChange = { viewModel.onEvent(PlayerEvent.OnSetAudioDelayMs(it)) },

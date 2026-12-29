@@ -9,7 +9,6 @@ import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
 import com.nuvio.tv.data.repository.StreamSourceHealth
 import com.nuvio.tv.domain.model.Stream
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -77,13 +76,11 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
             }
             if (android.os.SystemClock.elapsedRealtime() - startedAtMs >= effectiveTimeoutMs) break
         }
-        if (isMobileTestBuild) {
-            StreamSourceHealth.record(
-                currentAddonName.orEmpty(),
-                android.os.SystemClock.elapsedRealtime() - startedAtMs,
-                false
-            )
-        }
+        StreamSourceHealth.record(
+            currentAddonName.orEmpty(),
+            android.os.SystemClock.elapsedRealtime() - startedAtMs,
+            false
+        )
         val effectiveTimeoutSeconds = (effectiveTimeoutMs / 1_000L).toInt()
         val message = context.getString(R.string.player_error_source_startup_timeout, effectiveTimeoutSeconds)
         // Every source that fails to start hands over to the next unique

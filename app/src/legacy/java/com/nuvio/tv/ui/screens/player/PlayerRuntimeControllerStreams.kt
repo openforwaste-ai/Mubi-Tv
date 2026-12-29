@@ -1030,6 +1030,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                     }
                 }
                 pool = searched
+                recordDetectedAudioLanguagesFromStreams(searched)
             }
         }
         val stateNow = _uiState.value
@@ -1095,6 +1096,21 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             }
         }
     }
+}
+
+private fun PlayerRuntimeController.recordDetectedAudioLanguagesFromStreams(streams: List<Stream>) {
+    if (streams.isEmpty()) return
+    val counts = linkedMapOf<String, Int>()
+    streams.forEach { stream ->
+        StreamAutoPlaySelector.detectedAudioLanguageLabels(stream).forEach { label ->
+            counts[label] = (counts[label] ?: 0) + 1
+        }
+    }
+    if (counts.isEmpty()) return
+    val ordered = counts.entries
+        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+        .map { it.key }
+    com.nuvio.tv.core.player.StreamAudioLanguagePool.record(currentVideoId, ordered)
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)

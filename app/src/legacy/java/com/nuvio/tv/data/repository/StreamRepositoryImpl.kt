@@ -2,7 +2,6 @@ package com.nuvio.tv.data.repository
 
 import android.content.Context
 import android.util.Log
-import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.R
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.network.safeApiCall
@@ -81,7 +80,7 @@ class StreamRepositoryImpl @Inject constructor(
     // results instead of asking every addon again. TTL stays 15 min:
     // addon stream URLs can expire.
     private val streamSearchSessions = StreamSearchSessionCache(
-        maxEntries = if (BuildConfig.IS_TEST_BUILD) 48 else 12
+        maxEntries = 48
     )
     private val localPluginSearchPaused = MutableStateFlow(false)
 
@@ -333,16 +332,13 @@ class StreamRepositoryImpl @Inject constructor(
                 // burst of slow sources cannot contend with the fast
                 // ones. Results still emit as they arrive; regular
                 // builds launch everything at once as before.
-                val orderedStreamAddons = if (BuildConfig.IS_TEST_BUILD) {
-                    StreamSourceHealth.initialize(context)
-                    val titleKey = contentId?.takeIf { it.isNotBlank() } ?: videoId
+                StreamSourceHealth.initialize(context)
+                val titleKey = contentId?.takeIf { it.isNotBlank() } ?: videoId
+                val orderedStreamAddons =
                     StreamSourceHealth.orderByHealth(streamAddons, { it.displayName }, titleKey)
-                } else {
-                    streamAddons
-                }
                 orderedStreamAddons.forEachIndexed { addonIndex, addon ->
                     launch {
-                        if (BuildConfig.IS_TEST_BUILD && addonIndex >= 4) {
+                        if (addonIndex >= 4) {
                             delay(((addonIndex - 3) * 250L).coerceAtMost(1_000L))
                         }
                         val healthStartedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -401,7 +397,7 @@ class StreamRepositoryImpl @Inject constructor(
                                 detail = e.message ?: context.getString(com.nuvio.tv.R.string.stream_error_detail_addon_request_failed)
                             )
                         } finally {
-                            if (BuildConfig.IS_TEST_BUILD && !healthCancelled) {
+                            if (!healthCancelled) {
                                 StreamSourceHealth.record(
                                     addon.displayName,
                                     android.os.SystemClock.elapsedRealtime() - healthStartedAtMs,

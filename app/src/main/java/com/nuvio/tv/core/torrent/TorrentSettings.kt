@@ -71,18 +71,19 @@ class TorrentSettings @Inject constructor(
     }
     val settings: Flow<TorrentSettingsData> = context.torrentDataStore.data.map { prefs ->
         TorrentSettingsData(
-            // Test build only: P2P defaults on there so torrent
-            // playback never stalls on the consent prompt (seeded test
-            // addons are torrent sources); regular builds keep the
-            // explicit opt-in. Turning it off in Settings still wins.
-            p2pEnabled = prefs[Keys.P2P_ENABLED] ?: BuildConfig.IS_TEST_BUILD,
+            // P2P defaults on (except the Play Store flavor, which
+            // keeps the explicit opt-in) so torrent playback and
+            // detail-page metadata warming never stall on a consent
+            // toggle. Turning it off in Settings still wins.
+            p2pEnabled = prefs[Keys.P2P_ENABLED] ?: (BuildConfig.FLAVOR != "playstore"),
             enableUpload = prefs[Keys.ENABLE_UPLOAD] ?: true,
             hideTorrentStats = prefs[Keys.HIDE_TORRENT_STATS] ?: true,
-            // Test build starts on the Fast profile so torrent
-            // metadata/peers connect as quickly as possible.
+            // Start on the Fast profile so torrent metadata/peers
+            // connect as quickly as possible (the Play Store flavor
+            // keeps Balanced, matching its opt-in P2P default).
             torrentProfile = prefs[Keys.TORRENT_PROFILE]
                 ?.let { stored -> TorrentProfile.entries.firstOrNull { it.name == stored } }
-                ?: if (BuildConfig.IS_TEST_BUILD) TorrentProfile.FAST else TorrentProfile.BALANCED,
+                ?: if (BuildConfig.FLAVOR != "playstore") TorrentProfile.FAST else TorrentProfile.BALANCED,
             cacheSize = prefs[Keys.CACHE_SIZE]
                 ?.let { stored -> TorrentCacheSize.entries.firstOrNull { it.name == stored } }
                 ?: TorrentCacheSize.GB_2

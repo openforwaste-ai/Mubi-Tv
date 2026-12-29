@@ -159,7 +159,22 @@ internal val AUTO_PLAY_AUDIO_LANGUAGE_CODES: Map<String, String> = linkedMapOf(
     "Kannada" to "kn",
     "Bengali" to "bn",
     "Marathi" to "mr",
-    "Punjabi" to "pa"
+    "Punjabi" to "pa",
+    "Japanese" to "ja",
+    "Korean" to "ko",
+    "Chinese" to "zh",
+    "French" to "fr",
+    "German" to "de",
+    "Spanish" to "es",
+    "Italian" to "it",
+    "Portuguese" to "pt",
+    "Russian" to "ru",
+    "Ukrainian" to "uk",
+    "Arabic" to "ar",
+    "Hebrew" to "he",
+    "Polish" to "pl",
+    "Turkish" to "tr",
+    "Dutch" to "nl"
 )
 
 internal const val AUTO_PLAY_AUDIO_MULTI_LABEL = "Multi / Dual Audio"
@@ -333,7 +348,7 @@ object StreamAutoPlaySelector {
      * 6. codec — only the defined preferred codec (AVC) ranks first,
      *    everything else the ranking does not define sits below it,
      *    never excluded;
-     * then (test build only) advertised torrent seeders — more
+     * then advertised torrent seeders — more
      * seeds fetch torrent metadata faster — then HDR/DV labelling,
      * larger file (bitrate proxy at equal quality), and finally
      * the presented server order.
@@ -468,7 +483,7 @@ object StreamAutoPlaySelector {
             visualRank = visualRank,
             audioRank = audioRank,
             sizeBytes = sizeBytes,
-            seeds = if (BuildConfig.IS_TEST_BUILD) torrentSeedCountFromText(text) else -1,
+            seeds = torrentSeedCountFromText(text),
             withinSizeLimit = maxSizeMb <= 0L || sizeBytes < 0L ||
                 sizeBytes <= maxSizeMb * 1024L * 1024L,
             isHls = isHlsStream(),
@@ -607,6 +622,38 @@ object StreamAutoPlaySelector {
 
     private fun torrentSeedCountFromText(text: String): Int =
         torrentSeedCountRegex.find(text)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+
+    /**
+     * Audio-language labels detected in this stream's text (filename,
+     * name, title, description): one label per language code the
+     * ranking facts find, plus "Multi / Dual Audio" when the release
+     * advertises multi/dual audio or carries two or more languages.
+     * Used to build the player's live Desired-audio list.
+     */
+    fun detectedAudioLanguageLabels(stream: Stream): Set<String> {
+        val text = listOfNotNull(
+            stream.behaviorHints?.filename,
+            stream.clientResolve?.filename,
+            stream.name,
+            stream.title,
+            stream.description,
+            stream.quality
+        ).joinToString(" ")
+        val codes = StreamRankingFacts.languagesOf(text)
+        if (codes.isEmpty()) return emptySet()
+        val codeToLabel = AUTO_PLAY_AUDIO_LANGUAGE_CODES.entries.associate { (label, code) -> code to label }
+        val labels = linkedSetOf<String>()
+        codes.forEach { code ->
+            when (code) {
+                "multi", "dual" -> labels += AUTO_PLAY_AUDIO_MULTI_LABEL
+                else -> codeToLabel[code]?.let { labels += it }
+            }
+        }
+        if (codes.count { it != "multi" && it != "dual" } >= 2) {
+            labels += AUTO_PLAY_AUDIO_MULTI_LABEL
+        }
+        return labels
+    }
 
     /**
      * Below the HD floor (sub-720p, or a CAM-class release) -- ClipBox

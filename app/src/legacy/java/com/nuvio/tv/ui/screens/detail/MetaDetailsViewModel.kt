@@ -1284,6 +1284,21 @@ class MetaDetailsViewModel @Inject constructor(
      * inside [TorrentService.prefetchMetadata], so one slow add
      * cannot stall the loop -- or Play -- indefinitely.
      */
+    private fun recordDetectedAudioLanguages(videoId: String?, streams: List<Stream>) {
+        if (videoId.isNullOrBlank() || streams.isEmpty()) return
+        val counts = linkedMapOf<String, Int>()
+        streams.forEach { stream ->
+            StreamAutoPlaySelector.detectedAudioLanguageLabels(stream).forEach { label ->
+                counts[label] = (counts[label] ?: 0) + 1
+            }
+        }
+        if (counts.isEmpty()) return
+        val ordered = counts.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { it.key }
+        com.nuvio.tv.core.player.StreamAudioLanguagePool.record(videoId, ordered)
+    }
+
     private suspend fun collectStreamsAndWarmTorrentMetadata(
         type: String,
         videoId: String,
@@ -1309,6 +1324,7 @@ class MetaDetailsViewModel @Inject constructor(
             currentCoroutineContext().ensureActive()
             if (result !is NetworkResult.Success) return@collect
             val arrivedStreams = result.data.flatMap { it.streams }
+            recordDetectedAudioLanguages(videoId, arrivedStreams)
             val torrentCandidates = arrivedStreams
                 .filter { it.isTorrent() && it.getEffectiveInfoHash() != null }
             val warmCandidates = torrentCandidates

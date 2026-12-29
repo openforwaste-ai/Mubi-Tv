@@ -20,8 +20,6 @@ import com.nuvio.tv.data.local.NightMode
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncPreferences
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncStatusIndicator
 import com.nuvio.tv.ui.theme.CinemaTokens
-import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_LABELS
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.util.languageCodeToName
 import kotlin.math.roundToInt
 
@@ -63,13 +61,15 @@ internal fun CinemaAudioMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -> U
                 }
             }
         } else {
-            // Test build: desired languages first -- tapping one keeps
-            // it as the autoplay preference and plays a matching
-            // (or dual/multi) stream. Test build has no per-file
-            // track list -- desired language only, like ClipBox.
-            if (isMobileTestBuild) {
+            // Desired audio: languages detected across every stream
+            // found for this title, updated live while the search
+            // continues behind playback. Tapping one keeps it as the
+            // autoplay preference and plays a matching (or dual/multi)
+            // stream -- or the matching track in the current file.
+            val desiredOptions = uiState.desiredAudioLanguageOptions
+            if (desiredOptions.isNotEmpty()) {
                 rows += CinemaMenuRow.Note("desired-header", stringResource(R.string.audio_desired_header))
-                AUTO_PLAY_AUDIO_LANGUAGE_LABELS.forEach { label ->
+                desiredOptions.forEach { label ->
                     rows += CinemaMenuRow.Choice(
                         key = "desired:$label",
                         label = label,
@@ -79,23 +79,24 @@ internal fun CinemaAudioMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -> U
                 }
                 rows += CinemaMenuRow.Divider("desired-divider")
             }
-            if (!isMobileTestBuild) {
-                tracks.forEach { track ->
-                    val language = track.language?.takeIf { it.isNotBlank() && it != "und" }?.let { languageCodeToName(it) }
-                    rows += CinemaMenuRow.Choice(
-                        key = "track:${track.index}",
-                        label = track.name,
-                        checked = track.index == selected,
-                        detail = listOfNotNull(
-                            language?.takeUnless { track.name.contains(it, ignoreCase = true) },
-                            track.codec,
-                            track.channelCount?.let { "$it ch" }
-                        ).joinToString(" · "),
-                        onClick = { onEvent(PlayerEvent.OnSelectAudioTrack(track.index)) }
-                    )
-                }
-                if (tracks.isEmpty()) rows += CinemaMenuRow.Note("none", stringResource(R.string.audio_lang_default))
+            // Available audio: the tracks inside the playing file.
+            // Tapping one switches the track in place, no restart.
+            rows += CinemaMenuRow.Note("available-header", stringResource(R.string.audio_available_header))
+            tracks.forEach { track ->
+                val language = track.language?.takeIf { it.isNotBlank() && it != "und" }?.let { languageCodeToName(it) }
+                rows += CinemaMenuRow.Choice(
+                    key = "track:${track.index}",
+                    label = track.name,
+                    checked = track.index == selected,
+                    detail = listOfNotNull(
+                        language?.takeUnless { track.name.contains(it, ignoreCase = true) },
+                        track.codec,
+                        track.channelCount?.let { "$it ch" }
+                    ).joinToString(" · "),
+                    onClick = { onEvent(PlayerEvent.OnSelectAudioTrack(track.index)) }
+                )
             }
+            if (tracks.isEmpty()) rows += CinemaMenuRow.Note("none", stringResource(R.string.audio_lang_default))
             rows += CinemaMenuRow.Divider("line")
             rows += CinemaMenuRow.Stepper(
                 "delay",

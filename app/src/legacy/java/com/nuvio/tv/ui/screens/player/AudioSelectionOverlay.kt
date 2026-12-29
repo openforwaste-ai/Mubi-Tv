@@ -236,9 +236,13 @@ internal fun AudioSelectionOverlay(
                             }
                         }
                     }
-                    // Desired-audio mode (test build): no per-file
-                    // track list, languages only -- like ClipBox.
-                    if (desiredLanguages.isEmpty() || desiredHandler == null) {
+                    // Available audio: tracks inside the playing file.
+                    Text(
+                        text = stringResource(R.string.audio_available_header),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+                    )
                     AudioTracksContent(
                         tracks = tracks,
                         selectedIndex = selectedIndex,
@@ -256,7 +260,6 @@ internal fun AudioSelectionOverlay(
                         onTrackFocused = { lastFocusedAudioIndex = it },
                         onTrackSelected = onTrackSelected
                     )
-                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     AudioControlsContent(

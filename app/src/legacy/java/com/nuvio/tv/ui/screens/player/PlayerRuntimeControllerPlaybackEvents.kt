@@ -23,7 +23,6 @@ import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.data.local.VodCacheKeyRegistry
 import com.nuvio.tv.data.local.NightMode
 import com.nuvio.tv.data.mediaserver.ServerItemRef
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.data.repository.StreamSourceHealth
 import com.nuvio.tv.data.repository.PlaybackIssueErrorInput
 import com.nuvio.tv.data.repository.PlaybackIssuePlaybackSettingsInput
@@ -415,7 +414,7 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                                         "currentPositionMs=$pos durationMs=$playerDuration engine=MPV " +
                                         "host=${currentStreamUrl.safePlaybackEventsHost()}"
                                 )
-                                if (isMobileTestBuild && !playHealthRecorded) {
+                                if (!playHealthRecorded) {
                                     playHealthRecorded = true
                                     StreamSourceHealth.initialize(context)
                                     StreamSourceHealth.record(
@@ -568,7 +567,7 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                 // earns a success in the shared health memory (with
                 // its real click-to-first-frame time), which orders
                 // future searches -- ClipBox's last-good-server memory.
-                if (isMobileTestBuild && !playHealthRecorded && hasRenderedFirstFrame) {
+                if (!playHealthRecorded && hasRenderedFirstFrame) {
                     playHealthRecorded = true
                     val clickToFirstFrameMs = launchStartedAtElapsedMs
                         ?.let { (android.os.SystemClock.elapsedRealtime() - it).coerceAtLeast(0L) }
@@ -1935,11 +1934,7 @@ fun PlayerRuntimeController.onEvent(
             }
         }
         is PlayerEvent.OnSelectDesiredAudioLanguage -> {
-            if (isMobileTestBuild) {
-                selectDesiredAudioLanguage(event.languageLabel)
-            } else {
-                _uiState.update { it.copy(showAudioOverlay = false) }
-            }
+            selectDesiredAudioLanguage(event.languageLabel)
         }
         is PlayerEvent.OnSetAudioDelayMs -> {
             applyAudioDelay(event.delayMs)

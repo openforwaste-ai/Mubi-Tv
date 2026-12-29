@@ -1,6 +1,5 @@
 package com.nuvio.tv.ui.screens.player
 
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncTaps
 import android.content.Context
 import android.content.res.Resources
@@ -294,7 +293,7 @@ internal fun PlayerRuntimeController.initializePlayer(
             // when ExoPlayer cannot play it, and an explicit
             // in-player engine switch (a non-null override) always
             // wins over this default.
-            if (isMobileTestBuild && overrideInternalPlayerEngine == null) {
+            if (overrideInternalPlayerEngine == null) {
                 effectiveInternalPlayerEngine = InternalPlayerEngine.EXOPLAYER
             }
             runtimeInternalPlayerEngineOverride = overrideInternalPlayerEngine

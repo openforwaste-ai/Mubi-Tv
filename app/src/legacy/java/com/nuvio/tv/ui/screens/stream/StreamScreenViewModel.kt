@@ -988,6 +988,7 @@ class StreamScreenViewModel @Inject constructor(
                 }
 
                 val allStreams = mergedAddonStreams.flattenInSearchOrder()
+                recordDetectedAudioLanguages(videoId, allStreams)
                 // Results-page only: no extra search, delay, or request from details.
                 prefetchTopUsenet(allStreams)
                 val availableAddons = mergedAddonStreams.map { it.addonName }
@@ -2627,6 +2628,21 @@ class StreamScreenViewModel @Inject constructor(
                 usenetEpisode = stream.usenetEpisode
             )
         }
+    }
+
+    private fun recordDetectedAudioLanguages(videoId: String?, streams: List<Stream>) {
+        if (videoId.isNullOrBlank() || streams.isEmpty()) return
+        val counts = linkedMapOf<String, Int>()
+        streams.forEach { stream ->
+            StreamAutoPlaySelector.detectedAudioLanguageLabels(stream).forEach { label ->
+                counts[label] = (counts[label] ?: 0) + 1
+            }
+        }
+        if (counts.isEmpty()) return
+        val ordered = counts.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { it.key }
+        com.nuvio.tv.core.player.StreamAudioLanguagePool.record(videoId, ordered)
     }
 
     suspend fun awaitStreamLinkCacheSave() {

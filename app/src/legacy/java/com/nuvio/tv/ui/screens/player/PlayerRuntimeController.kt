@@ -372,6 +372,14 @@ class PlayerRuntimeController(
 
     init {
         scope.launch {
+            com.nuvio.tv.core.player.StreamAudioLanguagePool.labelsByVideoId.collect { byVideoId ->
+                val labels = byVideoId[currentVideoId].orEmpty()
+                if (labels != _uiState.value.desiredAudioLanguageOptions) {
+                    _uiState.update { it.copy(desiredAudioLanguageOptions = labels) }
+                }
+            }
+        }
+        scope.launch {
             _uiState
                 .map { it.isPlaying }
                 .distinctUntilChanged()

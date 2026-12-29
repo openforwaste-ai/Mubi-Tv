@@ -10,7 +10,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ScrubbingModeParameters
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
-import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.ui.screens.settings.MemoryBudget
 
@@ -299,11 +298,8 @@ object NuvioExoPlayerPerformanceHelper {
                 "ExoPerformance",
                 "buildLoadControl: targetBufferSizeMb=$targetBufferSizeMb, chunkOverheadMb=$chunkOverheadMb, effectiveTargetBufferMb=$effectiveTargetBufferMb, targetBytes=$targetBufferBytes, backBufferMs=$resolvedBackBufferMs"
             )
-            val effectiveBufferForPlaybackMs = if (BuildConfig.IS_TEST_BUILD) {
+            val effectiveBufferForPlaybackMs =
                 minOf(bufferForPlaybackMs, TEST_BUILD_BUFFER_FOR_PLAYBACK_MS)
-            } else {
-                bufferForPlaybackMs
-            }
             DefaultLoadControl.Builder()
                 .setAllocator(allocator)
                 .setTargetBufferBytes(targetBufferBytes)
@@ -324,14 +320,10 @@ object NuvioExoPlayerPerformanceHelper {
                 .setBufferDurationsMs(
                     DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
                     70_000,
-                    if (BuildConfig.IS_TEST_BUILD) {
-                        minOf(
-                            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
-                            TEST_BUILD_BUFFER_FOR_PLAYBACK_MS
-                        )
-                    } else {
-                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS
-                    },
+                    minOf(
+                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                        TEST_BUILD_BUFFER_FOR_PLAYBACK_MS
+                    ),
                     5_000
                 )
                 .build()
