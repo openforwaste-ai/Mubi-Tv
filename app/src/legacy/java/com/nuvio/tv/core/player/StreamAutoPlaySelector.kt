@@ -948,7 +948,13 @@ object StreamAutoPlaySelector {
         // filter would otherwise drop a plugin result set and open the sidebar.
         val targetBingeGroup = preferredBingeGroup?.trim().orEmpty()
         if (preferBingeGroupInSelection && targetBingeGroup.isNotEmpty()) {
-            val bingeGroupMatch = selectBingeGroupMatch(sourceScopedStreams, targetBingeGroup, maxQuality, maxSizeMb)
+            // Binge matches deliberately ignore source/addon/plugin
+            // filters (a persisted group must auto-play regardless);
+            // only the quality/size floors still apply.
+            val bingeGroupMatch = selectBingeGroupMatch(
+                streams.filterOutBelowQualitySizeFloors(isEpisode = false),
+                targetBingeGroup, maxQuality, maxSizeMb
+            )
             if (bingeGroupMatch != null) return listOf(bingeGroupMatch)
             // When bingeGroupOnly is set (MANUAL mode with only binge-group
             // preference enabled), don't fall back to a non-matching stream —
