@@ -308,15 +308,14 @@ internal fun ClipSubtitlesPopup(
                 .heightIn(max = 400.dp)
                 .verticalScroll(rememberScrollState())
         ) {
-            if (tracks.isNotEmpty()) {
-                ClipMenuRow(
-                    icon = Icons.Filled.Subtitles,
-                    label = stringResource(
-                        if (subsOn) R.string.player_subtitles_turn_off
-                        else R.string.player_subtitles_turn_on
-                    )
-                ) { onToggleSubtitles(!subsOn) }
-            }
+            // Enable/disable subtitles, always at the top of the list.
+            ClipMenuRow(
+                icon = Icons.Filled.Subtitles,
+                label = stringResource(
+                    if (subsOn) R.string.player_subtitles_turn_off
+                    else R.string.player_subtitles_turn_on
+                )
+            ) { onToggleSubtitles(!subsOn) }
             ClipMenuRow(
                 icon = Icons.Filled.Language,
                 label = stringResource(R.string.player_subs_language)
