@@ -51,7 +51,6 @@ import com.nuvio.tv.domain.repository.StreamRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import com.nuvio.tv.ui.components.SourceChipItem
 import com.nuvio.tv.ui.components.SourceChipStatus
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.screens.player.AutoPlayResolveAttempt
 import com.nuvio.tv.ui.screens.player.SourceFallbackHandoff
 import com.nuvio.tv.ui.screens.player.sourceFallbackKey
@@ -698,7 +697,7 @@ class StreamScreenViewModel @Inject constructor(
                 directAutoPlayModeInitializedForSession = true
                 directAutoPlayFlowEnabledForSession = false
                 autoPlayHandledForSession = true
-            } else if (isMobileTestBuild && backgroundAutoPlayFailedForSession) {
+            } else if (backgroundAutoPlayFailedForSession) {
                 // Retry from the background-only error page: re-arm the
                 // direct flow so the search and selection repeat in the
                 // background instead of dropping to manual selection.
@@ -741,7 +740,7 @@ class StreamScreenViewModel @Inject constructor(
             // source picker. It keeps searching until the pool
             // completes (or the hard timeout), plays the best source
             // it can, and only then shows the error page.
-            val backgroundOnlyFlow = directFlowActive && isMobileTestBuild
+            val backgroundOnlyFlow = directFlowActive
             val searchStartedAtMs = android.os.SystemClock.elapsedRealtime()
             var resolvedAutoPlayTarget = false
 
@@ -942,11 +941,7 @@ class StreamScreenViewModel @Inject constructor(
             // Test build fast path: a 2s grace so playback starts in
             // ~1-3s while slower addons still get a brief chance to
             // deliver a better stream. Regular builds keep 7s.
-            val bestMatchGraceMs = if (isMobileTestBuild) {
-                MOBILE_TEST_BEST_MATCH_GRACE_MS
-            } else {
-                BEST_MATCH_GRACE_MS
-            }
+            val bestMatchGraceMs = MOBILE_TEST_BEST_MATCH_GRACE_MS
             var firstRegexMatchAtMs: Long? = null
             var goodEnoughEarlyPlayStream: Stream? = null
             fun isBestMatchGracePending(): Boolean {
@@ -1092,11 +1087,7 @@ class StreamScreenViewModel @Inject constructor(
                 // snapshot (used by the selector) already covers them.
                 // Movies pass the same id as videoId and contentId,
                 // so nothing is lost there.
-                val warmedTitleInfoHashes = if (isMobileTestBuild) {
-                    torrentService.warmedInfoHashesForTitle(videoId)
-                } else {
-                    emptySet()
-                }
+                val warmedTitleInfoHashes = torrentService.warmedInfoHashesForTitle(videoId)
 
                 // Auto-select only after all addons have responded or the
                 // configured timeout has elapsed. This gives slower addons a
@@ -1115,8 +1106,7 @@ class StreamScreenViewModel @Inject constructor(
                     (firstRegexMatchAtMs == null || isBestMatchGracePending()) &&
                     earlyBingeGroupMatch == null &&
                     (playerSettings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH ||
-                        (isMobileTestBuild &&
-                            playerSettings.streamAutoPlayMode == StreamAutoPlayMode.FIRST_STREAM)) &&
+                        (playerSettings.streamAutoPlayMode == StreamAutoPlayMode.FIRST_STREAM)) &&
                     playerSettings.streamAutoPlayTimeoutSeconds != 0
                 ) {
                     val probe = StreamAutoPlaySelector.selectAutoPlayStream(
@@ -1144,7 +1134,7 @@ class StreamScreenViewModel @Inject constructor(
                     if (probe != null && (probe.matchesStreamConstraints(
                             playerSettings.streamAutoPlayMaxQuality,
                             playerSettings.streamAutoPlayMaxSizeMb
-                        ) || (isMobileTestBuild && probe.isTorrent() &&
+                        ) || (probe.isTorrent() &&
                             probe.getEffectiveInfoHash()?.lowercase() in warmedInfoHashes &&
                             probe.matchesStreamConstraints(
                                 playerSettings.streamAutoPlayMaxQuality, 0L
@@ -1162,14 +1152,14 @@ class StreamScreenViewModel @Inject constructor(
                         // direct stream -- the torrent metadata fetch is
                         // long enough that the slowest addon's timeout
                         // should not add to it.
-                        val deferTorrentProbe = isMobileTestBuild && probe.isTorrent() &&
+                        val deferTorrentProbe = probe.isTorrent() &&
                             probe.getEffectiveInfoHash()?.lowercase() !in warmedInfoHashes &&
                             android.os.SystemClock.elapsedRealtime() - searchStartedAtMs < 6_000L
                         // ClipBox-style: do not start a below-HD picture
                         // while an HD-capable source may still be
                         // answering -- defer briefly (bounded), then the
                         // normal grace/selection takes the best arrived.
-                        val deferSubHdProbe = isMobileTestBuild &&
+                        val deferSubHdProbe =
                             StreamAutoPlaySelector.isBelowHd(probe) &&
                             android.os.SystemClock.elapsedRealtime() - searchStartedAtMs < 4_000L
                         // Warmed torrent for this title is still on
@@ -1181,7 +1171,7 @@ class StreamScreenViewModel @Inject constructor(
                         // ~6s: the warmed torrent's addon answer is
                         // normally already in the shared session cache,
                         // so this only bridges a slow addon landing.
-                        val deferForWarmedTorrent = isMobileTestBuild && !probe.isTorrent() &&
+                        val deferForWarmedTorrent = !probe.isTorrent() &&
                             warmedTitleInfoHashes.isNotEmpty() &&
                             allStreams.none {
                                 it.isTorrent() &&
@@ -1190,14 +1180,14 @@ class StreamScreenViewModel @Inject constructor(
                             android.os.SystemClock.elapsedRealtime() - searchStartedAtMs < 6_000L
                         val deferProbe = deferTorrentProbe || deferSubHdProbe || deferForWarmedTorrent
                         if (!deferProbe && (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe) ||
-                            (isMobileTestBuild && StreamAutoPlaySelector.isTopQualityForEarlyPlay(
+                            (StreamAutoPlaySelector.isTopQualityForEarlyPlay(
                                 probe,
                                 playerSettings.streamAutoPlayMaxQuality,
                                 warmedInfoHashes = warmedInfoHashes
                             )) ||
                             // Test-build InstaPlay: the first good direct
                             // stream in the partial pool locks at once.
-                            (isMobileTestBuild && StreamAutoPlaySelector.isInstantPlayStream(
+                            (StreamAutoPlaySelector.isInstantPlayStream(
                                 probe,
                                 playerSettings.streamAutoPlayMaxQuality,
                                 warmedInfoHashes = warmedInfoHashes
@@ -1205,8 +1195,7 @@ class StreamScreenViewModel @Inject constructor(
                             // Test-build FIRST_STREAM: the first direct
                             // stream is the pick by definition -- lock it
                             // on arrival instead of waiting for pool end.
-                            (isMobileTestBuild &&
-                                playerSettings.streamAutoPlayMode == StreamAutoPlayMode.FIRST_STREAM &&
+                            (playerSettings.streamAutoPlayMode == StreamAutoPlayMode.FIRST_STREAM &&
                                 !probe.isTorrent())
                         )) {
                             goodEnoughEarlyPlayStream = probe
@@ -1297,7 +1286,7 @@ class StreamScreenViewModel @Inject constructor(
                 // badge work would be pure CPU contention during the
                 // search/startup. The manual list (a fresh load with
                 // manualSelection) computes badges as usual.
-                if (!(isMobileTestBuild && directFlowActive)) {
+                if (!directFlowActive) {
                     scheduleStreamBadgePresentation(mergedAddonStreams)
                 }
             }
@@ -2253,11 +2242,7 @@ class StreamScreenViewModel @Inject constructor(
             first = stream,
             // Test build: work through more candidate sources in the
             // background before giving up (ClipBox-style failover).
-            maxSources = if (isMobileTestBuild) {
-                maxOf(settings.streamAutoPlayFallbackMaxSources, 10)
-            } else {
-                settings.streamAutoPlayFallbackMaxSources
-            },
+            maxSources = maxOf(settings.streamAutoPlayFallbackMaxSources, 10),
             resolve = { candidate ->
                 var failure: DebridResolveFailure? = null
                 // A Usenet source goes through the Usenet fallback, which shows its own failure.
@@ -2527,7 +2512,7 @@ class StreamScreenViewModel @Inject constructor(
         directAutoPlayFlowEnabledForSession = false
         // Test-build background-only runs land on the error page
         // (with Retry) instead of revealing the manual picker.
-        val showBackgroundError = isMobileTestBuild && wasDirectAutoPlayFlow
+        val showBackgroundError = wasDirectAutoPlayFlow
         if (showBackgroundError) {
             backgroundAutoPlayFailedForSession = true
         }
@@ -2645,11 +2630,10 @@ class StreamScreenViewModel @Inject constructor(
     }
 
     suspend fun awaitStreamLinkCacheSave() {
-        // Test build: never stall the background launch on the
-        // last-link disk write; the save still completes behind
-        // playback (this screen stays in the back stack).
-        if (isMobileTestBuild) return
-        pendingCacheSaveJob?.join()
+        // Never stall the background launch on the last-link disk
+        // write; the save still completes behind playback (this
+        // screen stays in the back stack).
+        return
     }
 
     private suspend fun persistBingeGroupForPlayback(playbackInfo: StreamPlaybackInfo) {
