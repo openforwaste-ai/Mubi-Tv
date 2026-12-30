@@ -1595,8 +1595,10 @@ fun PortraitPlayerPanel(
     var filter by remember { mutableStateOf("") }
     var sortNewestFirst by remember { mutableStateOf(false) }
     var playerGridMode by remember { mutableStateOf(false) }
-    // Cast strip is for movies (series panels are filled by Episodes);
-    // tapping the series-name row opens the cast screen, series only.
+    // Tapping the series-name row opens the full-page cast screen
+    // (series only). The cast strip further down shows for movies
+    // and series alike; for series it sits above the episode list,
+    // so episodes and cast coexist in the panel.
     val panelIsSeries = state.currentSeason != null || state.episodes.isNotEmpty()
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
         // Episode title (large) + score/episode line
@@ -1678,10 +1680,10 @@ fun PortraitPlayerPanel(
         // Source chips
         Spacer(Modifier.height(14.dp))
         PortraitSourceChips(state, send)
-        // Cast strip (movies only): directly under the source chips,
-        // above suggestions, so it fills the panel bottom space.
-        if (!panelIsSeries) {
-            // Cast row fills the movie panel below the suggestions.
+        // Cast strip: directly under the source chips, above
+        // suggestions. Movies and series both get it -- series
+        // panels keep their episode list below, nothing is replaced.
+        run {
             val cast = state.castMembers.take(12)
             if (cast.isNotEmpty()) {
                 Spacer(Modifier.height(22.dp))
@@ -1740,8 +1742,9 @@ fun PortraitPlayerPanel(
                 }
             }
         }
-        // Movie suggestions ("More Like This"): fills the panel for movies,
-        // which have no episode list below.
+        // "More Like This" suggestions: for movies these fill the
+        // panel; for series they sit between the cast strip and the
+        // episode list below.
         if (recommendations.isNotEmpty()) {
             Spacer(Modifier.height(20.dp))
             Text("More Like This", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)

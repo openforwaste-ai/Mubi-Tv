@@ -1154,6 +1154,8 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                 firstPick = false
                 cancelStreamFallback()
                 hasRenderedFirstFrame = false
+                val preSwitchAddon = _uiState.value.currentStreamAddonName
+                val preSwitchName = _uiState.value.currentStreamName
                 switchToSourceStream(next)
                 // Wait until this stream actually starts (or errors).
                 var waits = 0
@@ -1165,6 +1167,18 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                     if (now.isPlaying && (hasRenderedFirstFrame || (switchedToNext && waits >= 8))) {
                         played = true
                     }
+                    // Exotic switch paths (usenet handled elsewhere,
+                    // external-browser streams, ...) return without
+                    // ever taking over playback: if the playing
+                    // identity never changes and nothing is loading,
+                    // this candidate will not play on this path --
+                    // move on instead of burning the full wait. All
+                    // addon/plugin/server/torrent switch paths either
+                    // change the identity promptly or report loading.
+                    if (waits >= 12 && !now.isLoadingSourceStreams && !switchedToNext &&
+                        now.currentStreamAddonName == preSwitchAddon &&
+                        now.currentStreamName == preSwitchName
+                    ) break
                     delay(250L)
                     waits++
                 }

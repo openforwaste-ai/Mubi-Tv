@@ -418,10 +418,11 @@ internal class PostPlayRecommendationController(
     }
 
     /**
-     * "More Like This" suggestions for the below-player panel (movies).
+     * "More Like This" suggestions for the below-player panel.
      * Reuses the post-play pipeline (current meta -> candidates -> resolved
      * recommendations) but exposes the full resolved list for the panel row
-     * instead of the single post-play recommendation.
+     * instead of the single post-play recommendation. Movies and series
+     * alike: a series panel shows its episodes AND these suggestions.
      */
     fun loadPanelRecommendations() {
         if (panelRecommendationsJob != null || _panelRecommendations.value.isNotEmpty()) return
@@ -432,12 +433,11 @@ internal class PostPlayRecommendationController(
                     apiType = playbackController.contentType,
                     fallback = meta.type
                 ) ?: return@launch
-                if (contentType != ContentType.MOVIE) return@launch
                 var candidates = loadCandidates(meta).take(30)
                 if (candidates.isEmpty()) {
                     // The configured more-like-this source may be disabled;
-                    // fall back to a direct TMDB lookup so movies still get
-                    // suggestions in the panel.
+                    // fall back to a direct TMDB lookup so the panel still
+                    // gets suggestions.
                     val apiType = contentType.toApiString(playbackController.contentType)
                     val tmdbId = tmdbService.ensureTmdbId(meta.id, apiType, fallbackImdbId = meta.imdbId)
                         ?: playbackController.contentId?.let {
