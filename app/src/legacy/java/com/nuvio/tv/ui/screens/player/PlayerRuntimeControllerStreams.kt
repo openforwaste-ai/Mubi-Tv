@@ -1060,8 +1060,19 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         streamRepository.setLocalPluginSearchPaused(false)
         loadSourceStreams(forceRefresh = false)
 
-        fun desiredKey(stream: Stream): String =
-            "${stream.addonName}|${stream.name ?: stream.addonName}|${stream.getEffectiveInfoHash()?.lowercase()}"
+        // Identity of a tested stream. The pool keeps updating
+        // behind the starting page and re-ranking can resurrect a
+        // tried stream -- this key (infoHash-dominant, since the
+        // same torrent can be re-listed under another name/addon)
+        // guarantees a tested stream is never tried twice in a run.
+        fun desiredKey(stream: Stream): String {
+            val hash = stream.getEffectiveInfoHash()?.lowercase()
+            return if (!hash.isNullOrBlank()) {
+                "h:$hash"
+            } else {
+                "u:${stream.getStreamUrl()}|${stream.addonName}|${stream.name ?: stream.addonName}"
+            }
+        }
 
         fun Stream.isPlayingNow(): Boolean {
             val state = _uiState.value
@@ -1078,6 +1089,11 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         var played = false
         if (selectedCode != null) {
             val tried = mutableSetOf<String>()
+            val prefetched = mutableSetOf<String>()
+            // The stream playing at tap time is skipped for the
+            // first pick (no pointless restart) but stays available
+            // as the last resort once the search has settled.
+            var firstPick = true
             val deadlineMs = System.currentTimeMillis() + 120_000L
             while (isActive && !played && System.currentTimeMillis() < deadlineMs) {
                 // Re-read the live ranked pool on every retry: results
@@ -1092,8 +1108,42 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                 val candidates = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     tieredDesiredCandidates(rankedPool, selectedCode)
                 }
-                val next = candidates.firstOrNull { candidate ->
-                    desiredKey(candidate) !in tried && !candidate.isPlayingNow()
+                // Warm the engines of the first few leading
+                // candidates while filtering continues, so their
+                // turn comes faster: torrent metadata only (the
+                // service serialises, times out and dedupes
+                // internally), top 3 untried at a time, capped per
+                // run. Children of this job -- they stop the moment
+                // a stream plays or a newer tap supersedes the run,
+                // and the set resets on the next run.
+                candidates.take(3).forEach { candidate ->
+                    val key = desiredKey(candidate)
+                    if (key !in prefetched && key !in tried &&
+                        prefetched.size < 8 && candidate.isTorrent()
+                    ) {
+                        prefetched += key
+                        launch {
+                            try {
+                                candidate.getEffectiveInfoHash()?.let { hash ->
+                                    torrentService.prefetchMetadata(
+                                        infoHash = hash,
+                                        titleKeys = listOfNotNull(contentId, currentVideoId)
+                                    )
+                                }
+                            } catch (error: kotlinx.coroutines.CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                // Warming is best-effort only.
+                            }
+                        }
+                    }
+                }
+                val untried = candidates.filter { candidate -> desiredKey(candidate) !in tried }
+                var next = untried.firstOrNull { candidate ->
+                    !(firstPick && candidate.isPlayingNow())
+                }
+                if (next == null && firstPick && !_uiState.value.isLoadingSourceStreams) {
+                    next = untried.firstOrNull()
                 }
                 if (next == null) {
                     if (!_uiState.value.isLoadingSourceStreams) break
@@ -1101,6 +1151,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                     continue
                 }
                 tried += desiredKey(next)
+                firstPick = false
                 cancelStreamFallback()
                 hasRenderedFirstFrame = false
                 switchToSourceStream(next)
