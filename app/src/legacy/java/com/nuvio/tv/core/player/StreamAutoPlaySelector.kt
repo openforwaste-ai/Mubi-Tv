@@ -205,6 +205,9 @@ internal val AUTO_PLAY_AUDIO_LANGUAGE_LABELS: List<String> =
 /** Desired-audio bucket for streams whose audio language nothing recognises. */
 internal const val AUTO_PLAY_OTHERS_LABEL = "Others"
 
+/** Desired-audio entry that opens the full language list. */
+internal const val AUTO_PLAY_MORE_LABEL = "More"
+
 internal fun audioLanguageLabelForCode(code: String?): String? =
     code?.let { value ->
         AUTO_PLAY_AUDIO_LANGUAGE_CODES.entries.firstOrNull { it.value.equals(value, ignoreCase = true) }?.key
@@ -215,14 +218,28 @@ internal fun audioLanguageLabelForCode(code: String?): String? =
  * the content's original language (TMDB, shown by name -- "Korean"
  * for a K-drama, "Chinese" for a C-drama, "Turkish" for a Turkish
  * drama; "Original" when unknown), then Hindi, then English, then
- * Others (streams with no recognised audio language). Marathi is
+ * More (opens the full language list). Marathi is
  * not listed separately: Marathi content has original = Marathi,
  * which appears here as the first choice.
  */
 internal fun preferredDesiredAudioOptions(originalCodeRaw: String?): List<String> {
     val originalLabel = audioLanguageLabelForCode(normalizeOriginalAudioLanguageCode(originalCodeRaw))
         ?: AUTO_PLAY_AUDIO_ORIGINAL_LABEL
-    return listOf(originalLabel, "Hindi", "English", AUTO_PLAY_OTHERS_LABEL)
+    return listOf(originalLabel, "Hindi", "English", AUTO_PLAY_MORE_LABEL)
+        .distinctBy { it.lowercase() }
+}
+
+/**
+ * The full Desired-audio list behind "More": the short column first
+ * (Original, Hindi, English, Multi/Dual), then every other language
+ * label the selector knows, so any language can be picked and the
+ * tiered ranking then hunts for its direct signs first.
+ */
+internal fun allDesiredAudioLanguageOptions(originalCodeRaw: String?): List<String> {
+    val originalLabel = audioLanguageLabelForCode(normalizeOriginalAudioLanguageCode(originalCodeRaw))
+        ?: AUTO_PLAY_AUDIO_ORIGINAL_LABEL
+    return (listOf(originalLabel, "Hindi", "English", AUTO_PLAY_AUDIO_MULTI_LABEL) +
+        AUTO_PLAY_AUDIO_LANGUAGE_CODES.keys)
         .distinctBy { it.lowercase() }
 }
 
@@ -247,6 +264,73 @@ internal fun Stream.isAllowedAudioLanguage(originalCodeRaw: String?): Boolean {
 
 internal fun List<Stream>.filterOutDisallowedAudioLanguages(originalCodeRaw: String?): List<Stream> =
     filter { it.isAllowedAudioLanguage(originalCodeRaw) }
+
+private val FLAG_LANGUAGE_CODES: Map<String, String> = mapOf(
+    "IN" to "hi", "GB" to "en", "US" to "en", "KR" to "ko", "JP" to "ja",
+    "CN" to "zh", "TR" to "tr", "ES" to "es", "MX" to "es", "FR" to "fr",
+    "DE" to "de", "IT" to "it", "PT" to "pt", "BR" to "pt", "RU" to "ru",
+    "NL" to "nl", "PL" to "pl", "UA" to "uk", "SA" to "ar", "AE" to "ar",
+    "IL" to "he", "ID" to "id", "VN" to "vi", "TH" to "th", "MY" to "ms", "PH" to "fil"
+)
+
+/** Language codes implied by flag emojis in [text] (likely signs only,
+ * never direct ones -- a flag is a hint, not a label). */
+internal fun flagLanguageCodesOf(text: String): Set<String> {
+    val codes = mutableSetOf<String>()
+    var index = 0
+    while (index + 3 < text.length) {
+        if (text[index] == '\uD83C' && text[index + 2] == '\uD83C') {
+            val first = text[index + 1]
+            val second = text[index + 3]
+            if (first in '\uDDE6'..'\uDDFF' && second in '\uDDE6'..'\uDDFF') {
+                val country = buildString(2) {
+                    append('A' + (first.code - 0xDDE6))
+                    append('A' + (second.code - 0xDDE6))
+                }
+                FLAG_LANGUAGE_CODES[country]?.let { codes += it }
+                index += 4
+                continue
+            }
+        }
+        index++
+    }
+    return codes
+}
+
+/**
+ * Desired-language candidate order for [selectedCode] over an already
+ * quality-ranked pool. Tier 1: direct name/code signs of the selected
+ * language ("Hindi", "hi", "hin", ...). Tier 2: multi/dual streams
+ * (indirect -- they may carry it). Tier 3: flag/likely signs only.
+ * Tier 4: no language sign at all (unidentified). Within each tier
+ * the pool ranking (best quality first) is preserved; streams signed
+ * only in other languages are excluded. For selectedCode "multi":
+ * tier 1 is multi/dual-tagged, tier 2 carries 2+ specific languages.
+ */
+internal fun tieredDesiredCandidates(rankedPool: List<Stream>, selectedCode: String): List<Stream> {
+    val tiers = Array(4) { mutableListOf<Stream>() }
+    for (stream in rankedPool) {
+        val text = stream.autoPlaySearchableText()
+        val direct = StreamRankingFacts.directLanguagesOf(text)
+        val flags = flagLanguageCodesOf(text)
+        val multiTagged = "multi" in direct || "dual" in direct
+        val tier = when {
+            selectedCode == "multi" -> when {
+                multiTagged -> 0
+                direct.size >= 2 -> 1
+                direct.isEmpty() && flags.isEmpty() -> 3
+                else -> -1
+            }
+            selectedCode in direct -> 0
+            multiTagged -> 1
+            selectedCode in flags -> 2
+            direct.isEmpty() && flags.isEmpty() -> 3
+            else -> -1
+        }
+        if (tier >= 0) tiers[tier] += stream
+    }
+    return tiers[0] + tiers[1] + tiers[2] + tiers[3]
+}
 
 private val ORIGINAL_LANGUAGE_CODES: Map<String, String> = mapOf(
     "korean" to "ko", "kor" to "ko",
@@ -933,12 +1017,15 @@ object StreamAutoPlaySelector {
         // to fetch torrent metadata before it can play, which dwarfs
         // any quality-ranking advantage. Regular builds keep the
         // quality-first ranking for torrents.
-        preferDirectOverTorrentOnly: Boolean = BuildConfig.IS_TEST_BUILD
+        preferDirectOverTorrentOnly: Boolean = BuildConfig.IS_TEST_BUILD,
+        // Explicit user language picks (desired-audio flow) pass false:
+        // the user asked for that language, eviction must not hide it.
+        applyAudioLanguageEviction: Boolean = true
     ): Stream? = rankedAutoPlayCandidates(
         streams, mode, regexPattern, source, installedAddonNames, selectedAddons,
         selectedPlugins, preferredBingeGroup, preferBingeGroupInSelection, bingeGroupOnly,
         maxQuality, maxSizeMb, audioLanguages, originalAudioLanguage, warmedInfoHashes,
-        preferDirectOverTorrentOnly
+        preferDirectOverTorrentOnly, applyAudioLanguageEviction
     ).firstOrNull()
 
     /**
@@ -964,7 +1051,8 @@ object StreamAutoPlaySelector {
         audioLanguages: List<String> = emptyList(),
         originalAudioLanguage: String? = null,
         warmedInfoHashes: Set<String> = emptySet(),
-        preferDirectOverTorrentOnly: Boolean = BuildConfig.IS_TEST_BUILD
+        preferDirectOverTorrentOnly: Boolean = BuildConfig.IS_TEST_BUILD,
+        applyAudioLanguageEviction: Boolean = true
     ): List<Stream> {
         if (streams.isEmpty()) return emptyList()
 
@@ -979,12 +1067,16 @@ object StreamAutoPlaySelector {
             if (stream.builtInUsenetRank != null) BuiltInUsenetService.GROUP_NAME else stream.addonName
         fun isAddonStream(stream: Stream) =
             sourceName(stream) in installedAddonNames || sourceName(stream) == BuiltInUsenetService.GROUP_NAME
-        val sourceScopedStreams = when (effectiveSource) {
+        val flooredStreams = when (effectiveSource) {
             StreamAutoPlaySource.ALL_SOURCES -> streams
             StreamAutoPlaySource.INSTALLED_ADDONS_ONLY -> streams.filter { it.serverTarget != null || isAddonStream(it) }
             StreamAutoPlaySource.ENABLED_PLUGINS_ONLY -> streams.filter { !isAddonStream(it) }
         }.filterOutBelowQualitySizeFloors(isEpisode = false)
-            .filterOutDisallowedAudioLanguages(originalAudioLanguage)
+        val sourceScopedStreams = if (applyAudioLanguageEviction) {
+            flooredStreams.filterOutDisallowedAudioLanguages(originalAudioLanguage)
+        } else {
+            flooredStreams
+        }
         val candidateStreams = sourceScopedStreams.filter { stream ->
             if (stream.serverTarget != null) {
                 true

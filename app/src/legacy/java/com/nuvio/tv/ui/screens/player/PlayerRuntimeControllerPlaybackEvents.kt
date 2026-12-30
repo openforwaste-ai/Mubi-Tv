@@ -1934,20 +1934,22 @@ fun PlayerRuntimeController.onEvent(
             }
         }
         PlayerEvent.OnAudioPopupOpened -> {
-            // Reopening the audio popup clears taps that no longer
-            // match what is actually playing, so Available and Desired
-            // agree: a stale requested language never stays lit.
-            val actual = currentAudioLanguageLabel()
-            _uiState.update { state ->
-                if (actual == null) {
-                    state.copy(desiredAudioLanguages = emptyList())
-                } else {
-                    state.copy(desiredAudioLanguages = listOf(actual))
-                }
-            }
+            // Intentionally no reconciliation: the Desired checkmark
+            // stays whatever the user last picked. Playing a stream
+            // never re-checks or second-guesses the selection.
         }
         is PlayerEvent.OnSelectDesiredAudioLanguage -> {
-            selectDesiredAudioLanguage(event.languageLabel)
+            if (event.languageLabel.equals(com.nuvio.tv.core.player.AUTO_PLAY_MORE_LABEL, ignoreCase = true)) {
+                _uiState.update { it.copy(showAllAudioLanguages = true) }
+            } else {
+                selectDesiredAudioLanguage(event.languageLabel)
+            }
+        }
+        PlayerEvent.OnShowAllAudioLanguages -> {
+            _uiState.update { it.copy(showAllAudioLanguages = true) }
+        }
+        PlayerEvent.OnHideAllAudioLanguages -> {
+            _uiState.update { it.copy(showAllAudioLanguages = false) }
         }
         is PlayerEvent.OnSetAudioDelayMs -> {
             applyAudioDelay(event.delayMs)
@@ -2082,14 +2084,6 @@ fun PlayerRuntimeController.onEvent(
             }
         }
         PlayerEvent.OnShowAudioOverlay -> {
-            // Same reconciliation as the touch popup: stale requested
-            // languages are cleared to what is actually playing.
-            val actual = currentAudioLanguageLabel()
-            _uiState.update { state ->
-                state.copy(
-                    desiredAudioLanguages = actual?.let { listOf(it) } ?: emptyList()
-                )
-            }
             _uiState.update {
                 it.copy(
                     showAudioOverlay = true,
@@ -2098,6 +2092,7 @@ fun PlayerRuntimeController.onEvent(
                     showMoreDialog = false,
                     showSubtitleTimingDialog = false,
                     showSubtitleDelayOverlay = false,
+                    showAllAudioLanguages = false,
                     showControls = true
                 )
             }
@@ -2280,7 +2275,8 @@ fun PlayerRuntimeController.onEvent(
                     showSpeedDialog = false,
                     showDiscTitlesDialog = false,
                     showSubtitleDelayOverlay = false,
-                    showMoreDialog = false
+                    showMoreDialog = false,
+                    showAllAudioLanguages = false
                 )
             }
             scheduleHideControls()

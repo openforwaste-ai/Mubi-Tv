@@ -134,6 +134,13 @@ data class StreamRankingFacts(
         fun parse(title: String): StreamRankingFacts = StreamReleaseParser.parse(title)
         /** The languages [text] names, as codes such as en, ja or multi. */
         fun languagesOf(text: String): Set<String> = StreamReleaseParser.languages(text)
+
+        private val FLAG_CHARS = Regex("[\uD83C][\uDDE6-\uDDFF]")
+
+        /** Languages [text] names by words/codes only -- flags stripped,
+         * so a flag alone never counts as a direct language sign. */
+        fun directLanguagesOf(text: String): Set<String> =
+            StreamReleaseParser.languages(FLAG_CHARS.replace(text, " "))
     }
 }
 

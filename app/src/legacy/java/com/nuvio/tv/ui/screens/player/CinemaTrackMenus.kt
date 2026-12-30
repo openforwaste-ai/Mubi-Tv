@@ -50,6 +50,10 @@ internal fun CinemaAudioMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -> U
     ) {
         var nightPage by remember { mutableStateOf(false) }
         BackHandler(enabled = visible && nightPage) { nightPage = false }
+        val morePage = uiState.showAllAudioLanguages
+        BackHandler(enabled = visible && morePage) {
+            onEvent(PlayerEvent.OnHideAllAudioLanguages)
+        }
         val tracks = uiState.serverAudioTracks.ifEmpty { uiState.audioTracks }
         val selected = uiState.serverAudioTracks.firstOrNull { it.isSelected }?.index ?: uiState.selectedAudioTrackIndex
         val rows = mutableListOf<CinemaMenuRow>()
@@ -61,13 +65,25 @@ internal fun CinemaAudioMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -> U
                 }
             }
         } else {
-            // Desired audio: languages detected across every stream
-            // found for this title, updated live while the search
-            // continues behind playback. Tapping one keeps it as the
-            // autoplay preference and plays a matching (or dual/multi)
-            // stream -- or the matching track in the current file.
-            val desiredOptions = uiState.desiredAudioLanguageOptions
+            // Desired audio: the short column (Original / Hindi /
+            // English / More). More opens the full list. Tapping a
+            // language stops playback at once and replays from the
+            // best matching stream; once one plays, nothing checks
+            // the audio again.
+            val desiredOptions = if (morePage) {
+                uiState.allAudioLanguageOptions.ifEmpty { uiState.desiredAudioLanguageOptions }
+            } else {
+                uiState.desiredAudioLanguageOptions
+            }
             if (desiredOptions.isNotEmpty()) {
+                if (morePage) {
+                    rows += CinemaMenuRow.Choice(
+                        key = "desired:back",
+                        label = stringResource(R.string.audio_desired_back),
+                        checked = false,
+                        onClick = { onEvent(PlayerEvent.OnHideAllAudioLanguages) }
+                    )
+                }
                 rows += CinemaMenuRow.Note("desired-header", stringResource(R.string.audio_desired_header))
                 desiredOptions.forEach { label ->
                     rows += CinemaMenuRow.Choice(

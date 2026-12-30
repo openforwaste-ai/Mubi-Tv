@@ -118,6 +118,11 @@ data class PlayerUiState(
     // updated live while the stream search continues behind playback;
     // shown in the Desired audio section of the audio menu.
     val desiredAudioLanguageOptions: List<String> = emptyList(),
+    // When true, the Desired section shows the full language list
+    // (opened via the "More" entry) instead of the short column.
+    val showAllAudioLanguages: Boolean = false,
+    // Full language list for the "More" page.
+    val allAudioLanguageOptions: List<String> = emptyList(),
     val serverAudioTracks: List<TrackInfo> = emptyList(),
     val serverSubtitleTracks: List<TrackInfo> = emptyList(),
     val isServerStream: Boolean = false,
@@ -394,9 +399,13 @@ sealed class PlayerEvent {
     data object OnDismissChaptersPanel : PlayerEvent()
     data class OnSelectChapter(val index: Int) : PlayerEvent()
     data class OnSelectAudioTrack(val index: Int) : PlayerEvent()
-    /** Test build: desired audio language label (e.g. "Hindi"). */
+    /** Desired audio language label (e.g. "Hindi", or "More"). */
     data class OnSelectDesiredAudioLanguage(val languageLabel: String) : PlayerEvent()
-    /** Re-opening the audio popup: clear taps that no longer match what plays. */
+    /** Opens the full language list in the Desired section. */
+    data object OnShowAllAudioLanguages : PlayerEvent()
+    /** Returns the Desired section to the short column. */
+    data object OnHideAllAudioLanguages : PlayerEvent()
+    /** Kept for existing senders; intentionally a no-op. */
     data object OnAudioPopupOpened : PlayerEvent()
     data class OnSetAudioDelayMs(val delayMs: Int) : PlayerEvent()
     data class OnSetAudioAmplificationDb(val db: Int) : PlayerEvent()

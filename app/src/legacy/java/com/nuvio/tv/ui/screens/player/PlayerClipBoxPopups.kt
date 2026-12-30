@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.tv.R
 import com.nuvio.tv.core.player.preferredDesiredAudioOptions
+import com.nuvio.tv.core.player.allDesiredAudioLanguageOptions
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.domain.model.Subtitle
 import java.util.Locale
@@ -295,17 +296,21 @@ internal fun ClipAudioPopup(
     originalCode: String?,
     onSelectTrack: (Int) -> Unit,
     onSelectDesired: (String) -> Unit,
+    onHideAllLanguages: () -> Unit,
     onAdvanced: () -> Unit
 ) {
     val tracks = state.serverAudioTracks.ifEmpty { state.audioTracks }
     val anySelected = tracks.any { it.isSelected }
-    // Desired audio: every language detected across the streams
-    // found for this title, updated live while the search continues
-    // behind playback (falls back to the full label list until the
-    // search has found streams). Tapping one selects the matching
-    // track in place when this file carries it, otherwise switches
-    // to the best stream that does, position preserved.
-    val labels = state.desiredAudioLanguageOptions.ifEmpty { preferredDesiredAudioOptions(originalCode) }
+    // Desired audio: the short column (Original / Hindi / English /
+    // More). More opens the full list. Tapping a language stops
+    // playback at once and replays from the best matching stream;
+    // once one plays, nothing checks the audio again.
+    val showAllLanguages = state.showAllAudioLanguages
+    val labels = if (showAllLanguages) {
+        state.allAudioLanguageOptions.ifEmpty { allDesiredAudioLanguageOptions(originalCode) }
+    } else {
+        state.desiredAudioLanguageOptions.ifEmpty { preferredDesiredAudioOptions(originalCode) }
+    }
     val desiredSelected = state.desiredAudioLanguages.firstOrNull()
     Column {
         Text(
@@ -354,6 +359,12 @@ internal fun ClipAudioPopup(
                         .heightIn(max = 420.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
+                    if (showAllLanguages) {
+                        ClipRadioRow(
+                            label = stringResource(R.string.audio_desired_back),
+                            selected = false
+                        ) { onHideAllLanguages() }
+                    }
                     labels.forEach { label ->
                         ClipRadioRow(
                             label = label,

@@ -2745,6 +2745,7 @@
     <string name="pip_failed_title">Picture-in-picture could not start</string>
     <string name="pip_failed_text">The system refused to open the PiP window. Device details:</string>
     <string name="audio_desired_header">Desired audio</string>
+    <string name="audio_desired_back">Back</string>
     <string name="audio_available_header">Available audio</string>
     <string name="audio_desired_no_match">No stream with %1$s or dual/multi audio found here; kept as preference for next play</string>
     <string name="nav_bar_toggle">Bottom bar / sidebar switch</string>

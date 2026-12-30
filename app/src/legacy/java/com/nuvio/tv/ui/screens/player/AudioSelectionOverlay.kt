@@ -101,6 +101,8 @@ internal fun AudioSelectionOverlay(
     desiredLanguages: List<String> = emptyList(),
     selectedDesiredLanguage: String? = null,
     onDesiredLanguageSelected: ((String) -> Unit)? = null,
+    showAllAudioLanguages: Boolean = false,
+    onHideAllAudioLanguages: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val tracksFocusRequester = remember { FocusRequester() }
@@ -217,6 +219,21 @@ internal fun AudioSelectionOverlay(
                             color = Color.White,
                             modifier = Modifier.padding(bottom = 4.dp)
                         )
+                        if (showAllAudioLanguages) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onHideAllAudioLanguages?.invoke() }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.audio_desired_back),
+                                    color = Color.White,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                         desiredLanguages.forEach { label ->
                             Row(
                                 modifier = Modifier

@@ -16,6 +16,7 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import com.nuvio.tv.core.player.BitrateAwareLoadControl
 import com.nuvio.tv.core.player.preferredDesiredAudioOptions
+import com.nuvio.tv.core.player.allDesiredAudioLanguageOptions
 import com.nuvio.tv.core.player.LastPlaybackDiagnostics
 import com.nuvio.tv.core.debrid.DirectDebridResolver
 import com.nuvio.tv.core.debrid.DirectDebridStreamPreparer
@@ -374,13 +375,13 @@ class PlayerRuntimeController(
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     init {
-        // Desired audio offers only the content's original language
-        // (TMDB), Hindi, English and Others (unrecognised) --
+        // Desired audio offers the content's original language
+        // (TMDB), Hindi, English and More (the full list) --
         // independent of what the search pool happens to have found,
         // so Hindi is always listed even before any Hindi stream
         // has been detected.
         _uiState.update {
-            it.copy(desiredAudioLanguageOptions = preferredDesiredAudioOptions(contentLanguage))
+            it.copy(desiredAudioLanguageOptions = preferredDesiredAudioOptions(contentLanguage), allAudioLanguageOptions = allDesiredAudioLanguageOptions(contentLanguage))
         }
         // Some play paths arrive without the TMDB original language in
         // their navigation args (the Desired pane then cannot tell
@@ -399,7 +400,7 @@ class PlayerRuntimeController(
                     if (!language.isNullOrBlank() && contentLanguage.isNullOrBlank()) {
                         contentLanguage = language
                         _uiState.update {
-                            it.copy(desiredAudioLanguageOptions = preferredDesiredAudioOptions(language))
+                            it.copy(desiredAudioLanguageOptions = preferredDesiredAudioOptions(language), allAudioLanguageOptions = allDesiredAudioLanguageOptions(language))
                         }
                     }
                 }

@@ -2515,9 +2515,15 @@ fun PlayerScreen(
                 nightMode = uiState.nightMode,
                 isNightModeAvailable = uiState.isNightModeAvailable,
                 onTrackSelected = { viewModel.onEvent(PlayerEvent.OnSelectAudioTrack(it)) },
-                desiredLanguages = uiState.desiredAudioLanguageOptions,
+                desiredLanguages = if (uiState.showAllAudioLanguages) {
+                    uiState.allAudioLanguageOptions.ifEmpty { uiState.desiredAudioLanguageOptions }
+                } else {
+                    uiState.desiredAudioLanguageOptions
+                },
                 selectedDesiredLanguage = uiState.desiredAudioLanguages.firstOrNull(),
                 onDesiredLanguageSelected = { viewModel.onEvent(PlayerEvent.OnSelectDesiredAudioLanguage(it)) },
+                showAllAudioLanguages = uiState.showAllAudioLanguages,
+                onHideAllAudioLanguages = { viewModel.onEvent(PlayerEvent.OnHideAllAudioLanguages) },
                 onAudioDelayChange = { viewModel.onEvent(PlayerEvent.OnSetAudioDelayMs(it)) },
                 onAmplificationChange = { viewModel.onEvent(PlayerEvent.OnSetAudioAmplificationDb(it)) },
                 onPersistAmplificationChange = {

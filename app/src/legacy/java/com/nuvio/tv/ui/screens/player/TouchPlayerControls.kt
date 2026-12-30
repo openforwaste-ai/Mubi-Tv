@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Close
 import com.nuvio.tv.data.repository.SkipInterval
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
+import com.nuvio.tv.core.player.AUTO_PLAY_MORE_LABEL
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.runtime.*
@@ -1455,8 +1456,13 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             send(PlayerEvent.OnSelectAudioTrack(index))
                         },
                         onSelectDesired = { label ->
-                            clipPopup = ClipPopup.None
+                            if (!label.equals(AUTO_PLAY_MORE_LABEL, ignoreCase = true)) {
+                                clipPopup = ClipPopup.None
+                            }
                             send(PlayerEvent.OnSelectDesiredAudioLanguage(label))
+                        },
+                        onHideAllLanguages = {
+                            send(PlayerEvent.OnHideAllAudioLanguages)
                         },
                         onAdvanced = {
                             clipPopup = ClipPopup.None

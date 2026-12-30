@@ -13,6 +13,7 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_CODES
 import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_MULTI_LABEL
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
+import com.nuvio.tv.core.player.tieredDesiredCandidates
 import com.nuvio.tv.core.player.audioLanguageScore
 import com.nuvio.tv.core.player.autoPlaySearchableText
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
@@ -21,7 +22,6 @@ import com.nuvio.tv.core.player.matchesAutoPlayRegex
 import com.nuvio.tv.core.player.filterByStreamConstraints
 import com.nuvio.tv.core.player.filterOutBelowQualitySizeFloors
 import com.nuvio.tv.core.player.filterOutDisallowedAudioLanguages
-import com.nuvio.tv.core.player.AUTO_PLAY_OTHERS_LABEL
 import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_ORIGINAL_LABEL
 import com.nuvio.tv.core.player.audioLanguageLabelForCode
 import com.nuvio.tv.core.player.matchesStreamConstraints
@@ -990,9 +990,9 @@ internal fun PlayerRuntimeController.currentAudioLanguageLabel(): String? {
     val selected = tracks.firstOrNull { it.index == state.selectedAudioTrackIndex }
         ?: tracks.firstOrNull()
     val originalCode = normalizeOriginalAudioLanguageCode(contentLanguage)
-    // The Desired pane only knows Original / Hindi / English / Others:
-    // a playing language outside those (Tamil on a Telugu film,
-    // undetermined tags, ...) collapses to Others, while the
+    // The Desired pane only knows Original / Hindi / English: a
+    // playing language outside those (Tamil on a Telugu film,
+    // undetermined tags, ...) lights no Desired entry, while the
     // Available side keeps showing the file's real track names.
     fun paneLabelForCode(code: String): String? {
         val normalized = normalizeOriginalAudioLanguageCode(code) ?: return null
@@ -1001,7 +1001,7 @@ internal fun PlayerRuntimeController.currentAudioLanguageLabel(): String? {
             normalized == "en" -> "English"
             originalCode != null && normalized == originalCode ->
                 audioLanguageLabelForCode(originalCode) ?: AUTO_PLAY_AUDIO_ORIGINAL_LABEL
-            else -> AUTO_PLAY_OTHERS_LABEL
+            else -> null
         }
     }
     fun TrackInfo.detectedCode(): String? =
@@ -1021,370 +1021,118 @@ internal fun PlayerRuntimeController.currentAudioLanguageLabel(): String? {
     val specific = declared.firstOrNull { it != "multi" && it != "dual" } ?: declared.firstOrNull()
     val specificLabel = specific?.let { paneLabelForCode(it) }
     if (specificLabel != null) return specificLabel
-    // Nothing recognised anywhere: the playing stream sits in Others.
-    return if (declared.isEmpty()) AUTO_PLAY_OTHERS_LABEL else null
-}
-
-private fun rawLanguageCodeMatch(text: String, desiredLabels: List<String>): Boolean {
-    val lower = text.lowercase(Locale.getDefault())
-    return desiredLabels.any { label ->
-        val code = AUTO_PLAY_AUDIO_LANGUAGE_CODES[label] ?: return@any false
-        val three = when (code) {
-            "en" -> "eng"; "de" -> "ger|deu"; "fr" -> "fre|fra"; "es" -> "spa"
-            "pt" -> "por"; "zh" -> "chi|zho"; "ja" -> "jpn"; "ko" -> "kor"
-            "hi" -> "hin"; "nl" -> "nld"; "it" -> "ita"; "ru" -> "rus"
-            "ar" -> "ara"; "tr" -> "tur"; "pl" -> "pol"; "he" -> "heb"
-            "uk" -> "ukr"; "ta" -> "tam"; "te" -> "tel"; "ml" -> "mal"
-            "kn" -> "kan"; "bn" -> "ben"; "mr" -> "mar"; "pa" -> "pan"
-            "ur" -> "urd"; "id" -> "ind"
-            else -> code
-        }
-        Regex("(?:^|[^a-z0-9])(?:$code|$three)(?:[^a-z0-9]|$)")
-            .containsMatchIn(lower) ||
-            Regex("(?:^|[^a-z0-9])(?:$code|$three)(?:[^a-z0-9]|$)")
-                .containsMatchIn(lower.replace('-', ' '))
-    }
-}
-
-private fun PlayerRuntimeController.reconcileDesiredAudioAfterFailure(
-    actualLabel: String?,
-    requestedLabel: String
-) {
-    val target = actualLabel?.takeIf { it.isNotBlank() } ?: requestedLabel
-    _uiState.update { it.copy(desiredAudioLanguages = listOf(target)) }
+    // Outside Original/Hindi/English (or unrecognised): no Desired
+    // entry is lit; the Available side shows the real track name.
+    return null
 }
 
 internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: String) {
     desiredAudioLanguageJob?.cancel()
     desiredAudioLanguageJob = scope.launch {
-        val isMulti = languageLabel.equals(AUTO_PLAY_AUDIO_MULTI_LABEL, ignoreCase = true)
-        val isOthers = languageLabel.equals(AUTO_PLAY_OTHERS_LABEL, ignoreCase = true)
-        val ranked = when {
-            isOthers -> listOf(languageLabel)
-            isMulti -> listOf(AUTO_PLAY_AUDIO_MULTI_LABEL)
-            else -> listOf(languageLabel, AUTO_PLAY_AUDIO_MULTI_LABEL)
-        }
-        playerSettingsDataStore.setStreamAutoPlayAudioLanguages(ranked)
-        _uiState.update {
-            it.copy(showAudioOverlay = false, desiredAudioLanguages = ranked)
-        }
-        // "Original" -- and its display name, e.g. "Korean" -- resolves
-        // to the content's TMDB original language. "Others" has no
-        // code: it targets streams with no recognised audio language.
+        // Resolve the tapped entry to a language code. "Original" (or
+        // its display name, e.g. "Korean") is the content's TMDB
+        // original language; a language name maps to its code.
         val originalCode = normalizeOriginalAudioLanguageCode(contentLanguage)
-        val desiredCode = when {
-            isOthers -> null
+        val selectedCode = when {
             languageLabel.equals(AUTO_PLAY_AUDIO_ORIGINAL_LABEL, ignoreCase = true) -> originalCode
+            languageLabel.equals(AUTO_PLAY_AUDIO_MULTI_LABEL, ignoreCase = true) -> "multi"
             else -> AUTO_PLAY_AUDIO_LANGUAGE_CODES[languageLabel]
                 ?: originalCode?.takeIf { code ->
                     languageLabel.equals(audioLanguageLabelForCode(code), ignoreCase = true)
                 }
         }
-
-        fun TrackInfo.matchesDesiredAudio(): Boolean {
-            if (desiredCode == null) return false
-            val code = normalizeOriginalAudioLanguageCode(language)
-            // A known language tag wins over the display name: plenty
-            // of rips are *named* "Hindi" while the audio inside is
-            // really English, and the name alone must not count.
-            return if (code != null) code == desiredCode
-            else name.contains(languageLabel, ignoreCase = true)
+        val ranked = if (selectedCode == "multi") {
+            listOf(AUTO_PLAY_AUDIO_MULTI_LABEL)
+        } else {
+            listOf(languageLabel, AUTO_PLAY_AUDIO_MULTI_LABEL)
         }
-
-        fun selectTrack(index: Int) {
-            if (_uiState.value.serverAudioTracks.isNotEmpty()) {
-                selectServerAudio(index)
-            } else {
-                rememberAudioSelection(index)
-                selectAudioTrack(index)
-            }
+        playerSettingsDataStore.setStreamAutoPlayAudioLanguages(ranked)
+        // Stop and show the starting-stream page immediately, exactly
+        // like a fresh play; filtering/ranking runs behind it.
+        _uiState.update {
+            it.copy(
+                showAudioOverlay = false,
+                showLoadingOverlay = true,
+                showAllAudioLanguages = false,
+                desiredAudioLanguages = ranked
+            )
         }
-
-        // Start fetching servers right away -- the tap must never wait
-        // for the audio popup to reopen. The panel pool loader runs in
-        // the background and unpauses plugin search too (enabled
-        // plugins are part of the pool, not just addons).
         streamRepository.setLocalPluginSearchPaused(false)
         loadSourceStreams(forceRefresh = false)
 
-        // Already in this file? Select its matching track and done.
-        val currentTracks = _uiState.value.serverAudioTracks.ifEmpty { _uiState.value.audioTracks }
-        if (desiredCode != null) {
-            val match = currentTracks.firstOrNull { it.matchesDesiredAudio() }
-            if (match != null) {
-                selectTrack(match.index)
-                return@launch
-            }
-        } else if (isOthers && currentTracks.isNotEmpty()) {
-            // Already playing an unrecognised-language stream.
-            return@launch
-        } else if (isMulti && currentTracks.size >= 2) {
-            return@launch
+        fun desiredKey(stream: Stream): String =
+            "${stream.addonName}|${stream.name ?: stream.addonName}|${stream.getEffectiveInfoHash()?.lowercase()}"
+
+        fun Stream.isPlayingNow(): Boolean {
+            val state = _uiState.value
+            return addonName == state.currentStreamAddonName &&
+                (name ?: addonName) == state.currentStreamName &&
+                getEffectiveInfoHash().equals(state.currentStreamInfoHash, ignoreCase = true)
         }
 
-        // Otherwise switch to the best matching stream. Use the
-        // sources-panel pool when it is already loaded; otherwise
-        // search this title directly instead of depending on the
-        // panel loader having populated state (which is how every
-        // language tap used to end in the no-match toast).
-        // Wait briefly for the background pool load (kicked above) to
-        // land, so the candidate list comes from the panel pipeline --
-        // same floors and same prioritisation as a manual pick.
-        var pool = _uiState.value.sourceAllStreams
-        if (pool.isEmpty()) {
-            withTimeoutOrNull(25_000L) {
-                while (isActive && _uiState.value.sourceAllStreams.isEmpty()) {
-                    delay(250L)
+        // Play from the top of the live tiered list (direct signs,
+        // then indirect, likely, unidentified -- quality order inside
+        // each tier) and keep retrying until a stream actually plays.
+        // Once it plays we stop: no checking or monitoring of the
+        // audio inside afterwards.
+        var played = false
+        if (selectedCode != null) {
+            val tried = mutableSetOf<String>()
+            val deadlineMs = System.currentTimeMillis() + 120_000L
+            while (isActive && !played && System.currentTimeMillis() < deadlineMs) {
+                // Re-read the live ranked pool on every retry: results
+                // keep arriving behind the starting page and the tier
+                // order updates with them.
+                val rankedPool = desiredCandidatesFromPool(applyLanguageEviction = false)
+                if (rankedPool.isEmpty()) {
+                    if (!_uiState.value.isLoadingSourceStreams) break
+                    delay(500L)
+                    continue
                 }
-            }
-            pool = _uiState.value.sourceAllStreams
-        }
-        if (pool.isEmpty()) {
-            reconcileDesiredAudioAfterFailure(currentAudioLanguageLabel(), languageLabel)
-            Toast.makeText(
-                context,
-                context.getString(R.string.audio_desired_no_match, languageLabel),
-                Toast.LENGTH_SHORT
-            ).show()
-            return@launch
-        }
-        val stateNow = _uiState.value
-        fun Stream.isCurrentStream(): Boolean =
-            addonName == stateNow.currentStreamAddonName &&
-                (name ?: addonName) == stateNow.currentStreamName &&
-                getEffectiveInfoHash().equals(stateNow.currentStreamInfoHash, ignoreCase = true)
-        // An explicit language tap overrides the size/quality/regex
-        // caps, but only streams that actually carry the desired
-        // audio count. Untagged streams count as English: most
-        // files never label their (English) audio in the name.
-        val matching = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            pool.filter { stream ->
-            if (stream.isCurrentStream()) {
-                false
-            } else {
-                val languages = StreamRankingFacts.parse(stream.autoPlaySearchableText()).languages
-                audioLanguageScore(languages, ranked, contentLanguage) > 0 ||
-                    (desiredCode == "en" && (languages.isEmpty() || "en" in languages)) ||
-                    // Plugin/server filenames use tag-style codes the
-                    // token patterns miss ("- hi", "eng-hi"): check the
-                    // raw text for the ISO code or its 3-letter form.
-                    rawLanguageCodeMatch(stream.autoPlaySearchableText(), ranked)
-            }
-            }
-        }
-        fun Stream.sameStreamAs(other: Stream): Boolean =
-            addonName == other.addonName &&
-                (name ?: addonName) == (other.name ?: other.addonName) &&
-                getEffectiveInfoHash().equals(other.getEffectiveInfoHash(), ignoreCase = true)
-
-        fun TrackInfo.detectedAudioLabel(): String? =
-            normalizeOriginalAudioLanguageCode(language)?.let { code ->
-                AUTO_PLAY_AUDIO_LANGUAGE_CODES.entries
-                    .firstOrNull { it.value == code }?.key
-                    ?: Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH)
-                        ?.replaceFirstChar { it.titlecase(Locale.ENGLISH) }
-                        ?.takeIf { it.isNotBlank() }
-            }
-
-        fun pickFromMatching(candidates: List<Stream>): Stream? =
-            StreamAutoPlaySelector.selectAutoPlayStream(
-                streams = candidates,
-                mode = StreamAutoPlayMode.REGEX_MATCH,
-                regexPattern = "",
-                source = StreamAutoPlaySource.ALL_SOURCES,
-                installedAddonNames = emptySet(),
-                selectedAddons = emptySet(),
-                selectedPlugins = emptySet(),
-                maxQuality = "ANY",
-                maxSizeMb = 0L,
-                audioLanguages = ranked,
-                originalAudioLanguage = contentLanguage,
-                warmedInfoHashes = torrentService.warmedInfoHashesSnapshot(),
-                preferDirectOverTorrentOnly = true
-            )
-
-        val filterCode = desiredCode ?: when { isMulti -> "multi"; isOthers -> "others"; else -> null }
-        if (filterCode == null) {
-            val legacyPick = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                pickFromMatching(matching)
-            }
-            if (legacyPick == null) {
-                reconcileDesiredAudioAfterFailure(currentAudioLanguageLabel(), languageLabel)
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.audio_desired_no_match, languageLabel),
-                    Toast.LENGTH_SHORT
-                ).show()
-                return@launch
-            }
-            beginStreamFallbackSession(legacyPick, pool)
-            switchToSourceStream(legacyPick)
-            return@launch
-        }
-
-        // Background equivalent of the manual Sources-panel flow:
-        // apply the Language filter to the full pool (same filtered
-        // list, same order the panel shows) and try only those
-        // streams, in order, until one really plays the requested
-        // language. The player never leaves the current screen.
-        val poolRanked = desiredCandidatesFromPool()
-        val orderedCandidates: List<Stream> =
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                val panelFiltered = cinemaSources(poolRanked, mutableMapOf())
-                    .applySourceFilters(SourceListFilters(languages = setOf(filterCode)))
-                    .map { it.stream }
-                    .filterNot { it.isCurrentStream() }
-                if (panelFiltered.isNotEmpty()) {
-                    panelFiltered
-                } else {
-                    // No stream advertises the language by name. Try
-                    // ranked streams carrying no audio-language signal
-                    // (plugins/servers often don't label audio; only
-                    // opening one tells -- verified below, bounded to
-                    // the top few, best ranked), then multi/dual ones.
-                    val untagged = poolRanked.filter { stream ->
-                        !stream.isCurrentStream() &&
-                            StreamRankingFacts.parse(stream.autoPlaySearchableText()).languages.isEmpty()
-                    }.take(3)
-                    val multiTagged = poolRanked.filter { stream ->
-                        !stream.isCurrentStream() &&
-                            StreamRankingFacts.parse(stream.autoPlaySearchableText()).languages
-                                .any { it == "multi" || it == "dual" }
-                    }.take(2)
-                    untagged + multiTagged
+                val candidates = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    tieredDesiredCandidates(rankedPool, selectedCode)
                 }
-            }
-        if (orderedCandidates.isEmpty()) {
-            reconcileDesiredAudioAfterFailure(currentAudioLanguageLabel(), languageLabel)
-            Toast.makeText(
-                context,
-                context.getString(R.string.audio_desired_no_match, languageLabel),
-                Toast.LENGTH_SHORT
-            ).show()
-            return@launch
-        }
-
-        var lastActualLabel: String? = null
-        var verified = false
-        var inconclusive = false
-        for (candidate in orderedCandidates.take(4)) {
-            if (verified || inconclusive) break
-            if (!isActive) return@launch
-            val baseSignature = _uiState.value.serverAudioTracks
-                .ifEmpty { _uiState.value.audioTracks }
-                .map { "${it.index}|${it.name}|${it.language}" }
-            val candidateKey = "${candidate.addonName}|${candidate.name ?: candidate.addonName}|${candidate.getEffectiveInfoHash()?.lowercase()}"
-            beginStreamFallbackSession(candidate, pool)
-            switchToSourceStream(candidate)
-            // Verify the stream that ends up playing (normally this
-            // candidate; if an error fallback intervened, whichever
-            // stream replaced it). A verdict is only reached once
-            // the track list has arrived AND stopped changing --
-            // tracks frequently trickle in over several seconds on
-            // torrent streams, and reading a half-arrived list as
-            // "language missing" is what caused switch thrashing.
-            // Candidates come from the panel-filtered list in panel
-            // order (best quality first); the first one that
-            // verifies wins and switching stops for good.
-            var waits = 0
-            var stablePolls = 0
-            var lastSignature: List<String>? = null
-            var changedEver = false
-            var adoptedKey: String? = null
-            var failedStable = false
-            while (waits < 96 && !verified && !failedStable) {
-                if (!isActive) return@launch
-                val nowState = _uiState.value
-                val tracks = nowState.serverAudioTracks.ifEmpty { nowState.audioTracks }
-                val signature = tracks.map { "${it.index}|${it.name}|${it.language}" }
-                if (tracks.isNotEmpty() && signature != baseSignature) changedEver = true
-                // Another stream took over underneath us (error
-                // fallback): adopt it as the stream under test and
-                // restart stability counting for its track list.
-                val identityKey = "${nowState.currentStreamAddonName}|${nowState.currentStreamName}|${nowState.currentStreamInfoHash?.lowercase()}"
-                if (identityKey != candidateKey && identityKey != adoptedKey &&
-                    !nowState.currentStreamName.isNullOrBlank()
-                ) {
-                    adoptedKey = identityKey
-                    lastSignature = null
-                    stablePolls = 0
+                val next = candidates.firstOrNull { candidate ->
+                    desiredKey(candidate) !in tried && !candidate.isPlayingNow()
                 }
-                val match = if (isMulti || isOthers) {
-                    // Multi wants 2+ tracks; Others accepts whatever
-                    // the unrecognised stream actually carries.
-                    if (changedEver && (!isMulti || tracks.size >= 2)) tracks.firstOrNull() else null
-                } else {
-                    tracks.firstOrNull { it.matchesDesiredAudio() }
+                if (next == null) {
+                    if (!_uiState.value.isLoadingSourceStreams) break
+                    delay(1_000L)
+                    continue
                 }
-                if (match != null && changedEver) {
-                    if (!isMulti && !isOthers) {
-                        val selected = tracks.firstOrNull { it.isSelected }?.index
-                            ?: nowState.selectedAudioTrackIndex
-                        if (match.index != selected) selectTrack(match.index)
+                tried += desiredKey(next)
+                cancelStreamFallback()
+                hasRenderedFirstFrame = false
+                switchToSourceStream(next)
+                // Wait until this stream actually starts (or errors).
+                var waits = 0
+                while (isActive && waits < 48 && !played) {
+                    val now = _uiState.value
+                    if (now.error != null || now.sourceStreamsError != null) break
+                    val switchedToNext = now.currentStreamAddonName == next.addonName &&
+                        now.currentStreamName == (next.name ?: next.addonName)
+                    if (now.isPlaying && (hasRenderedFirstFrame || (switchedToNext && waits >= 8))) {
+                        played = true
                     }
-                    verified = true
-                    break
+                    delay(250L)
+                    waits++
                 }
-                if (signature == lastSignature && tracks.isNotEmpty()) {
-                    stablePolls++
-                } else {
-                    stablePolls = 0
-                    lastSignature = signature
-                }
-                if (changedEver && stablePolls >= 10) {
-                    // Track list arrived and settled without the
-                    // wanted language: this stream only claims it.
-                    val playing = tracks.firstOrNull { it.isSelected }
-                        ?: tracks.firstOrNull { it.index == nowState.selectedAudioTrackIndex }
-                        ?: tracks.firstOrNull()
-                    playing?.detectedAudioLabel()?.let { lastActualLabel = it }
-                    failedStable = true
-                    break
-                }
-                delay(250)
-                waits++
-            }
-            if (!verified && !failedStable) {
-                // Nothing conclusive within ~24s (slow metadata /
-                // connection): leave the current stream loading
-                // instead of hopping to the next candidate.
-                inconclusive = true
             }
         }
-        if (verified && isOthers) {
-            // The opened stream turned out to carry a recognised
-            // language: show that on the Desired side too.
-            val actual = currentAudioLanguageLabel()
-            _uiState.update {
-                it.copy(desiredAudioLanguages = listOf(actual ?: AUTO_PLAY_OTHERS_LABEL))
-            }
-        }
-        if (inconclusive && !verified) {
-            // Left the stream loading without a verdict: the panes
-            // must still agree with whatever ends up playing.
-            reconcileDesiredAudioAfterFailure(currentAudioLanguageLabel(), languageLabel)
-        }
-        if (!verified && !inconclusive) {
-            // Every filtered stream lacked the requested language in
-            // its actual audio: point the selection at what is really
-            // playing instead of leaving the requested language lit.
-            val actual = lastActualLabel
-            if (actual != null && !actual.equals(languageLabel, ignoreCase = true)) {
-                val corrected = listOf(actual, AUTO_PLAY_AUDIO_MULTI_LABEL)
-                playerSettingsDataStore.setStreamAutoPlayAudioLanguages(corrected)
-                _uiState.update { it.copy(desiredAudioLanguages = corrected) }
-            } else {
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.audio_desired_no_match, languageLabel),
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
+        _uiState.update { it.copy(showLoadingOverlay = false) }
+        if (!played) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.audio_desired_no_match, languageLabel),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 }
 
-private suspend fun PlayerRuntimeController.desiredCandidatesFromPool(): List<Stream> {
+private suspend fun PlayerRuntimeController.desiredCandidatesFromPool(
+    applyLanguageEviction: Boolean = true
+): List<Stream> {
     val pool = _uiState.value.sourceAllStreams
     if (pool.isEmpty()) return emptyList()
     val installedAddonNames = streamAddonsFor(currentVideoId ?: contentId ?: "").map { it.displayName }.toSet()
@@ -1392,24 +1140,26 @@ private suspend fun PlayerRuntimeController.desiredCandidatesFromPool(): List<St
     // the UI past Android's ANR window: taps queue up, even dismissing
     // the popup stops responding, and the system kills the app.
     return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-        desiredCandidatesFromPoolBlocking(pool, installedAddonNames)
+        desiredCandidatesFromPoolBlocking(pool, installedAddonNames, applyLanguageEviction)
     }
 }
 
 private fun PlayerRuntimeController.desiredCandidatesFromPoolBlocking(
     pool: List<Stream>,
-    installedAddonNames: Set<String>
+    installedAddonNames: Set<String>,
+    applyLanguageEviction: Boolean
 ): List<Stream> {
     val isEpisode = contentType in listOf("series", "tv")
     val settings = currentPlayerSettingsForReport
     val known = mutableMapOf<Stream, com.nuvio.tv.ui.screens.stream.CinemaSource>()
-    val panelFiltered = try {
+    var panelFiltered = try {
         cinemaSources(pool, known).filter { !it.isSupportAsk }.map { it.stream }
-            .filterOutBelowQualitySizeFloors(isEpisode)
-            .filterOutDisallowedAudioLanguages(contentLanguage)
     } catch (_: Exception) {
-        pool.filterOutBelowQualitySizeFloors(isEpisode)
-            .filterOutDisallowedAudioLanguages(contentLanguage)
+        pool
+    }
+    panelFiltered = panelFiltered.filterOutBelowQualitySizeFloors(isEpisode)
+    if (applyLanguageEviction) {
+        panelFiltered = panelFiltered.filterOutDisallowedAudioLanguages(contentLanguage)
     }
     val rankedIds = java.util.IdentityHashMap<Stream, Int>()
     val rankList = StreamAutoPlaySelector.rankedAutoPlayCandidates(
@@ -1423,6 +1173,7 @@ private fun PlayerRuntimeController.desiredCandidatesFromPoolBlocking(
         maxQuality = settings.streamAutoPlayMaxQuality,
         maxSizeMb = settings.streamAutoPlayMaxSizeMb,
         originalAudioLanguage = contentLanguage,
+        applyAudioLanguageEviction = applyLanguageEviction,
         preferDirectOverTorrentOnly = true
     )
     rankList.forEachIndexed { index, stream -> rankedIds[stream] = index }
