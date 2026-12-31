@@ -4,6 +4,7 @@ import com.nuvio.tv.domain.model.catalogRowLegacyKey
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.R
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.data.local.DiscoverSelectionDataStore
@@ -1272,7 +1273,16 @@ class SearchViewModel @Inject constructor(
     private fun buildSearchTargets(addons: List<Addon>): List<Pair<Addon, CatalogDescriptor>> {
         val allSearchTargets = addons.flatMap { addon ->
             addon.catalogs
-                .filter { catalog -> catalog.isSearchable() }
+                .filter { catalog ->
+                    catalog.isSearchable() &&
+                        // Main apps search movies/series only: Live TV
+                        // (tv/channel) catalogs are skipped there --
+                        // no wasted requests, no Live TV rows in the
+                        // results. The test build keeps them.
+                        (BuildConfig.IS_TEST_BUILD ||
+                            catalog.type == ContentType.MOVIE ||
+                            catalog.type == ContentType.SERIES)
+                }
                 .map { catalog -> addon to catalog }
         }
 
