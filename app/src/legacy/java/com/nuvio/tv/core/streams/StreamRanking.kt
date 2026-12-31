@@ -131,7 +131,18 @@ data class StreamRankingFacts(
         knownLanguages ?: StreamReleaseParser.languages(title)
     }
     companion object {
-        fun parse(title: String): StreamRankingFacts = StreamReleaseParser.parse(title)
+        // Facts are a pure function of the headline text, and the
+        // same headlines are re-parsed constantly (Play-time
+        // autoplay ranking, language-tap regrouping, hunt
+        // retries). Memoize like the language sets below --
+        // bounded, cleared wholesale past the cap.
+        private val factsCache = java.util.concurrent.ConcurrentHashMap<String, StreamRankingFacts>()
+        private const val FACTS_CACHE_MAX = 4096
+
+        fun parse(title: String): StreamRankingFacts {
+            if (factsCache.size > FACTS_CACHE_MAX) factsCache.clear()
+            return factsCache.computeIfAbsent(title) { StreamReleaseParser.parse(it) }
+        }
 
         // Ranking re-runs over the same pool repeatedly (autoplay,
         // desired-language retries, stream page); headline texts are

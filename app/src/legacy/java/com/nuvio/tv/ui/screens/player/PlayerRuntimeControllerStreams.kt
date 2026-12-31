@@ -1208,12 +1208,45 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             // as the last resort once the search has settled.
             var firstPick = true
             var gateRecheckDone = false
+            // Grouping cache for this hunt: ranking + tiering the
+            // whole pool is the expensive part of regrouping on
+            // every retry. Keyed by a fingerprint of the live
+            // pool's stream identities -- any arrival or
+            // replacement changes it and forces a regroup; an
+            // unchanged pool reuses the last grouping and a pure
+            // retry only filters tried streams out of it.
+            var cachedRankedPool: List<Stream>? = null
+            var cachedTiers: List<List<Stream>>? = null
+            var cachedPoolFingerprint = Int.MIN_VALUE
             val deadlineMs = System.currentTimeMillis() + 120_000L
             while (isActive && !played && System.currentTimeMillis() < deadlineMs) {
-                // Re-read the live ranked pool on every retry: results
-                // keep arriving behind the starting page and the tier
-                // order updates with them.
-                val rankedPool = desiredCandidatesFromPool(applyLanguageEviction = false)
+                // Group the live pool (direct signs, then indirect,
+                // likely, unidentified -- quality order inside each
+                // tier). Results keep arriving behind the starting
+                // page and the tiers update with them: regroup only
+                // when the pool actually changed (identity
+                // fingerprint), otherwise reuse the last grouping.
+                val poolFingerprint = _uiState.value.sourceAllStreams.fold(1) { acc, stream ->
+                    acc * 31 + System.identityHashCode(stream)
+                }
+                val rankedPool: List<Stream>
+                val tiers: List<List<Stream>>
+                val previousRankedPool = cachedRankedPool
+                val previousTiers = cachedTiers
+                if (previousRankedPool != null && previousTiers != null &&
+                    poolFingerprint == cachedPoolFingerprint
+                ) {
+                    rankedPool = previousRankedPool
+                    tiers = previousTiers
+                } else {
+                    rankedPool = desiredCandidatesFromPool(applyLanguageEviction = false)
+                    tiers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        tieredDesiredCandidatesByTier(rankedPool, selectedCode)
+                    }
+                    cachedRankedPool = rankedPool
+                    cachedTiers = tiers
+                    cachedPoolFingerprint = poolFingerprint
+                }
                 if (rankedPool.isEmpty()) {
                     if (!_uiState.value.isLoadingSourceStreams) {
                         // Same late-arrival protection: confirm the
@@ -1225,9 +1258,6 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                     }
                     delay(500L)
                     continue
-                }
-                val tiers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    tieredDesiredCandidatesByTier(rankedPool, selectedCode)
                 }
                 // Gate: likely/unidentified streams are only ever hunted
                 // when a direct or indirect sign of the selected language
@@ -1421,8 +1451,10 @@ private fun PlayerRuntimeController.desiredCandidatesFromPoolBlocking(
         preferDirectOverTorrentOnly = true
     )
     rankList.forEachIndexed { index, stream -> rankedIds[stream] = index }
-    return panelFiltered.sortedWith(compareBy<Stream> { rankedIds[it] ?: Int.MAX_VALUE }
-        .thenBy { rankList.indexOf(it) })
+    // Stable sort: streams absent from the ranked list keep their
+    // pool order behind the ranked ones. (A linear indexOf scan
+    // inside the comparator would cost O(n) per comparison.)
+    return panelFiltered.sortedWith(compareBy<Stream> { rankedIds[it] ?: Int.MAX_VALUE })
 }
 
 private fun PlayerRuntimeController.recordDetectedAudioLanguagesFromStreams(streams: List<Stream>) {
