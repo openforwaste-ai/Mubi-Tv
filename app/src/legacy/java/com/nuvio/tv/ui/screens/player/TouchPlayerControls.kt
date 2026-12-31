@@ -1595,10 +1595,10 @@ fun PortraitPlayerPanel(
     var filter by remember { mutableStateOf("") }
     var sortNewestFirst by remember { mutableStateOf(false) }
     var playerGridMode by remember { mutableStateOf(false) }
+    var episodesExpanded by remember { mutableStateOf(false) }
     // Tapping the series-name row opens the full-page cast screen
-    // (series only). The cast strip further down shows for movies
-    // and series alike; for series it sits above the episode list,
-    // so episodes and cast coexist in the panel.
+    // (series only). The cast strip shows for movies and series
+    // alike, below the episodes near the panel bottom.
     val panelIsSeries = state.currentSeason != null || state.episodes.isNotEmpty()
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
         // Episode title (large) + score/episode line
@@ -1680,9 +1680,217 @@ fun PortraitPlayerPanel(
         // Source chips
         Spacer(Modifier.height(14.dp))
         PortraitSourceChips(state, send)
-        // Cast strip: directly under the source chips, above
-        // suggestions. Movies and series both get it -- series
-        // panels keep their episode list below, nothing is replaced.
+        // Episodes first: only a few shown until "Show all", so
+        // Cast/More Like This stay reachable at the bottom even
+        // on series with hundreds of episodes.
+        // Episodes header
+        if (state.episodes.isNotEmpty()) {
+            Spacer(Modifier.height(20.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Episodes", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (state.episodes.size > 0) {
+                    Text(
+                        "${state.episodes.size}", color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            // Range dropdown (season) + filter field + sort toggle + numbers grid
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val seasonLabel = (state.episodesSelectedSeason ?: state.currentSeason)?.let { "Season $it \u25BE" } ?: "All \u25BE"
+                Box(
+                    Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2A2E))
+                        .clickable { send(PlayerEvent.OnShowEpisodesPanel) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Text(seasonLabel, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                }
+                Box(
+                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2A2E))
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = filter,
+                        onValueChange = { filter = it },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp),
+                        decorationBox = { inner ->
+                            Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                                if (filter.isEmpty()) {
+                                    Text("Filter episodes\u2026", color = Color.White.copy(alpha = 0.5f), fontSize = 15.sp)
+                                }
+                                inner()
+                            }
+                        }
+                    )
+                }
+                Box(
+                    Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2A2E))
+                        .clickable { sortNewestFirst = !sortNewestFirst }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        if (sortNewestFirst) "\u2193 Newest" else "\u2191 Oldest",
+                        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium
+                    )
+                }
+                Box(
+                    Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                        .background(if (playerGridMode) Color(0xFF3A3320) else Color(0xFF2A2A2E))
+                        .clickable { playerGridMode = !playerGridMode },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Apps, "Episode numbers grid", tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            // Episode list (filter applied locally). Rows mirror the side-panel
+            // episode list: thumbnail with S/E badge, title, air date and a
+            // two-line overview. Tap plays the episode on the current server.
+            val filtered = remember(state.episodes, filter, sortNewestFirst) {
+                val filteredBase = if (filter.isBlank()) {
+                    state.episodes
+                } else {
+                    state.episodes.filter { it.title.contains(filter, ignoreCase = true) }
+                }
+                if (sortNewestFirst) filteredBase.reversed() else filteredBase
+            }
+            val visibleEpisodes = if (episodesExpanded) filtered.take(200) else filtered.take(5)
+            if (playerGridMode) {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(76.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(visibleEpisodes, key = { "pgrid-" + it.id }) { ep ->
+                        val isCurrent = ep.id == state.currentVideoId
+                        Box(
+                            Modifier.clip(RoundedCornerShape(10.dp))
+                                .background(if (isCurrent) Color(0xFF3A3320) else Color(0xFF1C1C1F))
+                                .clickable(enabled = !isCurrent) { onEpisodeClick(ep) }
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = ep.episode?.toString() ?: "?",
+                                color = if (isCurrent) accent else Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                visibleEpisodes.forEach { ep ->
+                    val isCurrent = ep.id == state.currentVideoId
+                    val epDate = ep.released?.let { formatReleaseDate(it) }?.takeIf { it.isNotBlank() }
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isCurrent) Color(0xFF3A3320) else Color(0xFF1C1C1F))
+                            .clickable(enabled = !isCurrent) { onEpisodeClick(ep) }
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Box(
+                            Modifier.width(130.dp).height(90.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF2A2A2E))
+                        ) {
+                            val thumb = ep.thumbnail?.takeIf { it.isNotBlank() }
+                            if (thumb != null) {
+                                AsyncImage(
+                                    model = thumb,
+                                    contentDescription = ep.title,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                            val code = if (ep.season != null && ep.episode != null) {
+                                "S${ep.season} E${ep.episode}"
+                            } else {
+                                ep.episode?.let { "EP %03d".format(it) }
+                            }
+                            if (code != null) {
+                                Box(
+                                    Modifier.align(Alignment.BottomStart)
+                                        .padding(6.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color.Black.copy(alpha = 0.75f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(code, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                            if (isCurrent) {
+                                Box(
+                                    Modifier.align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.7f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Filled.PlayArrow, "Now playing", tint = accent, modifier = Modifier.size(14.dp))
+                                }
+                            }
+                        }
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(ep.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            if (epDate != null) {
+                                Text(epDate, color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp)
+                            }
+                            val epOverview = ep.overview?.takeIf { it.isNotBlank() }
+                            if (epOverview != null) {
+                                Text(
+                                    epOverview,
+                                    color = Color.White.copy(alpha = 0.75f),
+                                    fontSize = 13.sp,
+                                    maxLines = 2
+                                )
+                            }
+                            if (isCurrent) {
+                                Text("Now playing", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+            }
+            if (!episodesExpanded && filtered.size > 5) {
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF2A2A2E))
+                        .clickable { episodesExpanded = true }
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "Show all ${filtered.size} episodes",
+                        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+        // Cast strip: below the episodes, near the bottom of
+        // the panel (after the few shown episodes + Show all),
+        // so big series don't bury it under a long list.
+        // Movies and series both get it.
         run {
             val cast = remember(state.castMembers) { state.castMembers.take(12) }
             if (cast.isNotEmpty()) {
@@ -1841,194 +2049,6 @@ fun PortraitPlayerPanel(
                         }
                     }
                 }
-            }
-        }
-        // Episodes header
-        if (state.episodes.isNotEmpty()) {
-            Spacer(Modifier.height(20.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Episodes", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                if (state.episodes.size > 0) {
-                    Text(
-                        "${state.episodes.size}", color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            // Range dropdown (season) + filter field + sort toggle + numbers grid
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val seasonLabel = (state.episodesSelectedSeason ?: state.currentSeason)?.let { "Season $it \u25BE" } ?: "All \u25BE"
-                Box(
-                    Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2A2E))
-                        .clickable { send(PlayerEvent.OnShowEpisodesPanel) }
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                ) {
-                    Text(seasonLabel, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                }
-                Box(
-                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2A2E))
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                ) {
-                    androidx.compose.foundation.text.BasicTextField(
-                        value = filter,
-                        onValueChange = { filter = it },
-                        singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp),
-                        decorationBox = { inner ->
-                            Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                                if (filter.isEmpty()) {
-                                    Text("Filter episodes\u2026", color = Color.White.copy(alpha = 0.5f), fontSize = 15.sp)
-                                }
-                                inner()
-                            }
-                        }
-                    )
-                }
-                Box(
-                    Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2A2E))
-                        .clickable { sortNewestFirst = !sortNewestFirst }
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
-                ) {
-                    Text(
-                        if (sortNewestFirst) "\u2193 Newest" else "\u2191 Oldest",
-                        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium
-                    )
-                }
-                Box(
-                    Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
-                        .background(if (playerGridMode) Color(0xFF3A3320) else Color(0xFF2A2A2E))
-                        .clickable { playerGridMode = !playerGridMode },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Filled.Apps, "Episode numbers grid", tint = Color.White, modifier = Modifier.size(20.dp))
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            // Episode list (filter applied locally). Rows mirror the side-panel
-            // episode list: thumbnail with S/E badge, title, air date and a
-            // two-line overview. Tap plays the episode on the current server.
-            val filtered = remember(state.episodes, filter, sortNewestFirst) {
-                val filteredBase = if (filter.isBlank()) {
-                    state.episodes
-                } else {
-                    state.episodes.filter { it.title.contains(filter, ignoreCase = true) }
-                }
-                if (sortNewestFirst) filteredBase.reversed() else filteredBase
-            }
-            if (playerGridMode) {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(76.dp),
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(filtered, key = { "pgrid-" + it.id }) { ep ->
-                        val isCurrent = ep.id == state.currentVideoId
-                        Box(
-                            Modifier.clip(RoundedCornerShape(10.dp))
-                                .background(if (isCurrent) Color(0xFF3A3320) else Color(0xFF1C1C1F))
-                                .clickable(enabled = !isCurrent) { onEpisodeClick(ep) }
-                                .padding(vertical = 12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = ep.episode?.toString() ?: "?",
-                                color = if (isCurrent) accent else Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-            } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                filtered.take(100).forEach { ep ->
-                    val isCurrent = ep.id == state.currentVideoId
-                    val epDate = ep.released?.let { formatReleaseDate(it) }?.takeIf { it.isNotBlank() }
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isCurrent) Color(0xFF3A3320) else Color(0xFF1C1C1F))
-                            .clickable(enabled = !isCurrent) { onEpisodeClick(ep) }
-                            .padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Box(
-                            Modifier.width(130.dp).height(90.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF2A2A2E))
-                        ) {
-                            val thumb = ep.thumbnail?.takeIf { it.isNotBlank() }
-                            if (thumb != null) {
-                                AsyncImage(
-                                    model = thumb,
-                                    contentDescription = ep.title,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
-                            val code = if (ep.season != null && ep.episode != null) {
-                                "S${ep.season} E${ep.episode}"
-                            } else {
-                                ep.episode?.let { "EP %03d".format(it) }
-                            }
-                            if (code != null) {
-                                Box(
-                                    Modifier.align(Alignment.BottomStart)
-                                        .padding(6.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color.Black.copy(alpha = 0.75f))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(code, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                                }
-                            }
-                            if (isCurrent) {
-                                Box(
-                                    Modifier.align(Alignment.TopEnd)
-                                        .padding(6.dp)
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.7f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Filled.PlayArrow, "Now playing", tint = accent, modifier = Modifier.size(14.dp))
-                                }
-                            }
-                        }
-                        Column(
-                            Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(ep.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            if (epDate != null) {
-                                Text(epDate, color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp)
-                            }
-                            val epOverview = ep.overview?.takeIf { it.isNotBlank() }
-                            if (epOverview != null) {
-                                Text(
-                                    epOverview,
-                                    color = Color.White.copy(alpha = 0.75f),
-                                    fontSize = 13.sp,
-                                    maxLines = 2
-                                )
-                            }
-                            if (isCurrent) {
-                                Text("Now playing", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                            }
-                        }
-                    }
-                }
-            }
             }
         }
         if (showCastDetails) {
