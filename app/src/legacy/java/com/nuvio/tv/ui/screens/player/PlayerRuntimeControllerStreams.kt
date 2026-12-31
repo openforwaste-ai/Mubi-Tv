@@ -1547,6 +1547,15 @@ internal fun PlayerRuntimeController.switchToSourceStream(
     // user can watch which source is being tried (auto-scrolled into view).
     keepSourcesPanel: Boolean = false
 ) {
+    // A still-running resolve from an earlier switch must never land
+    // after this one: its completion would switch streams again
+    // behind the user's back (worst case after a desired-audio
+    // fallback restored the pre-tap stream, or a hunt candidate's
+    // slow resolve finishing after the hunt moved on). Resolve
+    // coroutines null this job before switching recursively, so
+    // this only ever cancels a superseded resolve.
+    debridResolveJob?.cancel()
+    debridResolveJob = null
     if (resolveUsenetForSwitch(stream, fromEpisodePanel = false)) return
     sourceStreamsScope?.cancel()
     sourceStreamsScope = null
