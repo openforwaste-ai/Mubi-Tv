@@ -1960,7 +1960,9 @@ class StreamScreenViewModel @Inject constructor(
                 unplayable::played, availableFirst, unplayable::sibling)
             if (groups == state.addonStreams) return@updateUiStateIfChanged state
             val allStreams = groups.flattenInSearchOrder()
-            val fullFiltered = state.selectedAddonFilter?.let { filter -> allStreams.filter { it.addonGroupName == filter } } ?: allStreams
+            val fullFiltered = (state.selectedAddonFilter?.let { filter -> allStreams.filter { it.addonGroupName == filter } } ?: allStreams)
+                .filterOutBelowQualitySizeFloors(isEpisode = contentType in listOf("series", "tv")).filterOutDisallowedAudioLanguages(contentLanguage)
+                .filterByStreamConstraints(streamMaxQuality, streamMaxSizeMb)
             streamFilterFullList = fullFiltered
             val pageEnd = state.filteredStreams.size.coerceAtLeast(STREAM_FILTER_PAGE_SIZE.coerceAtMost(fullFiltered.size))
                 .coerceAtMost(fullFiltered.size)

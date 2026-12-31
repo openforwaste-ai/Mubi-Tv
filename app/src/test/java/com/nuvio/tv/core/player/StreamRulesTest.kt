@@ -45,7 +45,8 @@ class StreamRulesTest {
         val second = stream("1080p", url = "https://host/b")
 
         assertEquals(1, indexOfPlayingSource(listOf(first, second), second))
-        assertEquals(0, indexOfPlayingSource(listOf(first), second))
+        // The same name with another link is not marked as playing.
+        assertEquals(-1, indexOfPlayingSource(listOf(first), second))
         assertEquals(-1, indexOfPlayingSource(listOf(first), stream("720p")))
     }
 }

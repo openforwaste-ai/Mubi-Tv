@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.core.player.matchesLaunch
 import com.nuvio.tv.data.repository.AddonEventDispatcher
 import com.nuvio.tv.data.repository.AddonPlayerAction
 import com.nuvio.tv.data.repository.AddonPlayerEventTarget
@@ -375,7 +376,10 @@ class PlayerRuntimeController(
             currentStreamAddonName = navigationArgs.addonName,
             currentStreamDescription = navigationArgs.streamDescription,
             playingSource = com.nuvio.tv.core.player.PlayingSourceMemory.last?.takeIf {
-                it.addonName == navigationArgs.addonName && (it.name ?: it.addonName) == streamName
+                it.matchesLaunch(
+                    navigationArgs.addonName, streamName, currentStreamUrl, navigationArgs.infoHash,
+                    navigationArgs.fileIdx, currentFilename, navigationArgs.streamDescription
+                )
             },
             releaseYear = year,
             contentType = contentType,

@@ -445,7 +445,7 @@ internal fun nextSourceFallbackCandidate(
                     pool = warmedPool
                 )?.let { return it }
                 select(
-                    "ANY", 0L, settings.streamAutoPlayRegex,
+                    settings.streamAutoPlayMaxQuality, settings.streamAutoPlayMaxSizeMb, settings.streamAutoPlayRegex,
                     StreamAutoPlayMode.REGEX_MATCH, StreamAutoPlaySource.ALL_SOURCES,
                     pool = warmedPool
                 )?.let { return it }
@@ -459,6 +459,11 @@ internal fun nextSourceFallbackCandidate(
         settings.streamAutoPlayRegex,
         settings.streamAutoPlayMode,
         settings.streamAutoPlaySource
+    )?.let { return it }
+    // Still within the maximum quality and size, from any source.
+    select(
+        settings.streamAutoPlayMaxQuality, settings.streamAutoPlayMaxSizeMb, "",
+        StreamAutoPlayMode.REGEX_MATCH, StreamAutoPlaySource.ALL_SOURCES
     )?.let { return it }
     // 2) Last resort: search the loaded list (All) — including the same
     // server — dropping the size cap, then the quality cap, then the

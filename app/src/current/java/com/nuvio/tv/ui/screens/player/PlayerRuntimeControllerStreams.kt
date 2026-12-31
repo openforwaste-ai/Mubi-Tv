@@ -122,7 +122,7 @@ internal fun PlayerRuntimeController.scheduleEpisodeBadgeApplication() {
             val selectedAddon = current.episodeSelectedAddonFilter
             current.copy(
                 episodeAllStreams = badgedStreams,
-                episodeFilteredStreams = withCurrentStreamIncluded(badgedStreams, badgedStreams.filterByAddon(selectedAddon))
+                episodeFilteredStreams = withCurrentStreamIncluded(badgedStreams, filterWithinAutoPlayCaps(badgedStreams.filterByAddon(selectedAddon)))
             )
         }
     }
@@ -2344,7 +2344,7 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(
                     val allStreams = addonStreams.flattenInSearchOrder()
                     val availableAddons = addonStreams.map { it.addonName }
                     val currentFilter = _uiState.value.episodeSelectedAddonFilter?.takeIf { it in availableAddons }
-                    val filteredStreams = withCurrentStreamIncluded(allStreams, allStreams.filterByAddon(currentFilter))
+                    val filteredStreams = withCurrentStreamIncluded(allStreams, filterWithinAutoPlayCaps(allStreams.filterByAddon(currentFilter)))
                     _uiState.update {
                         it.copy(
                             isLoadingEpisodeStreams = false,
@@ -2532,7 +2532,7 @@ private fun PlayerRuntimeController.replacePreparedEpisodeStream(
             val selectedAddon = state.episodeSelectedAddonFilter
             state.copy(
                 episodeAllStreams = updatedStreams,
-                episodeFilteredStreams = withCurrentStreamIncluded(updatedStreams, updatedStreams.filterByAddon(selectedAddon))
+                episodeFilteredStreams = withCurrentStreamIncluded(updatedStreams, filterWithinAutoPlayCaps(updatedStreams.filterByAddon(selectedAddon)))
             )
         }
     }

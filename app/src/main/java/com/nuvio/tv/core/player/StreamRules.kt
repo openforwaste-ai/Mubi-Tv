@@ -52,11 +52,97 @@ private fun Stream.listingIdentity(): List<Any?> = listOf(
     fileIdx ?: clientResolve?.fileIdx
 )
 
-/** Position of [playing] in [streams], or -1. Identical listings are told apart by their link. */
+private val Stream.listedHash: String?
+    get() = (infoHash ?: clientResolve?.infoHash)?.lowercase()
+
+private val Stream.listedFileIdx: Int?
+    get() = fileIdx ?: clientResolve?.fileIdx
+
+private val Stream.listedFilename: String?
+    get() = behaviorHints?.filename ?: clientResolve?.filename
+
+/**
+ * Position of [playing] in [streams], or -1. Names repeat across releases, so a listing
+ * is only marked when its link, torrent, file name or full description agrees.
+ */
 internal fun indexOfPlayingSource(streams: List<Stream>, playing: Stream): Int {
+    val url = playing.getStreamUrl()?.takeIf { it.isNotBlank() }
+    val hash = playing.listedHash
     val identity = playing.listingIdentity()
-    val matches = streams.indices.filter { streams[it].listingIdentity() == identity }
-    return matches.firstOrNull { streams[it].getStreamUrl() == playing.getStreamUrl() }
-        ?: matches.firstOrNull()
-        ?: -1
+    val same = streams.indices.filter { streams[it].listingIdentity() == identity }
+    same.firstOrNull { url != null && streams[it].getStreamUrl() == url }?.let { return it }
+    if (same.isNotEmpty() && (hash != null || !playing.description.isNullOrBlank())) return same.first()
+
+    val fromAddon = streams.indices.filter { streams[it].addonName == playing.addonName }
+    if (hash != null) {
+        fromAddon.firstOrNull {
+            val index = streams[it].listedFileIdx
+            streams[it].listedHash == hash &&
+                (index == null || playing.listedFileIdx == null || index == playing.listedFileIdx)
+        }?.let { return it }
+    }
+    if (url != null) {
+        streams.indices.firstOrNull { streams[it].getStreamUrl() == url }?.let { return it }
+    }
+    val filename = playing.listedFilename
+    if (filename != null) {
+        fromAddon.singleOrNull { streams[it].listedFilename == filename }?.let { return it }
+    }
+    if (!playing.description.isNullOrBlank()) {
+        fromAddon.singleOrNull {
+            streams[it].name == playing.name && streams[it].description == playing.description
+        }?.let { return it }
+    }
+    return -1
+}
+
+/** Whether the source last chosen is really the one the player was opened with. */
+internal fun Stream.matchesLaunch(
+    addon: String?,
+    streamName: String?,
+    url: String?,
+    hash: String?,
+    index: Int?,
+    filename: String?,
+    streamDescription: String?
+): Boolean {
+    if (addonName != addon || (name ?: addonName) != streamName) return false
+    if (hash != null || listedHash != null) {
+        return listedHash.equals(hash, ignoreCase = true) &&
+            (index == null || listedFileIdx == null || listedFileIdx == index)
+    }
+    if (getStreamUrl() == url) return true
+    val file = listedFilename
+    if (file != null && filename != null) return file == filename
+    return !streamDescription.isNullOrBlank() && description == streamDescription
+}
+
+/**
+ * The source to list as playing: the one chosen from a list, else (a saved link) one
+ * built from what the player is playing, so that the list always shows it.
+ */
+internal fun playingReference(
+    chosen: Stream?,
+    addonName: String?,
+    streamName: String?,
+    description: String?,
+    url: String?,
+    infoHash: String?,
+    fileIdx: Int?
+): Stream? {
+    if (chosen != null && chosen.addonName == addonName) return chosen
+    if (streamName.isNullOrBlank()) return null
+    return Stream(
+        name = streamName,
+        title = null,
+        description = description,
+        url = url?.takeIf { it.isNotBlank() && !it.startsWith("torrent://") },
+        ytId = null,
+        infoHash = infoHash,
+        fileIdx = fileIdx,
+        externalUrl = null,
+        behaviorHints = null,
+        addonName = addonName.orEmpty(),
+        addonLogo = null
+    )
 }
