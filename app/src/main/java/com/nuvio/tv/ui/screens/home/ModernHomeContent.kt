@@ -1039,7 +1039,6 @@ fun ModernHomeContent(
                         heroTrailerFirstFrameRendered
                 }
             }
-            com.nuvio.tv.ui.mobile.HideNavWhileTrailerPlays { isHeroTrailerPlayingFullscreenState.value }
             LaunchedEffect(isHeroTrailerPlayingFullscreenState) {
                 androidx.compose.runtime.snapshotFlow { isHeroTrailerPlayingFullscreenState.value }.collect { playing ->
                     fullscreenHeroTrailerPlaying.value = playing

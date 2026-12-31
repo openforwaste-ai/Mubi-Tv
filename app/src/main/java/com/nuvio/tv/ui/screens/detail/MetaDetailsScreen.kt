@@ -526,7 +526,13 @@ internal fun MetaDetailsScreen(
     LaunchedEffect(cinema) { viewModel.cardTrailer = cinema }
     // Only a full-screen trailer widens the card; a background one plays inside it.
     var openedByUp by remember { mutableStateOf(false) }
-    com.nuvio.tv.ui.mobile.HideNavWhileTrailerPlays { uiState.isTrailerPlaying }
+    // Phone/tablet portrait plays the trailer inside the poster area, so
+    // the navigation bar stays; only a true full-screen trailer hides it.
+    val trailerNotFullscreen = com.nuvio.tv.ui.mobile.isTouchDevice() &&
+        LocalConfiguration.current.screenHeightDp > LocalConfiguration.current.screenWidthDp
+    com.nuvio.tv.ui.mobile.HideNavWhileTrailerPlays {
+        uiState.isTrailerPlaying && !trailerNotFullscreen
+    }
     LaunchedEffect(uiState.isTrailerPlaying) {
         if (uiState.isTrailerPlaying) {
             framed = false
