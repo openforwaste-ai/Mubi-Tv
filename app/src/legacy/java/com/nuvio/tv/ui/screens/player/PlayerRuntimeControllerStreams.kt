@@ -1059,6 +1059,14 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             )
         }
         streamRepository.setLocalPluginSearchPaused(false)
+        // Was the pool already a completed search result at tap
+        // time? If yes, no signed stream can still arrive late
+        // (badges/debrid prep only rewrite existing entries), so
+        // the unavailable gate needs no re-search. If a search was
+        // still running, it gets one fresh chance below instead.
+        val poolCompleteAtTap = sourceStreamsFetchCompleted &&
+            !_uiState.value.isLoadingSourceStreams &&
+            _uiState.value.sourceAllStreams.isNotEmpty()
         loadSourceStreams(forceRefresh = false)
         recordLoadingDiagnosticEvent(
             phase = "desired_audio_search",
@@ -1147,6 +1155,45 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             }
         }
 
+        // Late-arrival protection for the unavailable verdict.
+        // The loading flag settles when the search flow ends, but
+        // a slow addon can time out and deliver nothing, a batch
+        // can land between the pool snapshot and the flag read,
+        // and the sources panel can be dismissed mid-search --
+        // all leaving a signed stream about to arrive in a pool
+        // that already looks settled. Before declaring the
+        // language unavailable, poll the LIVE pool until it is
+        // genuinely quiet: not loading, fetch finished, and the
+        // pool fingerprint unchanged for a continuous window.
+        // Cancellation propagates via the delays. Playback of the
+        // pre-tap stream is untouched meanwhile.
+        suspend fun awaitDesiredPoolQuiet(code: String): List<List<Stream>> {
+            var lastSignature = Int.MIN_VALUE
+            var quietSinceMs = System.currentTimeMillis()
+            val awaitDeadlineMs = quietSinceMs + 20_000L
+            var latestTiers: List<List<Stream>> = tieredDesiredCandidatesByTier(
+                desiredCandidatesFromPool(applyLanguageEviction = false), code
+            )
+            while (System.currentTimeMillis() < awaitDeadlineMs) {
+                delay(500L)
+                val livePool = desiredCandidatesFromPool(applyLanguageEviction = false)
+                latestTiers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    tieredDesiredCandidatesByTier(livePool, code)
+                }
+                val signature = livePool.size * 31 +
+                    livePool.fold(0) { acc, stream -> acc + desiredKey(stream).hashCode() }
+                val nowMs = System.currentTimeMillis()
+                if (signature != lastSignature) {
+                    lastSignature = signature
+                    quietSinceMs = nowMs
+                }
+                if (!_uiState.value.isLoadingSourceStreams && sourceStreamsFetchCompleted &&
+                    nowMs - quietSinceMs >= 3_000L
+                ) break
+            }
+            return latestTiers
+        }
+
         // Play from the top of the live tiered list (direct signs,
         // then indirect, likely, unidentified -- quality order inside
         // each tier) and keep retrying until a stream actually plays.
@@ -1160,6 +1207,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             // first pick (no pointless restart) but stays available
             // as the last resort once the search has settled.
             var firstPick = true
+            var gateRecheckDone = false
             val deadlineMs = System.currentTimeMillis() + 120_000L
             while (isActive && !played && System.currentTimeMillis() < deadlineMs) {
                 // Re-read the live ranked pool on every retry: results
@@ -1167,7 +1215,14 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                 // order updates with them.
                 val rankedPool = desiredCandidatesFromPool(applyLanguageEviction = false)
                 if (rankedPool.isEmpty()) {
-                    if (!_uiState.value.isLoadingSourceStreams) break
+                    if (!_uiState.value.isLoadingSourceStreams) {
+                        // Same late-arrival protection: confirm the
+                        // pool is truly quiet before giving up; a
+                        // late batch resumes the hunt.
+                        awaitDesiredPoolQuiet(selectedCode)
+                        if (_uiState.value.sourceAllStreams.isNotEmpty()) continue
+                        break
+                    }
                     delay(500L)
                     continue
                 }
@@ -1182,6 +1237,34 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                 // through streams never signed as this language.
                 val hasDirectOrIndirect = tiers[0].isNotEmpty() || tiers[1].isNotEmpty()
                 if (!hasDirectOrIndirect && !_uiState.value.isLoadingSourceStreams) {
+                    // Late-arrival protection: do not flag the
+                    // language unavailable on a pool that merely
+                    // looks settled. Confirm the live pool is
+                    // genuinely quiet first (signed streams may
+                    // still be landing); if signs appear, hunt.
+                    val settledTiers = awaitDesiredPoolQuiet(selectedCode)
+                    if (settledTiers[0].isNotEmpty() || settledTiers[1].isNotEmpty()) {
+                        continue
+                    }
+                    if (!gateRecheckDone && !poolCompleteAtTap) {
+                        // A search ran during this hunt and settled
+                        // without signs -- a slow addon may have
+                        // timed out before delivering the only
+                        // signed stream. One fresh search (its
+                        // requests are cache-warm by now) before
+                        // the verdict; never more than once per tap.
+                        gateRecheckDone = true
+                        loadSourceStreams(forceRefresh = true)
+                        val refreshedTiers = awaitDesiredPoolQuiet(selectedCode)
+                        if (refreshedTiers[0].isNotEmpty() || refreshedTiers[1].isNotEmpty()) {
+                            continue
+                        }
+                        recordLoadingDiagnosticEvent(
+                            phase = "desired_audio_gate",
+                            message = languageLabel,
+                            detail = "unavailable-after-recheck"
+                        )
+                    }
                     fallbackToStreamBeforeTap("no-direct-or-indirect-signs")
                     break
                 }
@@ -1224,7 +1307,16 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                     next = untried.firstOrNull()
                 }
                 if (next == null) {
-                    if (!_uiState.value.isLoadingSourceStreams) break
+                    if (!_uiState.value.isLoadingSourceStreams) {
+                        // Every signed candidate tried -- but a
+                        // late-arriving signed stream must get its
+                        // chance before the unavailable verdict.
+                        val settledTiers = awaitDesiredPoolQuiet(selectedCode)
+                        val hasUntriedSigned = settledTiers.flatten()
+                            .any { candidate -> desiredKey(candidate) !in tried }
+                        if (hasUntriedSigned) continue
+                        break
+                    }
                     delay(1_000L)
                     continue
                 }
