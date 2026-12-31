@@ -2424,6 +2424,8 @@ private fun MetaDetailsContent(
             PeopleSectionTab.TRAILER -> trailerSectionFocusRequester
             PeopleSectionTab.COLLECTION -> collectionSectionFocusRequester
             PeopleSectionTab.RATINGS -> ratingsGridFocusRequester
+            PeopleSectionTab.NETWORKS -> networkSectionFocusRequester
+            PeopleSectionTab.PRODUCTION -> productionSectionFocusRequester
         }
         isSeries -> seasonDownFocusRequester ?: heroPlayFocusRequester
         else -> heroPlayFocusRequester
@@ -2856,6 +2858,8 @@ private fun MetaDetailsContent(
                                     PeopleSectionTab.TRAILER -> trailerSectionFocusRequester
                                     PeopleSectionTab.COLLECTION -> collectionSectionFocusRequester
                                     PeopleSectionTab.RATINGS -> ratingsContentFocusRequester
+                                    PeopleSectionTab.NETWORKS -> networkSectionFocusRequester
+                                    PeopleSectionTab.PRODUCTION -> productionSectionFocusRequester
                                 }
                                 name == "cast_or_more_like" -> when (activePeopleTab) {
                                     PeopleSectionTab.CAST -> castSectionFocusRequester
@@ -2863,6 +2867,8 @@ private fun MetaDetailsContent(
                                     PeopleSectionTab.TRAILER -> trailerSectionFocusRequester
                                     PeopleSectionTab.COLLECTION -> collectionSectionFocusRequester
                                     PeopleSectionTab.RATINGS -> ratingsContentFocusRequester
+                                    PeopleSectionTab.NETWORKS -> networkSectionFocusRequester
+                                    PeopleSectionTab.PRODUCTION -> productionSectionFocusRequester
                                 }
                                 name == "collection_section" -> collectionSectionFocusRequester
                                 name == "trakt_comments" -> when {
