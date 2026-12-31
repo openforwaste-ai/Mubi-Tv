@@ -561,6 +561,11 @@ class PlayerRuntimeController(
     internal var sourceChipErrorDismissJob: Job? = null
     internal var sourceStreamsCacheRequestKey: String? = null
     internal var sourceStreamsFetchCompleted: Boolean = false
+    // True when the panel already settled early (5s timer) while
+    // the fetch itself is still running and late results keep
+    // landing. Distinct from sourceStreamsFetchCompleted, which
+    // means the flow truly ended (no more streams can arrive).
+    internal var sourceStreamsSettledEarly: Boolean = false
     internal var hostActivityRef: WeakReference<Activity>? = null
     internal var initialPlaybackStarted: Boolean = false
     internal var lastPlaybackDiagnosticsForReport: LastPlaybackDiagnostics =
