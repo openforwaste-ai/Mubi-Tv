@@ -300,6 +300,8 @@ class PlayerRuntimeController(
      */
     internal val sessionExcludedSourceKeys = mutableSetOf<String>()
     internal var sourceFallbackJob: Job? = null
+    /** True while the playing source is one the user chose, which nothing replaces automatically. */
+    internal var userPickedSource: Boolean = !navigationArgs.autoPlayNav
     internal var desiredAudioLanguageJob: Job? = null
     internal var sourceStartupTimeoutJob: Job? = null
     // Desired-audio hunt exclusivity. While a hunt runs (active sequence

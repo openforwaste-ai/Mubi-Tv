@@ -448,7 +448,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             // source should hand over to the next one in seconds,
             // not sit at the 20s default.
             streamAutoPlayFallbackMaxSources = maxOf(settings.streamAutoPlayFallbackMaxSources, 10)
-            streamAutoPlayFallbackStartupTimeoutSeconds = minOf(settings.streamAutoPlayFallbackStartupTimeoutSeconds, 8)
+            streamAutoPlayFallbackStartupTimeoutSeconds = settings.streamAutoPlayFallbackStartupTimeoutSeconds
             streamAutoPlayNextEpisodeEnabledSetting = settings.streamAutoPlayNextEpisodeEnabled
             streamAutoPlayTimeoutSecondsSetting = settings.streamAutoPlayTimeoutSeconds
             preloadNextEpisodeSourcesSetting = settings.preloadNextEpisodeSources

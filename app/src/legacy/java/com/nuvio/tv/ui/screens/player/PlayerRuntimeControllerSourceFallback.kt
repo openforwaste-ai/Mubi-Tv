@@ -14,29 +14,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-// Test build: a torrent start first has to fetch torrent metadata
-// before any media flows, which legitimately takes longer than the
-// few seconds a direct link needs to show its first frame. Cutting
-// torrent starts at the direct-link budget (8s there) killed
-// healthy torrents mid-metadata and burned the whole fallback
-// ladder on them, while the same streams tapped manually start
-// fine given their ~10s. Torrent starts therefore get this longer
-// first-frame budget in the test build. Direct streams keep the
-// short budget, so dead links still hand over fast.
-private const val TORRENT_STARTUP_TIMEOUT_MS = 20_000L
-
-// Test-build direct-link first-frame budgets. Healthy direct streams
-// show a first frame within a few seconds on the test device, so the
-// configured 20s budget only ever burns on dead/slow links -- times
-// several fallback sources that is the minute-long start (the
-// Ramayana case: direct after direct timing out while the warmed
-// Torrentio that starts in seconds was never reached). The primary
-// attempt keeps a little more room; retries fail over fast, and the
-// ladder's first retry is the warmed torrent, not another slow
-// direct (see the jump in nextSourceFallbackCandidate).
-private const val DIRECT_STARTUP_TIMEOUT_FIRST_MS = 12_000L
-private const val DIRECT_STARTUP_TIMEOUT_RETRY_MS = 8_000L
-
 private const val SOURCE_FALLBACK_POLL_SAFETY_COUNT = 360
 private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
 
@@ -67,32 +44,31 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
     sourceStartupTimeoutJob?.cancel()
     val url = currentStreamUrl
     sourceStartupTimeoutJob = scope.launch {
-        val timeoutSeconds = streamAutoPlayFallbackStartupTimeoutSeconds
-        val baseTimeoutMs = timeoutSeconds * 1_000L
+        val configuredMs = streamAutoPlayFallbackStartupTimeoutSeconds * 1_000L
         val startedAtMs = android.os.SystemClock.elapsedRealtime()
-        // Poll instead of one fixed delay: whether this start is a
-        // torrent start (metadata fetch first) can become true just
-        // after scheduling, when the torrent engine kicks off.
-        var effectiveTimeoutMs = baseTimeoutMs
+        var progressAtMs = startedAtMs
+        var lastProgress = startupProgressSnapshot()
+        var effectiveTimeoutMs: Long
         while (true) {
             delay(SOURCE_FALLBACK_POLL_INTERVAL_MS)
             if (hasRenderedFirstFrame || currentStreamUrl != url) return@launch
-            if (isDesiredAudioHuntDrivingSwitches()) return@launch
+            if (userPickedSource || isDesiredAudioHuntDrivingSwitches()) return@launch
             if (_uiState.value.error != null || isInBackground) return@launch
-            val isTorrentStart = _uiState.value.isTorrentStream || isTorrentStream
-            effectiveTimeoutMs = when {
-                isTorrentStart ->
-                    maxOf(baseTimeoutMs, TORRENT_STARTUP_TIMEOUT_MS)
-                // Direct links: fail over fast (see the
-                // DIRECT_STARTUP_TIMEOUT_* constants) instead of
-                // burning the full configured budget per source.
-                else -> minOf(
-                    baseTimeoutMs,
-                    if (sourceFallbackAttempts == 0) DIRECT_STARTUP_TIMEOUT_FIRST_MS
-                    else DIRECT_STARTUP_TIMEOUT_RETRY_MS
-                )
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            val progress = startupProgressSnapshot()
+            if (progress != lastProgress || _uiState.value.torrentDownloadSpeed > 0L) {
+                lastProgress = progress
+                progressAtMs = nowMs
             }
-            if (android.os.SystemClock.elapsedRealtime() - startedAtMs >= effectiveTimeoutMs) break
+            effectiveTimeoutMs = nowMs - startedAtMs
+            // Checked on every poll: a start can turn out to be a torrent just after scheduling.
+            if (SourceStartupPolicy.shouldGiveUp(
+                    elapsedMs = effectiveTimeoutMs,
+                    idleMs = nowMs - progressAtMs,
+                    isTorrent = _uiState.value.isTorrentStream || isTorrentStream,
+                    configuredMs = configuredMs
+                )
+            ) break
         }
         StreamSourceHealth.record(
             currentAddonName.orEmpty(),
@@ -123,6 +99,26 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
     }
 }
 
+/** Anything that moves while a source is still on its way to a first frame. */
+private fun PlayerRuntimeController.startupProgressSnapshot(): List<Any?> {
+    val state = _uiState.value
+    return listOf(
+        _exoPlayer?.playbackState,
+        _exoPlayer?.bufferedPosition,
+        state.loadingMessage,
+        state.torrentBufferProgress,
+        state.torrentTotalProgress
+    )
+}
+
+/** Drops every pending automatic switch: the user has just chosen a source. */
+internal fun PlayerRuntimeController.takeUserSourcePick() {
+    userPickedSource = true
+    sourceFallbackJob?.cancel()
+    sourceStartupTimeoutJob?.cancel()
+    errorRetryJob?.cancel()
+}
+
 /**
  * Starts the fallback over for a stream that replaced the playing one in place, such as the next
  * episode. Only a stream auto source selection picked falls back, [autoSelection] then holds the
@@ -134,6 +130,7 @@ internal fun PlayerRuntimeController.restartSourceFallback(
 ) {
     sourceFallbackJob?.cancel()
     desiredAudioSettledVideoId = null
+    userPickedSource = autoSelection == null
     autoSelectedSourceUrl = playbackUrl.takeIf { url ->
         autoSelection != null && url.isNotBlank() && !url.startsWith("torrent://")
     }
@@ -188,7 +185,8 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
     onExhausted: (() -> Unit)? = null
 ): Boolean {
     if (sourceFallbackJob?.isActive == true) return true
-    if (isDesiredAudioHuntDrivingSwitches()) return false
+    // A source the user chose is never replaced behind their back; its error is shown instead.
+    if (userPickedSource || isDesiredAudioHuntDrivingSwitches()) return false
     if (!force && (!streamAutoPlayFallbackActive || autoSwitchInternalPlayerOnErrorEnabled)) return false
     if (!force && hasRenderedFirstFrame && !tunneledFirstFrameAssumed) return false
     val failedUrl = currentStreamUrl
@@ -288,6 +286,13 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
                 "Source failed to start, falling back to ${playable.name ?: playable.addonName} from ${playable.addonName}"
             )
             switchToSourceStream(playable, keepSourcesPanel = true)
+            // Server, debrid and torrent sources are prepared after the call returns. This job
+            // stays active until then, so nothing else can cancel the source before it is tried.
+            while (true) {
+                val preparing = debridResolveJob?.takeIf { it.isActive } ?: break
+                preparing.join()
+            }
+            if (currentStreamUrl == failedUrl) continue
             autoSelectedSourceUrl = currentStreamUrl
             sourceFallbackTriedKeys += "url:$currentStreamUrl"
             return@launch

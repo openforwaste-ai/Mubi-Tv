@@ -216,15 +216,15 @@ internal fun PlayerRuntimeController.launchTorrentSourceStream(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start torrent stream", e)
-            _uiState.update {
-                it.copy(
-                    error = context.getString(
-                        R.string.player_error_failed_start_torrent,
-                        e.message ?: context.getString(R.string.error_unknown)
-                    ),
-                    showLoadingOverlay = false,
-                    loadingProgress = null
-                )
+            val message = context.getString(
+                R.string.player_error_failed_start_torrent,
+                e.message ?: context.getString(R.string.error_unknown)
+            )
+            // An automatically picked torrent that cannot start hands over to the next source.
+            if (!tryFallbackToNextSourceAfterError(message, force = true)) {
+                _uiState.update {
+                    it.copy(error = message, showLoadingOverlay = false, loadingProgress = null)
+                }
             }
         }
     }

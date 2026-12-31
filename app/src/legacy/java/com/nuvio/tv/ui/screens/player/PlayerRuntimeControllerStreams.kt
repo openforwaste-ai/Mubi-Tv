@@ -1069,6 +1069,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         val huntSequence = ++desiredAudioHuntSequence
         desiredAudioHuntActiveSequence = huntSequence
         desiredAudioSettledVideoId = null
+        userPickedSource = false
         // The hunt owns switching: drop any in-flight ladder step, retry
         // or usenet fallback session left over from earlier playback.
         sourceFallbackJob?.cancel()
@@ -1425,7 +1426,9 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                 switchToSourceStream(next)
                 // Wait until this stream actually starts (or errors).
                 var waits = 0
-                while (isActive && waits < 48 && !played) {
+                // 250ms per wait: 15s for a direct source, 30s for a torrent.
+                val maxWaits = if (next.isTorrent()) 120 else 60
+                while (isActive && waits < maxWaits && !played) {
                     val now = _uiState.value
                     if (now.error != null || now.sourceStreamsError != null) break
                     val switchedToNext = now.currentStreamAddonName == next.addonName &&
@@ -1441,7 +1444,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                     // move on instead of burning the full wait. All
                     // addon/plugin/server/torrent switch paths either
                     // change the identity promptly or report loading.
-                    if (waits >= 12 && !now.isLoadingSourceStreams && !switchedToNext &&
+                    if (waits >= 12 && debridResolveJob?.isActive != true && !switchedToNext &&
                         now.currentStreamAddonName == preSwitchAddon &&
                         now.currentStreamName == preSwitchName
                     ) break
@@ -1451,7 +1454,8 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                     // genuinely buffering streams (isBuffering) and
                     // resolving ones (isLoadingSourceStreams) keep theirs.
                     if (waits >= 24 && !now.isPlaying && !hasRenderedFirstFrame &&
-                        !now.isLoadingSourceStreams && !now.isBuffering
+                        !now.isLoadingSourceStreams && !now.isBuffering &&
+                        debridResolveJob?.isActive != true && !next.isTorrent()
                     ) break
                     delay(250L)
                     waits++
@@ -1835,6 +1839,9 @@ private fun PlayerRuntimeController.switchToTorrentSourceStream(
     flushPlaybackSnapshotForSwitchOrExit()
     resetLoadingOverlayForNewStream()
     releasePlayer(flushPlaybackState = false)
+    // The same placeholder a torrent launch starts with, so the startup watchdog never
+    // treats the previous stream's URL as this torrent while its metadata is fetched.
+    currentStreamUrl = "torrent://$infoHash"
     hasRetriedCurrentStreamAfter416 = false
     errorRetryCount = 0
     subtitleDisabledByPersistedPreference = false
@@ -1895,8 +1902,10 @@ private fun PlayerRuntimeController.switchToTorrentEpisodeStream(
     )
     stopTorrentStream()
     switchToEpisodeStreamCommon(stream, forcedTargetVideo, showSourceIndicator = !isAutoPlay)
+    currentStreamUrl = "torrent://$infoHash"
     // A torrent source never falls back, so the episode starts with nothing to fall back from.
     restartSourceFallback(playbackUrl = "", autoSelection = null)
+    userPickedSource = !isAutoPlay
     launchTorrentSourceStream(stream, infoHash, loadSavedProgress = true)
     persistTorrentStreamForReuse(stream)
     persistStreamRouteState(stream, isTorrent = true)
