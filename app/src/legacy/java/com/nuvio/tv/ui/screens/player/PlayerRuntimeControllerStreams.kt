@@ -1069,6 +1069,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         val huntSequence = ++desiredAudioHuntSequence
         desiredAudioHuntActiveSequence = huntSequence
         desiredAudioSettledVideoId = null
+        val pickedByUserAtTap = userPickedSource
         userPickedSource = false
         // The hunt owns switching: drop any in-flight ladder step, retry
         // or usenet fallback session left over from earlier playback.
@@ -1466,6 +1467,23 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         if (!played && !fellBack && selectedCode != null) {
             fallbackToStreamBeforeTap("exhausted")
         }
+        if (fellBack && pickedByUserAtTap) {
+            userPickedSource = true
+        } else if (fellBack) {
+            // Auto-play: the restored stream is watched like any other, so a dead one is never
+            // left on screen. One that plays is not touched.
+            while (true) {
+                val preparing = debridResolveJob?.takeIf { it.isActive } ?: break
+                preparing.join()
+            }
+            desiredAudioHuntActiveSequence = 0L
+            desiredAudioSettledVideoId = null
+            if (!hasRenderedFirstFrame) {
+                val error = _uiState.value.error
+                if (error == null) scheduleSourceStartupTimeout()
+                else tryFallbackToNextSourceAfterError(error, force = true)
+            }
+        }
         if (selectedCode == null) {
             // "Original" with no known content language: the
             // preference is saved for future plays (above), but
@@ -1765,7 +1783,10 @@ internal fun PlayerRuntimeController.switchToSourceStream(
                     playbackIdentity = stream.getEffectiveInfoHash() ?: playbackUrl
                 )
             } catch (e: Exception) {
-                _uiState.update { it.copy(error = e.message ?: context.getString(com.nuvio.tv.R.string.player_error_play_stream_failed)) }
+                val message = e.message ?: context.getString(com.nuvio.tv.R.string.player_error_play_stream_failed)
+                if (!tryFallbackToNextSourceAfterError(message, force = true)) {
+                    _uiState.update { it.copy(error = message) }
+                }
             }
         }
     } ?: run {
@@ -3669,7 +3690,7 @@ private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
     val installedAddonNames = streamAddonsFor(nextVideo.id).map { addon -> addon.displayName }.toSet()
     return resolveWithSourceFallback<Stream, Unit>(
         first = selected,
-        maxSources = maxOf(settings.streamAutoPlayFallbackMaxSources, 10),
+        maxSources = maxOf(settings.streamAutoPlayFallbackMaxSources, 30),
         resolve = { candidate ->
             // A Usenet stream is opened by the engine when it is switched to, not resolved here.
             (if (candidate.isUsenet()) candidate

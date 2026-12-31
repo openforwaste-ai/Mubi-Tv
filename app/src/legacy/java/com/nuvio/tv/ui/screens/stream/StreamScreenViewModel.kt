@@ -1234,7 +1234,25 @@ class StreamScreenViewModel @Inject constructor(
                         warmedInfoHashes = warmedInfoHashes
                     ,
                         preferDirectOverTorrentOnly = true
-                    )
+                    ) ?: allStreams
+                        .takeIf {
+                            directAutoPlayFlowEnabledForSession && allStreams.none { stream ->
+                                stream.debridCacheStatus?.state ==
+                                    com.nuvio.tv.domain.model.StreamDebridCacheState.CHECKING
+                            }
+                        }
+                        ?.let { pool ->
+                            nextSourceFallbackCandidate(
+                                streams = pool,
+                                settings = playerSettings,
+                                installedAddonNames = installedAddonOrder.toSet(),
+                                triedKeys = emptySet(),
+                                failedAddonName = null,
+                                failedInfoHash = null,
+                                originalAudioLanguage = contentLanguage,
+                                warmedInfoHashes = warmedInfoHashes
+                            )
+                        }
                 }
                 if (selectedAutoPlayStream != null) {
                     resolvedAutoPlayTarget = true
@@ -2115,9 +2133,9 @@ class StreamScreenViewModel @Inject constructor(
                 throw e
             }
         }
-        stream.serverTarget?.let { target -> return prepareServerStream(stream, target) }
+        stream.serverTarget?.let { target -> return prepareServerStream(stream, target, onDebridFailure) }
         if (stream.youTubeIdToResolve() != null) {
-            return resolveYouTubeStreamForPlayback(stream)
+            return resolveYouTubeStreamForPlayback(stream, onDebridFailure)
         }
         if (!directDebridResolver.shouldResolveToPlayableStream(stream)) {
             Log.d(TAG, "resolveStreamForPlayback: no debrid resolve needed, using direct URL")
@@ -2254,14 +2272,23 @@ class StreamScreenViewModel @Inject constructor(
             first = stream,
             // Test build: work through more candidate sources in the
             // background before giving up (ClipBox-style failover).
-            maxSources = maxOf(settings.streamAutoPlayFallbackMaxSources, 10),
+            maxSources = maxOf(settings.streamAutoPlayFallbackMaxSources, 30),
             resolve = { candidate ->
                 var failure: DebridResolveFailure? = null
                 // A Usenet source goes through the Usenet fallback, which shows its own failure.
                 val playbackInfo = if (candidate.isUsenet()) {
                     resolveStreamForPlayback(candidate, progressPercent = progressPercent)
                 } else {
-                    resolveForPlayback(candidate, saveLastLink = true) { failure = it }
+                    kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                        resolveForPlayback(candidate, saveLastLink = true) { failure = it }
+                    }.also { resolved ->
+                        if (resolved == null && failure == null) {
+                            failure = DebridResolveFailure(
+                                context.getString(R.string.player_stream_fallback_exhausted),
+                                refreshStreams = false
+                            )
+                        }
+                    }
                 }
                 when {
                     playbackInfo != null -> AutoPlayResolveAttempt.Resolved(playbackInfo)
@@ -2302,19 +2329,19 @@ class StreamScreenViewModel @Inject constructor(
         return playbackInfo
     }
 
-    private suspend fun prepareServerStream(stream: Stream, target: ServerPlaybackTarget): StreamPlaybackInfo? {
+    private suspend fun prepareServerStream(
+        stream: Stream,
+        target: ServerPlaybackTarget,
+        onFailure: (DebridResolveFailure) -> Unit
+    ): StreamPlaybackInfo? {
         val session = try {
             serverPlayback.prepare(target)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            updateUiStateIfChanged {
-                it.copy(
-                    showDirectAutoPlayOverlay = false,
-                    directAutoPlayMessage = null,
-                    playbackErrorMessage = context.getString(error.serverPlaybackMessageRes())
-                )
-            }
+            onFailure(
+                DebridResolveFailure(context.getString(error.serverPlaybackMessageRes()), refreshStreams = false)
+            )
             return null
         }
         val playbackInfo = getStreamForPlayback(stream).copy(
@@ -2339,7 +2366,10 @@ class StreamScreenViewModel @Inject constructor(
         return playbackInfo
     }
 
-    private suspend fun resolveYouTubeStreamForPlayback(stream: Stream): StreamPlaybackInfo? {
+    private suspend fun resolveYouTubeStreamForPlayback(
+        stream: Stream,
+        onFailure: (DebridResolveFailure) -> Unit
+    ): StreamPlaybackInfo? {
         Log.d(TAG, "resolveStreamForPlayback: resolving YouTube stream=${stream.name} addon=${stream.addonName}")
         val showLoadingStatus = playerSettingsDataStore.playerSettings.first().showPlayerLoadingStatus
         updateUiStateIfChanged {
@@ -2356,7 +2386,7 @@ class StreamScreenViewModel @Inject constructor(
 
         val resolved = youTubeStreamResolver.resolve(stream)
         if (resolved == null) {
-            showDirectDebridPlaybackError(context.getString(R.string.youtube_resolution_failed), refreshStreams = false)
+            onFailure(DebridResolveFailure(context.getString(R.string.youtube_resolution_failed), refreshStreams = false))
             return null
         }
         if (!_uiState.value.isDirectAutoPlayFlow) {

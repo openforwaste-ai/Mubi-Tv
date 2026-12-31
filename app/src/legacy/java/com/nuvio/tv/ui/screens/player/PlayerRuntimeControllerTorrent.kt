@@ -65,12 +65,11 @@ internal fun PlayerRuntimeController.observeTorrentState() {
                 is TorrentState.Streaming -> onTorrentStreaming(torrentState)
                 is TorrentState.Error -> {
                     Log.e(TAG, "Torrent error: ${torrentState.message}")
-                    _uiState.update {
-                        it.copy(
-                            error = context.getString(R.string.player_error_torrent, torrentState.message),
-                            showLoadingOverlay = false,
-                            torrentBufferingMessage = null
-                        )
+                    val message = context.getString(R.string.player_error_torrent, torrentState.message)
+                    if (!tryFallbackToNextSourceAfterError(message, force = true)) {
+                        _uiState.update {
+                            it.copy(error = message, showLoadingOverlay = false, torrentBufferingMessage = null)
+                        }
                     }
                 }
             }

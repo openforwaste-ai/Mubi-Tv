@@ -13,9 +13,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val SOURCE_FALLBACK_POLL_SAFETY_COUNT = 360
 private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
+private const val SOURCE_PREPARE_TIMEOUT_MS = 30_000L
 
 /**
  * True while the generic source-fallback ladder must not switch streams:
@@ -45,7 +47,7 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
     val url = currentStreamUrl
     sourceStartupTimeoutJob = scope.launch {
         val configuredMs = streamAutoPlayFallbackStartupTimeoutSeconds * 1_000L
-        val startedAtMs = android.os.SystemClock.elapsedRealtime()
+        var startedAtMs = android.os.SystemClock.elapsedRealtime()
         var progressAtMs = startedAtMs
         var lastProgress = startupProgressSnapshot()
         var effectiveTimeoutMs: Long
@@ -53,8 +55,14 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
             delay(SOURCE_FALLBACK_POLL_INTERVAL_MS)
             if (hasRenderedFirstFrame || currentStreamUrl != url) return@launch
             if (userPickedSource || isDesiredAudioHuntDrivingSwitches()) return@launch
-            if (_uiState.value.error != null || isInBackground) return@launch
+            if (_uiState.value.error != null) return@launch
             val nowMs = android.os.SystemClock.elapsedRealtime()
+            if (isInBackground) {
+                // Not counted against the source: the wait starts again on return.
+                startedAtMs = nowMs
+                progressAtMs = nowMs
+                continue
+            }
             val progress = startupProgressSnapshot()
             if (progress != lastProgress || _uiState.value.torrentDownloadSpeed > 0L) {
                 lastProgress = progress
@@ -290,7 +298,13 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
             // stays active until then, so nothing else can cancel the source before it is tried.
             while (true) {
                 val preparing = debridResolveJob?.takeIf { it.isActive } ?: break
-                preparing.join()
+                // A Usenet release downloads at its own pace; anything else that hangs is dropped.
+                if (playable.isUsenet()) {
+                    preparing.join()
+                } else if (withTimeoutOrNull(SOURCE_PREPARE_TIMEOUT_MS) { preparing.join() } == null) {
+                    preparing.cancel()
+                    _uiState.update { it.copy(isLoadingSourceStreams = false) }
+                }
             }
             if (currentStreamUrl == failedUrl) continue
             autoSelectedSourceUrl = currentStreamUrl
