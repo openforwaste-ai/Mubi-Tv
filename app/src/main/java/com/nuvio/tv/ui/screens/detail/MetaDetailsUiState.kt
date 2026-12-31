@@ -42,6 +42,8 @@ data class MetaDetailsUiState(
     val isBackgroundTrailerPlaying: Boolean = false,
     val pauseBackgroundTrailerOnScroll: Boolean = true,
     val isTrailerLoading: Boolean = false,
+    /** Trailer is buffering hidden, ahead of its autoplay time. */
+    val isTrailerPreloading: Boolean = false,
     val showTrailerControls: Boolean = false,
     val hideLogoDuringTrailer: Boolean = false,
     val isSharedTrailerOverlayVisible: Boolean = false,

@@ -23,6 +23,7 @@ class BackgroundTrailerRequest(
     val audioUrl: String?,
     val isPlaying: Boolean = true,
     val isPaused: Boolean = false,
+    val preload: Boolean = false,
     val muted: Boolean = false,
     val cropToFill: Boolean = true,
     val autoCropLetterbox: Boolean = true,
@@ -41,6 +42,7 @@ class BackgroundTrailerRequest(
         audioUrl = audioUrl,
         isPlaying = isPlaying,
         isPaused = true,
+        preload = preload,
         muted = muted,
         cropToFill = cropToFill,
         autoCropLetterbox = autoCropLetterbox,
@@ -60,6 +62,7 @@ class BackgroundTrailerRequest(
             audioUrl == other.audioUrl &&
             isPlaying == other.isPlaying &&
             isPaused == other.isPaused &&
+            preload == other.preload &&
             muted == other.muted &&
             cropToFill == other.cropToFill &&
             autoCropLetterbox == other.autoCropLetterbox &&

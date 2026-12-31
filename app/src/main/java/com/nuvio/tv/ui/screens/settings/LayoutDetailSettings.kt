@@ -93,8 +93,8 @@ internal fun LayoutDetailPageSection(
                 title = stringResource(R.string.audio_trailer_delay),
                 value = uiState.detailPageTrailerAutoplayDelaySeconds,
                 valueText = "${uiState.detailPageTrailerAutoplayDelaySeconds}s",
-                minValue = 3,
-                maxValue = 15,
+                minValue = 15,
+                maxValue = 30,
                 step = 1,
                 onValueChange = { seconds ->
                     onEvent(LayoutSettingsEvent.SetDetailPageTrailerAutoplayDelaySeconds(seconds))

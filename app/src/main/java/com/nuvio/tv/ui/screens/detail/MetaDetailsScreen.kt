@@ -1176,6 +1176,7 @@ internal fun MetaDetailsScreen(
                     trailerUrl = uiState.trailerUrl,
                     trailerAudioUrl = uiState.trailerAudioUrl,
                     isTrailerPlaying = uiState.isTrailerPlaying,
+                    isTrailerPreloading = uiState.isTrailerPreloading,
                     isBackgroundTrailerPlaying = uiState.isBackgroundTrailerPlaying,
                     pauseBackgroundTrailerOnScroll = uiState.pauseBackgroundTrailerOnScroll,
                     isTrailerPaused = isTrailerPaused,
@@ -1476,6 +1477,7 @@ private fun MetaDetailsContent(
     trailerAudioUrl: String?,
     isTrailerPlaying: Boolean,
     isBackgroundTrailerPlaying: Boolean,
+    isTrailerPreloading: Boolean = false,
     pauseBackgroundTrailerOnScroll: Boolean,
     isTrailerPaused: Boolean = false,
     showTrailerControls: Boolean,
@@ -2729,6 +2731,7 @@ private fun MetaDetailsContent(
             trailerAudioUrl = trailerAudioUrl,
             isTrailerPlaying = isTrailerPlaying,
             isBackgroundTrailerPlaying = isBackgroundTrailerPlaying,
+            isTrailerPreloading = isTrailerPreloading,
             pauseBackgroundTrailerOnScroll = pauseBackgroundTrailerOnScroll,
             isTrailerPaused = isTrailerPaused,
             showTrailerControls = showTrailerControls,
@@ -3814,6 +3817,7 @@ private fun BackdropLayer(
     trailerAudioUrl: String?,
     isTrailerPlaying: Boolean,
     isBackgroundTrailerPlaying: Boolean,
+    isTrailerPreloading: Boolean = false,
     pauseBackgroundTrailerOnScroll: Boolean,
     isTrailerPaused: Boolean = false,
     showTrailerControls: Boolean,
@@ -4136,6 +4140,21 @@ private fun BackdropLayer(
                     onFirstFrameRendered = { isTrailerRendered = true },
                     onProgressChanged = { position, duration -> latestOnTrailerProgressChanged(position, duration) },
                     onRemoteKey = { keyCode, action, repeatCount -> latestOnTrailerControlKey(keyCode, action, repeatCount) }
+                )
+            } else if (isTrailerPreloading && trailerUrl != null && !leaving) {
+                // Same bounds as playback so starting it does not animate.
+                BackgroundTrailerRequest(
+                    videoUrl = trailerUrl,
+                    audioUrl = trailerAudioUrl,
+                    isPlaying = false,
+                    preload = true,
+                    bounds = when {
+                        confinedPortrait -> classicPosterRect ?: posterCardRect
+                        cinemaConfined -> cinemaPosterRect
+                        else -> null
+                    },
+                    alpha = { 0f },
+                    onEnded = {}
                 )
             } else {
                 null

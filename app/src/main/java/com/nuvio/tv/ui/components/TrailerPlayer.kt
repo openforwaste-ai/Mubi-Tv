@@ -87,6 +87,8 @@ fun TrailerPlayer(
     trailerAudioUrl: String? = null,
     isPlaying: Boolean,
     isPaused: Boolean = false,
+    // Buffer the trailer without showing or playing it yet.
+    preload: Boolean = false,
     onEnded: () -> Unit,
     onError: () -> Unit = {},
     onFirstFrameRendered: () -> Unit = {},
@@ -169,19 +171,21 @@ fun TrailerPlayer(
         }
     }
 
-    LaunchedEffect(isPlaying, trailerUrl, trailerAudioUrl, trailerPlayer) {
+    LaunchedEffect(isPlaying, preload, trailerUrl, trailerAudioUrl, trailerPlayer) {
         val player = trailerPlayer ?: return@LaunchedEffect
         player.volume = if (muted) 0f else 1f
-        if (isPlaying && trailerUrl != null) {
-            if (resolvedPool?.isLoadedBy(ownerToken, trailerUrl) == true && player.currentMediaItem != null) {
-                player.playWhenReady = true
+        if ((isPlaying || preload) && trailerUrl != null) {
+            if (resolvedPool?.isLoadedBy(ownerToken, trailerUrl) == true && player.currentMediaItem != null &&
+                player.playerError == null
+            ) {
+                player.playWhenReady = isPlaying
                 return@LaunchedEffect
             }
             val claimedHandoff = resolvedPool?.claimHandoff(ownerToken, trailerUrl)
             if (claimedHandoff != null) {
                 letterboxZoom = claimedHandoff.letterboxZoom ?: 1f
                 letterboxZoomLocked = claimedHandoff.letterboxZoom != null
-                player.playWhenReady = true
+                player.playWhenReady = isPlaying
                 return@LaunchedEffect
             }
             hasRenderedFirstFrame = false
@@ -201,7 +205,7 @@ fun TrailerPlayer(
             player.prepare()
             resolvedPool?.onMediaLoaded(ownerToken, trailerUrl)
             lastBounds[0]?.let { resolvedPool?.onOwnerBounds(ownerToken, it) }
-            player.playWhenReady = true
+            player.playWhenReady = isPlaying
         } else {
             hasRenderedFirstFrame = false
             if (resolvedPool?.isHandoffPending() == true) return@LaunchedEffect

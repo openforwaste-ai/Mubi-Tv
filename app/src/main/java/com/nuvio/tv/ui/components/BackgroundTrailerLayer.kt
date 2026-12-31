@@ -123,6 +123,7 @@ fun BackgroundTrailerLayer(
                     trailerAudioUrl = request.audioUrl,
                     isPlaying = request.isPlaying,
                     isPaused = request.isPaused,
+                    preload = request.preload,
                     onEnded = { latestRequest.onEnded() },
                     onError = { latestRequest.onEnded() },
                     onFirstFrameRendered = {

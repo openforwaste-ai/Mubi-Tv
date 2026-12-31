@@ -84,6 +84,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -101,6 +102,15 @@ private const val TAG = "MetaDetailsViewModel"
 private const val STREAM_PREFETCH_BUDGET_MS = 60_000L
 private const val TMDB_ID_CONVERSION_TIMEOUT_MS = 5_000L
 private const val MAX_WARMED_TORRENTS_PER_TITLE = 5
+
+// Trailer timing, measured from opening the page. Streams come first:
+// the trailer is not touched before LOAD_AFTER, then waits for the
+// stream search and torrent warming to finish, up to LOAD_LATEST so it
+// can still start at PLAY_AT. Nothing is ever cancelled for it.
+private const val TRAILER_LOAD_AFTER_MS = 5_000L
+private const val TRAILER_LOAD_LATEST_MS = 12_000L
+private const val TRAILER_PLAY_AT_MS = 15_000L
+private const val TRAILER_GATE_POLL_MS = 250L
 
 /**
  * Whether pressing Back on the full-screen trailer should hand playback back to the
@@ -174,6 +184,10 @@ class MetaDetailsViewModel @Inject constructor(
         .distinctUntilChanged()
 
     private var idleTimerJob: Job? = null
+    private val pageOpenedAtMs = monotonicMs()
+    // The first autoplay counts from page open; after an interruption
+    // the full delay applies again.
+    private var trailerCountdownInterrupted = false
     private var trailerFetchJob: Job? = null
     private var streamPrefetchKey: String? = null
     private var streamPrefetchJob: Job? = null
@@ -196,7 +210,7 @@ class MetaDetailsViewModel @Inject constructor(
     private var pendingDefaultLibraryToggle: LibraryEntryInput? = null
     private var mdbListSettingsAtLoad: MDBListSettings? = null
 
-    private var trailerDelayMs = 7000L
+    private var trailerDelayMs = TRAILER_PLAY_AT_MS
     private var trailerAutoplayEnabled = false
     private var trailerPlayInBackground = false
 
@@ -459,7 +473,7 @@ class MetaDetailsViewModel @Inject constructor(
                     }
                 }
                 if (!settings.enabled) {
-                    idleTimerJob?.cancel()
+                    cancelIdleTimer()
                 }
             }
         }
@@ -3753,6 +3767,7 @@ class MetaDetailsViewModel @Inject constructor(
 
         trailerFetchJob?.cancel()
         trailerFetchJob = viewModelScope.launch {
+            awaitTrailerLoadTurn()
             _uiState.update { state ->
                 if (state.isTrailerLoading) state else state.copy(isTrailerLoading = true)
             }
@@ -3827,8 +3842,35 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
-    private fun startIdleTimer() {
+    private fun monotonicMs(): Long = System.nanoTime() / 1_000_000L
+
+    private fun sinceOpenMs(): Long = monotonicMs() - pageOpenedAtMs
+
+    private fun isStreamSystemBusy(): Boolean = streamPrefetchJob?.isActive == true
+
+    private suspend fun awaitTrailerLoadTurn() {
+        // Let the caller start the stream search before checking on it.
+        yield()
+        delay((TRAILER_LOAD_AFTER_MS - sinceOpenMs()).coerceAtLeast(0L))
+        while (isStreamSystemBusy() && sinceOpenMs() < TRAILER_LOAD_LATEST_MS) {
+            delay(TRAILER_GATE_POLL_MS)
+        }
+    }
+
+    private fun setTrailerPreloading(preloading: Boolean) {
+        _uiState.update { state ->
+            if (state.isTrailerPreloading == preloading) state
+            else state.copy(isTrailerPreloading = preloading)
+        }
+    }
+
+    private fun cancelIdleTimer() {
         idleTimerJob?.cancel()
+        setTrailerPreloading(false)
+    }
+
+    private fun startIdleTimer() {
+        cancelIdleTimer()
         if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled || trailerUrlIsExternal) return
 
         val state = _uiState.value
@@ -3839,13 +3881,27 @@ class MetaDetailsViewModel @Inject constructor(
 
         idleTimerJob = viewModelScope.launch {
             val behind = trailerPlayInBackground || cardTrailer
-            delay(if (cardTrailer) minOf(trailerDelayMs, 2_000L) else trailerDelayMs)
+            val wait = if (trailerCountdownInterrupted) {
+                trailerDelayMs
+            } else {
+                (trailerDelayMs - sinceOpenMs()).coerceAtLeast(0L)
+            }
+            val playAt = monotonicMs() + wait
+            while (monotonicMs() < playAt) {
+                // Buffer ahead (hidden) only once the streams are done:
+                // video bytes are the part that would compete with them.
+                if (!isStreamSystemBusy() && sinceOpenMs() >= TRAILER_LOAD_AFTER_MS) {
+                    setTrailerPreloading(true)
+                }
+                delay(minOf(TRAILER_GATE_POLL_MS, (playAt - monotonicMs()).coerceAtLeast(0L)))
+            }
             setTrailerPlaybackState(
                 isPlaying = !behind,
                 showControls = false,
                 hideLogo = false,
                 isBackgroundPlaying = behind
             )
+            setTrailerPreloading(false)
         }
     }
 
@@ -3863,8 +3919,9 @@ class MetaDetailsViewModel @Inject constructor(
             return
         }
 
-        idleTimerJob?.cancel()
+        cancelIdleTimer()
         isPlayButtonFocused = false
+        trailerCountdownInterrupted = true
 
         if (shouldStopAutoTrailer) {
             trailerHasPlayed = true
@@ -3877,7 +3934,8 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     private fun handleLifecyclePause() {
-        idleTimerJob?.cancel()
+        cancelIdleTimer()
+        trailerCountdownInterrupted = true
         isPlayButtonFocused = false
         dismissSharedTrailerOverlay()
         val state = _uiState.value
@@ -3894,7 +3952,7 @@ class MetaDetailsViewModel @Inject constructor(
             openExternalTrailer(state.trailerUrl)
             return
         }
-        idleTimerJob?.cancel()
+        cancelIdleTimer()
         isPlayButtonFocused = false
         setTrailerPlaybackState(
             isPlaying = true,
@@ -3904,7 +3962,7 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     fun returnToCinemaFrame() {
-        idleTimerJob?.cancel()
+        cancelIdleTimer()
         handleTrailerEnded()
     }
 
@@ -3931,7 +3989,7 @@ class MetaDetailsViewModel @Inject constructor(
         // Hand the running trailer back to the detail page without restarting it.
         trailerHasPlayed = true
         isPlayButtonFocused = false
-        idleTimerJob?.cancel()
+        cancelIdleTimer()
         setTrailerPlaybackState(
             isPlaying = false,
             showControls = false,
@@ -3964,7 +4022,7 @@ class MetaDetailsViewModel @Inject constructor(
             return
         }
 
-        idleTimerJob?.cancel()
+        cancelIdleTimer()
         isPlayButtonFocused = false
         if (_uiState.value.isTrailerPlaying || _uiState.value.isBackgroundTrailerPlaying) {
             setTrailerPlaybackState(
@@ -4077,7 +4135,7 @@ class MetaDetailsViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
-        idleTimerJob?.cancel()
+        cancelIdleTimer()
         trailerFetchJob?.cancel()
         nextToWatchJob?.cancel()
     }
