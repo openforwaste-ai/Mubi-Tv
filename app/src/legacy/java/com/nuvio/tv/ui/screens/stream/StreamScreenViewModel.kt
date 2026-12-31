@@ -2262,9 +2262,15 @@ class StreamScreenViewModel @Inject constructor(
     suspend fun resolveAutoPlayStreamForPlayback(stream: Stream, progressPercent: Double = 0.0): StreamPlaybackInfo? {
         val settings = playerSettingsDataStore.playerSettings.first()
         // Usenet keeps its own fallback to the next Usenet results.
-        if (!settings.streamAutoPlayFallbackActive || stream.isUsenet()) {
+        if (stream.isUsenet()) {
             return resolveStreamForPlayback(stream, progressPercent = progressPercent)
         }
+        // Drop anything an earlier choice left opening.
+        usenetPlayerLaunchJob?.cancel()
+        usenetPlayerLaunchJob = null
+        abandonPendingUsenetPlayback()
+        streamResolutionJob?.cancel()
+        streamResolutionJob = null
         if (!stream.isExternal()) {
             preparePlaybackForStream(progressPercent)
         }

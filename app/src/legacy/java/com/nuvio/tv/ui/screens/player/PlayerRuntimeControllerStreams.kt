@@ -1069,8 +1069,6 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         val huntSequence = ++desiredAudioHuntSequence
         desiredAudioHuntActiveSequence = huntSequence
         desiredAudioSettledVideoId = null
-        val pickedByUserAtTap = userPickedSource
-        userPickedSource = false
         // The hunt owns switching: drop any in-flight ladder step, retry
         // or usenet fallback session left over from earlier playback.
         sourceFallbackJob?.cancel()
@@ -1467,10 +1465,8 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         if (!played && !fellBack && selectedCode != null) {
             fallbackToStreamBeforeTap("exhausted")
         }
-        if (fellBack && pickedByUserAtTap) {
-            userPickedSource = true
-        } else if (fellBack) {
-            // Auto-play: the restored stream is watched like any other, so a dead one is never
+        if (fellBack) {
+            // The restored stream is watched like any other, so a dead one is never
             // left on screen. One that plays is not touched.
             while (true) {
                 val preparing = debridResolveJob?.takeIf { it.isActive } ?: break
@@ -1926,7 +1922,6 @@ private fun PlayerRuntimeController.switchToTorrentEpisodeStream(
     currentStreamUrl = "torrent://$infoHash"
     // A torrent source never falls back, so the episode starts with nothing to fall back from.
     restartSourceFallback(playbackUrl = "", autoSelection = null)
-    userPickedSource = !isAutoPlay
     launchTorrentSourceStream(stream, infoHash, loadSavedProgress = true)
     persistTorrentStreamForReuse(stream)
     persistStreamRouteState(stream, isTorrent = true)
@@ -2620,6 +2615,38 @@ internal fun PlayerRuntimeController.reloadEpisodeStreams() {
     }
 }
 
+private const val EPISODE_PREPARE_TIMEOUT_MS = 30_000L
+private const val EPISODE_PREPARE_MAX_SOURCES = 30
+
+/** Tries the next best episode source after [failed] could not be prepared. False when none is left. */
+private suspend fun PlayerRuntimeController.switchToNextEpisodeStream(
+    failed: Stream,
+    forcedTargetVideo: Video?,
+    isAutoPlay: Boolean,
+    autoSelection: SourceFallbackHandoff.TriedSources?
+): Boolean {
+    val tried = autoSelection?.keys.orEmpty() + failed.sourceFallbackKey()
+    if (tried.size > EPISODE_PREPARE_MAX_SOURCES) return false
+    val videoId = forcedTargetVideo?.id ?: currentVideoId ?: contentId ?: return false
+    val next = nextSourceFallbackCandidate(
+        streams = _uiState.value.episodeAllStreams,
+        settings = playerSettingsDataStore.playerSettings.first(),
+        installedAddonNames = streamAddonsFor(videoId).map { it.displayName }.toSet(),
+        triedKeys = tried,
+        failedAddonName = failed.addonName,
+        failedInfoHash = failed.getEffectiveInfoHash(),
+        originalAudioLanguage = contentLanguage
+    ) ?: return false
+    switchToEpisodeStream(
+        next,
+        forcedTargetVideo,
+        isAutoPlay,
+        continuingSelection = true,
+        autoSelection = SourceFallbackHandoff.TriedSources(keys = tried, attempts = tried.size)
+    )
+    return true
+}
+
 /**
  * @param autoSelection non-null when auto source selection picked [stream]: the sources it tried
  * before it, so the fallback to the next matching source goes on from them.
@@ -2644,11 +2671,11 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
         debridResolveJob?.cancel()
         _uiState.update { it.copy(isLoadingEpisodeStreams = true, episodeStreamsError = null) }
         debridResolveJob = scope.launch {
-            val prepared = prepareServerStream(stream)
+            val prepared = withTimeoutOrNull(EPISODE_PREPARE_TIMEOUT_MS) { prepareServerStream(stream) }
             debridResolveJob = null
             if (prepared != null) {
                 switchToEpisodeStream(prepared, forcedTargetVideo, isAutoPlay, autoSelection = autoSelection)
-            } else {
+            } else if (!switchToNextEpisodeStream(stream, forcedTargetVideo, isAutoPlay, autoSelection)) {
                 _uiState.update {
                     it.finishEpisodeAutoPlaySearch(showStreamPicker = true).copy(isLoadingEpisodeStreams = false)
                 }
@@ -2661,11 +2688,11 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
         debridResolveJob?.cancel()
         _uiState.update { it.copy(isLoadingEpisodeStreams = true, episodeStreamsError = null) }
         debridResolveJob = scope.launch {
-            val resolved = resolveYouTubeStream(stream)
+            val resolved = withTimeoutOrNull(EPISODE_PREPARE_TIMEOUT_MS) { resolveYouTubeStream(stream) }
             debridResolveJob = null
             if (resolved != null) {
                 switchToEpisodeStream(resolved, forcedTargetVideo, isAutoPlay, autoSelection = autoSelection)
-            } else {
+            } else if (!switchToNextEpisodeStream(stream, forcedTargetVideo, isAutoPlay, autoSelection)) {
                 _uiState.update {
                     it.finishEpisodeAutoPlaySearch(showStreamPicker = true).copy(
                         isLoadingEpisodeStreams = false,
@@ -2689,7 +2716,7 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
                 switchToEpisodeStream(resolved, forcedTargetVideo, isAutoPlay, continuingSelection = true, autoSelection = autoSelection)
             } else if (resolved != null) {
                 switchToTorrentEpisodeStream(resolved, forcedTargetVideo, isAutoPlay)
-            } else {
+            } else if (!switchToNextEpisodeStream(stream, forcedTargetVideo, isAutoPlay, autoSelection)) {
                 _uiState.update {
                     it.finishEpisodeAutoPlaySearch(showStreamPicker = true).copy(
                         isLoadingEpisodeStreams = false,
@@ -2715,6 +2742,7 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
                     switchToEpisodeStream(resolved, forcedTargetVideo, isAutoPlay, continuingSelection = true, autoSelection = autoSelection)
                 } else {
                     debridResolveJob = null
+                    if (switchToNextEpisodeStream(stream, forcedTargetVideo, isAutoPlay, autoSelection)) return@launch
                     _uiState.update {
                         it.finishEpisodeAutoPlaySearch(showStreamPicker = true).copy(
                             isLoadingEpisodeStreams = false,

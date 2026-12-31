@@ -454,6 +454,7 @@ fun StreamScreen(
     val showOverlay = uiState.showDirectAutoPlayOverlay || uiState.externalPlayerOverlayVisible
     val cinemaPage = LocalCinemaStyle.current && uiState.autoPlayDecided && !showOverlay
 
+    var selectionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val onSharedStreamSelected: (Stream) -> Unit = { stream ->
         scope.coroutineLaunch {
             val playbackInfo = viewModel.resolveStreamForPlayback(
@@ -479,8 +480,10 @@ fun StreamScreen(
         if (currentIndex >= 0) {
             focusedStreamIndex = currentIndex
         }
-        scope.coroutineLaunch {
-            val playbackInfo = viewModel.resolveStreamForPlayback(
+        // A newer choice replaces one still being opened.
+        selectionJob?.cancel()
+        selectionJob = scope.coroutineLaunch {
+            val playbackInfo = viewModel.resolveAutoPlayStreamForPlayback(
                 stream = stream,
                 progressPercent = (resumePercent?.toDouble() ?: 0.0) * 100.0
             )
@@ -493,7 +496,8 @@ fun StreamScreen(
         }
     }
     val onPlayBestStream: (List<Stream>) -> Unit = { streams ->
-        scope.coroutineLaunch {
+        selectionJob?.cancel()
+        selectionJob = scope.coroutineLaunch {
             val best = viewModel.bestStreamForPlay(streams) ?: return@coroutineLaunch
             val playbackInfo = viewModel.resolveAutoPlayStreamForPlayback(
                 stream = best,

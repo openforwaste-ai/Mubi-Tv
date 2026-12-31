@@ -287,7 +287,6 @@ class PlayerRuntimeController(
 
     /** The sources the stream screen tried before this one, so the fallback goes on from them. */
     private val sourcesTriedBeforePlayback = SourceFallbackHandoff.take(initialStreamUrl, currentStreamUrl)
-        ?.takeIf { autoSelectedSourceUrl != null }
     // Player-side budget: sources tried on the stream screen stay excluded
     // via their keys (below) but do not consume the further-source count.
     internal var sourceFallbackAttempts = 0
@@ -300,8 +299,6 @@ class PlayerRuntimeController(
      */
     internal val sessionExcludedSourceKeys = mutableSetOf<String>()
     internal var sourceFallbackJob: Job? = null
-    /** True while the playing source is one the user chose, which nothing replaces automatically. */
-    internal var userPickedSource: Boolean = !navigationArgs.autoPlayNav
     internal var desiredAudioLanguageJob: Job? = null
     internal var sourceStartupTimeoutJob: Job? = null
     // Desired-audio hunt exclusivity. While a hunt runs (active sequence

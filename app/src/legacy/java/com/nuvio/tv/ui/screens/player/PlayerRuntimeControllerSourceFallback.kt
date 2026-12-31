@@ -54,7 +54,7 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
         while (true) {
             delay(SOURCE_FALLBACK_POLL_INTERVAL_MS)
             if (hasRenderedFirstFrame || currentStreamUrl != url) return@launch
-            if (userPickedSource || isDesiredAudioHuntDrivingSwitches()) return@launch
+            if (isDesiredAudioHuntDrivingSwitches()) return@launch
             if (_uiState.value.error != null) return@launch
             val nowMs = android.os.SystemClock.elapsedRealtime()
             if (isInBackground) {
@@ -119,12 +119,45 @@ private fun PlayerRuntimeController.startupProgressSnapshot(): List<Any?> {
     )
 }
 
-/** Drops every pending automatic switch: the user has just chosen a source. */
-internal fun PlayerRuntimeController.takeUserSourcePick() {
-    userPickedSource = true
+/**
+ * The user chose [picked]: whatever was pending is dropped so nothing can override it, and it
+ * gets the first turn of a fresh fallback run that goes on by itself if it does not play.
+ */
+internal fun PlayerRuntimeController.takeUserSourcePick(picked: Stream) {
     sourceFallbackJob?.cancel()
     sourceStartupTimeoutJob?.cancel()
     errorRetryJob?.cancel()
+    sourceFallbackAttempts = 0
+    sourceFallbackTriedKeys.clear()
+    sourceFallbackTriedKeys += picked.sourceFallbackKey()
+}
+
+/** Moves on from a picked source that could not be prepared, unless the previous one still plays. */
+internal fun PlayerRuntimeController.followUserSourcePick(picked: Stream, previousUrl: String) {
+    if (debridResolveJob?.isActive != true) return
+    sourceFallbackJob = scope.launch {
+        awaitSourcePreparation(picked)
+        if (currentStreamUrl != previousUrl || hasRenderedFirstFrame) return@launch
+        sourceFallbackJob = null
+        tryFallbackToNextSourceAfterError(
+            context.getString(R.string.player_stream_error_invalid_url),
+            force = true
+        )
+    }
+}
+
+/** Server, debrid and torrent sources are prepared after the switch call returns. */
+private suspend fun PlayerRuntimeController.awaitSourcePreparation(source: Stream) {
+    while (true) {
+        val preparing = debridResolveJob?.takeIf { it.isActive } ?: break
+        // A Usenet release downloads at its own pace; anything else that hangs is dropped.
+        if (source.isUsenet()) {
+            preparing.join()
+        } else if (withTimeoutOrNull(SOURCE_PREPARE_TIMEOUT_MS) { preparing.join() } == null) {
+            preparing.cancel()
+            _uiState.update { it.copy(isLoadingSourceStreams = false) }
+        }
+    }
 }
 
 /**
@@ -138,7 +171,6 @@ internal fun PlayerRuntimeController.restartSourceFallback(
 ) {
     sourceFallbackJob?.cancel()
     desiredAudioSettledVideoId = null
-    userPickedSource = autoSelection == null
     autoSelectedSourceUrl = playbackUrl.takeIf { url ->
         autoSelection != null && url.isNotBlank() && !url.startsWith("torrent://")
     }
@@ -193,8 +225,7 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
     onExhausted: (() -> Unit)? = null
 ): Boolean {
     if (sourceFallbackJob?.isActive == true) return true
-    // A source the user chose is never replaced behind their back; its error is shown instead.
-    if (userPickedSource || isDesiredAudioHuntDrivingSwitches()) return false
+    if (isDesiredAudioHuntDrivingSwitches()) return false
     if (!force && (!streamAutoPlayFallbackActive || autoSwitchInternalPlayerOnErrorEnabled)) return false
     if (!force && hasRenderedFirstFrame && !tunneledFirstFrameAssumed) return false
     val failedUrl = currentStreamUrl
@@ -294,18 +325,8 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
                 "Source failed to start, falling back to ${playable.name ?: playable.addonName} from ${playable.addonName}"
             )
             switchToSourceStream(playable, keepSourcesPanel = true)
-            // Server, debrid and torrent sources are prepared after the call returns. This job
-            // stays active until then, so nothing else can cancel the source before it is tried.
-            while (true) {
-                val preparing = debridResolveJob?.takeIf { it.isActive } ?: break
-                // A Usenet release downloads at its own pace; anything else that hangs is dropped.
-                if (playable.isUsenet()) {
-                    preparing.join()
-                } else if (withTimeoutOrNull(SOURCE_PREPARE_TIMEOUT_MS) { preparing.join() } == null) {
-                    preparing.cancel()
-                    _uiState.update { it.copy(isLoadingSourceStreams = false) }
-                }
-            }
+            // This job stays active while it is prepared, so nothing can cancel it before it is tried.
+            awaitSourcePreparation(playable)
             if (currentStreamUrl == failedUrl) continue
             autoSelectedSourceUrl = currentStreamUrl
             sourceFallbackTriedKeys += "url:$currentStreamUrl"
