@@ -981,8 +981,8 @@ class PlayerSettingsDataStore @Inject constructor(
                 // default move to 30s (plenty for instant seek-back);
                 // customised values are untouched. Runs after the bump
                 // above, so first-launch users settle on 30s directly.
-                val backBufferReduced = prefs[migrationBackBufferReducedDoneKey] ?: false
-                if (!backBufferReduced) {
+                val backBuffer120Reduced = prefs[migrationBackBufferReducedDoneKey] ?: false
+                if (!backBuffer120Reduced) {
                     if (prefs[backBufferDurationMsKey] == 120_000) {
                         prefs[backBufferDurationMsKey] = BufferSettings.DEFAULT_BACK_BUFFER_DURATION_MS
                     }
