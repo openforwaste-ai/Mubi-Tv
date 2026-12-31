@@ -402,6 +402,12 @@ private fun EpisodeStreamsView(
                     onReload()
                 },
                 onAddonSelected = { onAddonFilterSelected(it) },
+                externalFocusRequesters = chipFocusRequesters,
+                externalOrderedNames = orderedAddonNames,
+                chipListState = chipListState,
+                onUpKey = {
+                    try { backButtonFocusRequester.requestFocus() } catch (_: Exception) {}
+                },
                 debugTag = "EpisodeSidePanel"
             )
         }
@@ -504,10 +510,24 @@ private fun EpisodeStreamsView(
                 }) { index, stream ->
                     StreamItem(
                         stream = stream,
+                        focusRequester = streamFocusRequesters.getValue(streamKeys[index]),
                         showFileSizeBadges = uiState.showFileSizeBadges,
                         showAddonLogo = uiState.showAddonLogo,
                         badgePlacement = uiState.streamBadgePlacement,
-                        onClick = { onStreamSelected(stream) }
+                        onClick = { onStreamSelected(stream) },
+                        onFocusChanged = { focused ->
+                            if (focused) {
+                                focusedStreamKey = streamKeys[index]
+                            }
+                            if (index == 0) {
+                                firstCardHasFocus = focused
+                            }
+                        },
+                        onUpKey = if (index == 0 && chipFocusRequesters.isNotEmpty()) {{
+                            val idx = if (uiState.episodeSelectedAddonFilter == null) 1
+                                      else orderedAddonNames.indexOf(uiState.episodeSelectedAddonFilter) + 2
+                            requestChipFocus(idx)
+                        }} else null
                     )
                 }
             }

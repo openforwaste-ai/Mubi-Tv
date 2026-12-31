@@ -15,6 +15,8 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import com.nuvio.tv.core.player.BitrateAwareLoadControl
+import com.nuvio.tv.core.player.preferredDesiredAudioOptions
+import com.nuvio.tv.core.player.allDesiredAudioLanguageOptions
 import com.nuvio.tv.core.player.LastPlaybackDiagnostics
 import com.nuvio.tv.core.debrid.DirectDebridResolver
 import com.nuvio.tv.core.debrid.DirectDebridStreamPreparer
@@ -54,6 +56,8 @@ import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.repository.AddonRepository
 import com.nuvio.tv.domain.repository.MetaRepository
+import com.nuvio.tv.core.network.NetworkResult
+import kotlinx.coroutines.flow.first
 import com.nuvio.tv.domain.repository.StreamRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import androidx.media3.session.MediaSession
@@ -283,17 +287,10 @@ class PlayerRuntimeController(
 
     /** The sources the stream screen tried before this one, so the fallback goes on from them. */
     private val sourcesTriedBeforePlayback = SourceFallbackHandoff.take(initialStreamUrl, currentStreamUrl)
-        ?.takeIf { autoSelectedSourceUrl != null }
     // Player-side budget: sources tried on the stream screen stay excluded
     // via their keys (below) but do not consume the further-source count.
     internal var sourceFallbackAttempts = 0
     internal val sourceFallbackTriedKeys = sourcesTriedBeforePlayback?.keys.orEmpty().toMutableSet()
-    // Release fingerprints ("fp:res|tokens|langs") of streams that failed
-    // in this fallback session, plus "addon:<name>" markers for failed
-    // direct streams: a fallback must move to a DIFFERENT source, not
-    // retry the same release mirrored through another add-on (four
-    // 20s timeouts on one release via two add-ons in a session report).
-    internal val sourceFallbackFailedFingerprints = mutableSetOf<String>()
     /**
      * Sources the user explicitly skipped with the pill dustbin, kept
      * for this player session only (prefixed with the video id so the
@@ -303,21 +300,20 @@ class PlayerRuntimeController(
     internal val sessionExcludedSourceKeys = mutableSetOf<String>()
     internal var sourceFallbackJob: Job? = null
     internal var desiredAudioLanguageJob: Job? = null
-    internal var lastDesiredAudioTapLabel: String = ""
-    internal var lastDesiredAudioTapAtElapsedMs: Long = 0L
-    // ClipBox-style desired-audio safety net: while a language switch
-    // is starting, the stream that was playing is kept here so a
-    // pre-first-frame failure rolls back to it (same position)
-    // instead of chaining into the fallback pool. Cleared when the
-    // new stream renders its first frame or any other switch starts.
-    internal var desiredRollbackStream: com.nuvio.tv.domain.model.Stream? = null
-    internal var desiredRollbackStreamKey: String? = null
-    // Proactive per-language warming (Original/Hindi/English/Marathi
-    // candidates warmed at pool load so a language tap switches to an
-    // already-metadata-ready file instead of a cold torrent).
-    internal var priorityWarmJob: Job? = null
-    internal var priorityWarmAttemptedHashes: MutableSet<String> = mutableSetOf()
     internal var sourceStartupTimeoutJob: Job? = null
+    // Desired-audio hunt exclusivity. While a hunt runs (active sequence
+    // != 0) it alone may switch streams: the generic startup/error
+    // source-fallback ladder must not race it. The sequence guard keeps
+    // a cancelled older run's finally from clearing a newer run.
+    internal var desiredAudioHuntSequence: Long = 0L
+    internal var desiredAudioHuntActiveSequence: Long = 0L
+    /**
+     * Video id for which a language-not-available verdict was given.
+     * While it matches the current video, playback stays on the
+     * restored stream: no automatic source switching until the user
+     * picks a stream, language or episode.
+     */
+    internal var desiredAudioSettledVideoId: String? = null
 
     fun getCurrentStreamUrl(): String = currentStreamUrl
     fun getCurrentHeaders(): Map<String, String> = currentHeaders
@@ -391,6 +387,37 @@ class PlayerRuntimeController(
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     init {
+        // Desired audio offers the content's original language
+        // (TMDB), Hindi, English and More (the full list) --
+        // independent of what the search pool happens to have found,
+        // so Hindi is always listed even before any Hindi stream
+        // has been detected.
+        _uiState.update {
+            it.copy(desiredAudioLanguageOptions = preferredDesiredAudioOptions(contentLanguage), allAudioLanguageOptions = allDesiredAudioLanguageOptions(contentLanguage))
+        }
+        // Some play paths arrive without the TMDB original language in
+        // their navigation args (the Desired pane then cannot tell
+        // Original from English). Fill it from meta when missing.
+        if (contentLanguage.isNullOrBlank()) {
+            val metaId = contentId?.takeIf { it.isNotBlank() }
+                ?: currentVideoId?.substringBefore(":")?.takeIf { it.isNotBlank() }
+            val metaType = contentType?.takeIf { it.isNotBlank() }
+            if (metaId != null && metaType != null) {
+                scope.launch {
+                    val language = runCatching {
+                        metaRepository.getMetaFromAllAddons(type = metaType, id = metaId)
+                            .first { it !is NetworkResult.Loading }
+                            .let { (it as? NetworkResult.Success)?.data?.language }
+                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                    if (!language.isNullOrBlank() && contentLanguage.isNullOrBlank()) {
+                        contentLanguage = language
+                        _uiState.update {
+                            it.copy(desiredAudioLanguageOptions = preferredDesiredAudioOptions(language), allAudioLanguageOptions = allDesiredAudioLanguageOptions(language))
+                        }
+                    }
+                }
+            }
+        }
         scope.launch {
             _uiState
                 .map { it.isPlaying }
@@ -546,6 +573,11 @@ class PlayerRuntimeController(
     internal var sourceChipErrorDismissJob: Job? = null
     internal var sourceStreamsCacheRequestKey: String? = null
     internal var sourceStreamsFetchCompleted: Boolean = false
+    // True when the panel already settled early (5s timer) while
+    // the fetch itself is still running and late results keep
+    // landing. Distinct from sourceStreamsFetchCompleted, which
+    // means the flow truly ended (no more streams can arrive).
+    internal var sourceStreamsSettledEarly: Boolean = false
     internal var hostActivityRef: WeakReference<Activity>? = null
     internal var initialPlaybackStarted: Boolean = false
     internal var lastPlaybackDiagnosticsForReport: LastPlaybackDiagnostics =

@@ -1,29 +1,30 @@
 package com.nuvio.tv.ui.screens.player
 
+import java.util.Locale
+
 import android.content.Intent
 import android.net.Uri
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.network.NetworkResult
-import com.nuvio.tv.core.torrent.TorrentPrefetchResult
 import android.widget.Toast
 import com.nuvio.tv.R
 import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_CODES
 import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_MULTI_LABEL
-import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_ORIGINAL_LABEL
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
+import com.nuvio.tv.core.player.tieredDesiredCandidates
+import com.nuvio.tv.core.player.tieredDesiredCandidatesByTier
 import com.nuvio.tv.core.player.audioLanguageScore
 import com.nuvio.tv.core.player.autoPlaySearchableText
-import com.nuvio.tv.core.player.Hevc10BitGate
-import com.nuvio.tv.core.player.WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB
-import com.nuvio.tv.core.player.streamSizeBytesOrNull
-import com.nuvio.tv.core.player.isTrailerOrSampleLike
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.core.streams.StreamRankingFacts
 import com.nuvio.tv.core.player.matchesAutoPlayRegex
 import com.nuvio.tv.core.player.filterByStreamConstraints
+import com.nuvio.tv.core.player.filterOutBelowQualitySizeFloors
+import com.nuvio.tv.core.player.filterOutDisallowedAudioLanguages
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_ORIGINAL_LABEL
+import com.nuvio.tv.core.player.audioLanguageLabelForCode
 import com.nuvio.tv.core.player.matchesStreamConstraints
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
@@ -32,6 +33,10 @@ import com.nuvio.tv.data.local.toTrackPreference
 import com.nuvio.tv.domain.model.AddonStreams
 import com.nuvio.tv.domain.model.flattenInSearchOrder
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.ui.screens.stream.SourceListFilters
+import com.nuvio.tv.ui.screens.stream.applySourceFilters
+import com.nuvio.tv.ui.screens.stream.cinemaSources
+import com.nuvio.tv.ui.screens.stream.isSupportAsk
 import com.nuvio.tv.domain.model.scraperIdFromPluginBingeGroup
 import com.nuvio.tv.domain.model.StreamDebridCacheState
 import com.nuvio.tv.domain.model.Video
@@ -159,7 +164,6 @@ private fun Stream.isReadyForDebridPreparation(): Boolean =
         (isDirectDebrid() || (needsLocalDebridResolve() && debridCacheStatus?.state == StreamDebridCacheState.CACHED))
 
 internal fun PlayerRuntimeController.showSourcesPanel() {
-    syncWarmedTorrentHashes()
     _uiState.update {
         it.copy(
             showSourcesPanel = true,
@@ -261,6 +265,34 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
             updateSourceChipsForFetchStart(type, vid, installedAddons)
         }
 
+        // Settle fast, land completely: the panel stops showing
+        // "searching" 5s in (once anything has arrived), but this
+        // collector keeps running -- slow addons keep their full
+        // per-addon window and late results keep merging into
+        // the pool (sources panel + language hunt) while the
+        // stream plays. Nothing in flight is cancelled early.
+        sourceStreamsSettledEarly = false
+        val settledEarly = java.util.concurrent.atomic.AtomicBoolean(false)
+        val anySuccess = java.util.concurrent.atomic.AtomicBoolean(false)
+        val settleTimerJob = launch {
+            delay(5_000L)
+            // Wait for the first arrival, and never settle in the
+            // middle of a stream switch/resolve: those paths set
+            // the loading flag themselves, and an early settle
+            // would make the desired hunt's dead-candidate checks
+            // fire while a resolve is legitimately in flight.
+            var waitedMs = 0L
+            while (waitedMs < 10_000L && (!anySuccess.get() || debridResolveJob != null)) {
+                delay(1_000L)
+                waitedMs += 1_000L
+            }
+            if (anySuccess.get() && debridResolveJob == null) {
+                settledEarly.set(true)
+                sourceStreamsSettledEarly = true
+                _uiState.update { it.copy(isLoadingSourceStreams = false) }
+            }
+        }
+
         streamRepository.getStreamsFromAllAddons(
             type = type,
             videoId = vid,
@@ -272,6 +304,7 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
         ).collect { result ->
             when (result) {
                 is NetworkResult.Success -> {
+                    anySuccess.set(true)
                     val addonStreams = StreamAutoPlaySelector.orderAddonStreams(result.data, sourceOrder, preferredServerNames)
                     val allStreams = addonStreams.flattenInSearchOrder()
                     val availableAddons = addonStreams.map { it.addonName }
@@ -305,7 +338,11 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
                         } else {
                             availableAddons
                         }
-                        val selectedAddon = it.sourceSelectedAddonFilter?.takeIf { name -> name in mergedAvailableAddons }
+                        // Never drop the user's addon filter because a
+                        // still-arriving batch has no such addon yet --
+                        // keep it so the list settles filtered (top
+                        // filter and Lang pill then compose).
+                        val selectedAddon = it.sourceSelectedAddonFilter
                         val filteredStreams = withCurrentStreamIncluded(
                             badgePreserved,
                             filterWithinAutoPlayCaps(badgePreserved.filterByAddon(selectedAddon))
@@ -317,7 +354,7 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
                             filteredStreams
                         }
                         it.copy(
-                            isLoadingSourceStreams = true,
+                            isLoadingSourceStreams = !settledEarly.get(),
                             sourceMaxSizeMb = currentPlayerSettingsForReport.streamAutoPlayMaxSizeMb,
                             sourceAllStreams = badgePreserved,
                             sourceFilteredStreams = paginatedStreams,
@@ -330,9 +367,6 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
                             sourceStreamsError = null
                         )
                     }
-                    // Warm the best candidate per priority language so
-                    // a later audio-language tap hits a ready file.
-                    warmPriorityLanguageCandidates(_uiState.value.sourceAllStreams)
                     launchSourceDebridPreparationIfNeeded(
                         launched = debridPreparationLaunched,
                         streams = allStreams,
@@ -353,10 +387,11 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
                 }
 
                 NetworkResult.Loading -> {
-                    _uiState.update { it.copy(isLoadingSourceStreams = true) }
+                    _uiState.update { it.copy(isLoadingSourceStreams = !settledEarly.get()) }
                 }
             }
         }
+        settleTimerJob.cancel()
         sourceStreamsFetchCompleted = true
         _uiState.update { it.copy(isLoadingSourceStreams = false) }
         markRemainingSourceChipsAsError()
@@ -439,6 +474,12 @@ internal fun PlayerRuntimeController.dismissSourcesPanel() {
     sourceStreamsScope?.cancel()
     sourceStreamsScope = null
     sourceStreamsJob = null
+    // The search session keeps running independently of this
+    // panel; clearing the completion flag makes the next open
+    // re-attach and merge whatever landed meanwhile instead of
+    // trusting the snapshot from when the panel was dismissed.
+    sourceStreamsFetchCompleted = false
+    sourceStreamsSettledEarly = false
     sourceChipErrorDismissJob?.cancel()
     streamRepository.setLocalPluginSearchPaused(true)
     _uiState.update {
@@ -974,308 +1015,556 @@ private fun PlayerRuntimeController.openExternalStreamInBrowser(
  * needed) and selects its matching track once tracks arrive.
  * Position is preserved by the normal source-switch path.
  */
-internal fun PlayerRuntimeController.syncWarmedTorrentHashes() {
-    val hashes = torrentService.warmedInfoHashesSnapshot()
-    if (_uiState.value.warmedTorrentHashes != hashes) {
-        _uiState.update { it.copy(warmedTorrentHashes = hashes) }
-    }
-}
 
-internal fun PlayerRuntimeController.clearDesiredAudioRollback() {
-    desiredRollbackStream = null
-    desiredRollbackStreamKey = null
-}
-
-internal fun PlayerRuntimeController.expectedRuntimeMinutesForCurrent(): Int? =
-    _uiState.value.episodes.firstOrNull { it.id == currentVideoId }?.runtime?.takeIf { it > 0 }
-
-internal fun PlayerRuntimeController.warmPriorityLanguageCandidates(pool: List<Stream>) {
-    if (pool.isEmpty()) return
-    if (priorityWarmJob?.isActive == true) return
+/**
+ * The currently playing audio language as a popup label: the selected
+ * in-file track's detected language, else the label of its language
+ * tag/name, else the original-language name, else null.
+ */
+internal fun PlayerRuntimeController.currentAudioLanguageLabel(): String? {
+    val state = _uiState.value
+    val tracks = state.serverAudioTracks.ifEmpty { state.audioTracks }
+    val selected = tracks.firstOrNull { it.index == state.selectedAudioTrackIndex }
+        ?: tracks.firstOrNull()
     val originalCode = normalizeOriginalAudioLanguageCode(contentLanguage)
-    val priorityCodes = listOfNotNull(originalCode, "hi", "en", "mr").distinct()
-    val warmed = torrentService.warmedInfoHashesSnapshot()
-    val ceilingBytes = WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB * 1024L * 1024L
-    fun langRank(stream: Stream, code: String): Int {
-        val langs = StreamRankingFacts.parse(stream.autoPlaySearchableText()).languages
+    // The Desired pane only knows Original / Hindi / English: a
+    // playing language outside those (Tamil on a Telugu film,
+    // undetermined tags, ...) lights no Desired entry, while the
+    // Available side keeps showing the file's real track names.
+    fun paneLabelForCode(code: String): String? {
+        val normalized = normalizeOriginalAudioLanguageCode(code) ?: return null
         return when {
-            code in langs -> 3
-            "multi" in langs || "dual" in langs -> 2
-            code == "en" && langs.isEmpty() -> 1
-            else -> 0
+            normalized == "hi" -> "Hindi"
+            normalized == "en" -> "English"
+            originalCode != null && normalized == originalCode ->
+                audioLanguageLabelForCode(originalCode) ?: AUTO_PLAY_AUDIO_ORIGINAL_LABEL
+            else -> null
         }
     }
-    val picks = LinkedHashMap<String, Stream>()
-    for (code in priorityCodes) {
-        val best = pool
-            .filter { stream ->
-                if (!stream.isTorrent()) return@filter false
-                val hash = stream.getEffectiveInfoHash()?.lowercase() ?: return@filter false
-                if (hash in warmed || hash in priorityWarmAttemptedHashes) return@filter false
-                // Debrid-cached files need no metadata warm.
-                if (stream.debridCacheStatus?.state == StreamDebridCacheState.CACHED) return@filter false
-                val size = stream.streamSizeBytesOrNull()
-                if (size != null && size > ceilingBytes) return@filter false
-                langRank(stream, code) > 0
-            }
-            .maxWithOrNull(
-                compareBy<Stream> { langRank(it, code) }
-                    .thenBy { if (StreamAutoPlaySelector.isBelowHd(it)) 0 else 1 }
-                    .thenBy { StreamAutoPlaySelector.torrentSeedCount(it) }
-                    .thenByDescending { it.streamSizeBytesOrNull() ?: Long.MAX_VALUE }
-            )
-        val hash = best?.getEffectiveInfoHash()?.lowercase()
-        if (best != null && hash != null) picks[hash] = best
-    }
-    if (picks.isEmpty()) return
-    priorityWarmJob = scope.launch {
-        for ((hash, candidate) in picks) {
-            if (hash in priorityWarmAttemptedHashes) continue
-            priorityWarmAttemptedHashes += hash
-            val trackers = candidate.sources
-                ?.filter { it.startsWith("tracker:") }
-                ?.map { it.removePrefix("tracker:") }
-                ?: emptyList()
-            val result = torrentService.prefetchMetadata(
-                infoHash = hash,
-                trackers = trackers,
-                titleKeys = listOfNotNull(contentId, currentVideoId)
-            )
-            // Busy-lock deferrals retry on the next pool load; real
-            // failures stay attempted for this playback session.
-            if (result == TorrentPrefetchResult.DEFERRED) {
-                priorityWarmAttemptedHashes -= hash
-            }
+    fun TrackInfo.detectedCode(): String? =
+        normalizeOriginalAudioLanguageCode(language)
+            ?: AUTO_PLAY_AUDIO_LANGUAGE_CODES.entries
+                .firstOrNull { entry -> name.contains(entry.key, ignoreCase = true) }?.value
+    val fromTrack = selected?.detectedCode()?.let { paneLabelForCode(it) }
+    if (fromTrack != null) return fromTrack
+    // Fall back to the playing stream's declared languages (first
+    // one, Multi/dual markers dropped when a specific code exists).
+    val declared = StreamRankingFacts.parse(
+        buildString {
+            append(state.currentStreamName.orEmpty()).append(' ')
+            append(state.currentStreamDescription.orEmpty())
         }
-    }
+    ).languages
+    val specific = declared.firstOrNull { it != "multi" && it != "dual" } ?: declared.firstOrNull()
+    val specificLabel = specific?.let { paneLabelForCode(it) }
+    if (specificLabel != null) return specificLabel
+    // Outside Original/Hindi/English (or unrecognised): no Desired
+    // entry is lit; the Available side shows the real track name.
+    return null
 }
 
 internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: String) {
-    // Ignore accidental double/queued taps of the same language:
-    // each accepted tap cancels the previous search, but switches
-    // already in flight must not be re-triggered by repeat taps.
-    val nowElapsedMs = android.os.SystemClock.elapsedRealtime()
-    if (languageLabel == lastDesiredAudioTapLabel &&
-        nowElapsedMs - lastDesiredAudioTapAtElapsedMs < 1_500L
-    ) {
-        return
-    }
-    lastDesiredAudioTapLabel = languageLabel
-    lastDesiredAudioTapAtElapsedMs = nowElapsedMs
     desiredAudioLanguageJob?.cancel()
     desiredAudioLanguageJob = scope.launch {
-        val isMulti = languageLabel.equals(AUTO_PLAY_AUDIO_MULTI_LABEL, ignoreCase = true)
-        val ranked = if (isMulti) {
+        val huntSequence = ++desiredAudioHuntSequence
+        desiredAudioHuntActiveSequence = huntSequence
+        desiredAudioSettledVideoId = null
+        // The hunt owns switching: drop any in-flight ladder step, retry
+        // or usenet fallback session left over from earlier playback.
+        sourceFallbackJob?.cancel()
+        errorRetryJob?.cancel()
+        cancelStreamFallback()
+        streamFallbackSession = null
+        try {
+        // Resolve the tapped entry to a language code. "Original" (or
+        // its display name, e.g. "Korean") is the content's TMDB
+        // original language; a language name maps to its code.
+        val originalCode = normalizeOriginalAudioLanguageCode(contentLanguage)
+        val selectedCode = when {
+            languageLabel.equals(AUTO_PLAY_AUDIO_ORIGINAL_LABEL, ignoreCase = true) -> originalCode
+            languageLabel.equals(AUTO_PLAY_AUDIO_MULTI_LABEL, ignoreCase = true) -> "multi"
+            else -> AUTO_PLAY_AUDIO_LANGUAGE_CODES[languageLabel]
+                ?: originalCode?.takeIf { code ->
+                    languageLabel.equals(audioLanguageLabelForCode(code), ignoreCase = true)
+                }
+        }
+        val ranked = if (selectedCode == "multi") {
             listOf(AUTO_PLAY_AUDIO_MULTI_LABEL)
         } else {
             listOf(languageLabel, AUTO_PLAY_AUDIO_MULTI_LABEL)
         }
         playerSettingsDataStore.setStreamAutoPlayAudioLanguages(ranked)
+        // Stop and show the starting-stream page immediately, exactly
+        // like a fresh play; filtering/ranking runs behind it.
         _uiState.update {
-            it.copy(showAudioOverlay = false, desiredAudioLanguages = ranked)
+            it.copy(
+                showAudioOverlay = false,
+                showLoadingOverlay = true,
+                showAllAudioLanguages = false,
+                desiredAudioLanguages = ranked
+            )
         }
-        val desiredPlayerSettings = playerSettingsDataStore.playerSettings.first()
-        // Resolve the tapped label to a language code for every
-        // label kind: named languages via the label map (case-
-        // insensitive, then the name/code normalizer), "Original"
-        // via this title's original language. Multi/Dual has no
-        // single code by design.
-        val desiredCode: String? = when {
-            languageLabel.equals(AUTO_PLAY_AUDIO_ORIGINAL_LABEL, ignoreCase = true) ->
-                normalizeOriginalAudioLanguageCode(contentLanguage)
-            else -> AUTO_PLAY_AUDIO_LANGUAGE_CODES.entries
-                .firstOrNull { it.key.equals(languageLabel, ignoreCase = true) }?.value
-                ?: normalizeOriginalAudioLanguageCode(languageLabel)
-        }
+        streamRepository.setLocalPluginSearchPaused(false)
+        loadSourceStreams(forceRefresh = false)
+        recordLoadingDiagnosticEvent(
+            phase = "desired_audio_search",
+            message = languageLabel,
+            detail = selectedCode ?: "unknown"
+        )
 
-        fun TrackInfo.matchesDesiredAudio(): Boolean =
-            (desiredCode != null &&
-                normalizeOriginalAudioLanguageCode(language) == desiredCode) ||
-                name.contains(languageLabel, ignoreCase = true)
+        // The stream (and position) playing when the language was
+        // tapped: if the hunt declares the language unavailable we
+        // fall back to exactly this, resuming at the same position.
+        val tapState = _uiState.value
+        fun findStreamBeforeTap(pool: List<Stream>): Stream? =
+            pool.firstOrNull { candidate ->
+                candidate.addonName == tapState.currentStreamAddonName &&
+                    (candidate.name ?: candidate.addonName) == tapState.currentStreamName &&
+                    candidate.getEffectiveInfoHash()
+                        .equals(tapState.currentStreamInfoHash, ignoreCase = true)
+            } ?: tapState.currentStreamUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                pool.firstOrNull { candidate -> candidate.getStreamUrl() == url }
+            }
+        // The pool may still be empty at tap time (autoplay or resume
+        // never opened the sources list), so look again at verdict time.
+        val streamAtTap = findStreamBeforeTap(tapState.sourceAllStreams)
+        val positionBeforeTap = _playbackTimeline.value.currentPosition
 
-        fun selectTrack(index: Int) {
-            if (_uiState.value.serverAudioTracks.isNotEmpty()) {
-                selectServerAudio(index)
+        // Identity of a tested stream. The pool keeps updating
+        // behind the starting page and re-ranking can resurrect a
+        // tried stream -- this key (infoHash-dominant, since the
+        // same torrent can be re-listed under another name/addon)
+        // guarantees a tested stream is never tried twice in a run.
+        fun desiredKey(stream: Stream): String {
+            val hash = stream.getEffectiveInfoHash()?.lowercase()
+            return if (!hash.isNullOrBlank()) {
+                "h:$hash"
             } else {
-                rememberAudioSelection(index)
-                selectAudioTrack(index)
+                "u:${stream.getStreamUrl()}|${stream.addonName}|${stream.name ?: stream.addonName}"
             }
         }
 
-        // Already in this file? Select its matching track and done.
-        val currentTracks = _uiState.value.serverAudioTracks.ifEmpty { _uiState.value.audioTracks }
-        val inFileMatch = currentTracks.firstOrNull { it.matchesDesiredAudio() }
-        if (inFileMatch != null) {
-            selectTrack(inFileMatch.index)
-            return@launch
-        }
-        if (isMulti && currentTracks.size >= 2) {
-            return@launch
+        fun Stream.isPlayingNow(): Boolean {
+            val state = _uiState.value
+            return addonName == state.currentStreamAddonName &&
+                (name ?: addonName) == state.currentStreamName &&
+                getEffectiveInfoHash().equals(state.currentStreamInfoHash, ignoreCase = true)
         }
 
-        // Otherwise switch to the best matching stream. Use the
-        // sources-panel pool when it is already loaded; otherwise
-        // search this title directly instead of depending on the
-        // panel loader having populated state (which is how every
-        // language tap used to end in the no-match toast).
-        var pool = _uiState.value.sourceAllStreams
-        if (pool.isEmpty()) {
-            val request = currentSourceStreamsRequest()
-            if (request != null) {
-                var searched: List<Stream> = emptyList()
-                withTimeoutOrNull(20_000L) {
-                    streamRepository.getStreamsFromAllAddons(
-                        type = request.type,
-                        videoId = request.videoId,
-                        season = request.season,
-                        episode = request.episode,
-                        forceRefresh = false,
-                        priorityBingeGroup = null,
-                        contentId = contentId ?: request.videoId
-                    ).collect { result ->
-                        if (result is NetworkResult.Success) {
-                            searched = result.data.flatMap { it.streams }
+        var fellBack = false
+
+        // Language unavailable (no direct/indirect signs in the settled
+        // pool, or every signed candidate failed): say so for this title
+        // and fall back to the stream that was playing when the language
+        // was tapped, resuming at the tap position. If that stream is
+        // still the one playing (nothing was ever switched away), the
+        // toast is all that happens -- playback is never restarted.
+        fun fallbackToStreamBeforeTap(reason: String) {
+            fellBack = true
+            // Verdict given: from here on nothing switches by itself.
+            desiredAudioSettledVideoId = currentVideoId.orEmpty()
+            recordLoadingDiagnosticEvent(
+                phase = "desired_audio_fallback",
+                message = languageLabel,
+                detail = reason
+            )
+            val title = _uiState.value.title.takeIf { it.isNotBlank() }
+                ?: _uiState.value.contentName
+                ?: languageLabel
+            Toast.makeText(
+                context,
+                context.getString(R.string.audio_desired_not_available, title),
+                Toast.LENGTH_LONG
+            ).show()
+            val stream = streamAtTap
+                ?: findStreamBeforeTap(_uiState.value.sourceAllStreams)
+                ?: return
+            val state = _uiState.value
+            val stillPlayingBeforeTap = state.isPlaying &&
+                stream.addonName == state.currentStreamAddonName &&
+                (stream.name ?: stream.addonName) == state.currentStreamName &&
+                stream.getEffectiveInfoHash()
+                    .equals(state.currentStreamInfoHash, ignoreCase = true)
+            if (stillPlayingBeforeTap) return
+            cancelStreamFallback()
+            hasRenderedFirstFrame = false
+            _uiState.update { it.copy(error = null, sourceStreamsError = null) }
+            switchToSourceStream(stream)
+            if (positionBeforeTap > 0L) {
+                launch {
+                    var waits = 0
+                    while (isActive && waits < 48 && !hasRenderedFirstFrame) {
+                        delay(250L)
+                        waits++
+                    }
+                    if (isActive && hasRenderedFirstFrame) {
+                        seekPlaybackTo(positionBeforeTap)
+                    }
+                }
+            }
+        }
+
+        // Late-arrival protection for the unavailable verdict.
+        // The loading flag settles when the search flow ends, but
+        // a slow addon can time out and deliver nothing, a batch
+        // can land between the pool snapshot and the flag read,
+        // and the sources panel can be dismissed mid-search --
+        // all leaving a signed stream about to arrive in a pool
+        // that already looks settled. Before declaring the
+        // language unavailable, poll the LIVE pool until it is
+        // genuinely quiet: not loading, fetch finished, and the
+        // pool fingerprint unchanged for a continuous window.
+        // Cancellation propagates via the delays. Playback of the
+        // pre-tap stream is untouched meanwhile.
+        suspend fun awaitDesiredPoolQuiet(code: String): List<List<Stream>> {
+            var lastSignature = _uiState.value.sourceAllStreams.fold(1L) { acc, stream ->
+                acc * 31 + System.identityHashCode(stream)
+            }
+            var quietSinceMs = System.currentTimeMillis()
+            val awaitDeadlineMs = quietSinceMs + 20_000L
+            var latestTiers: List<List<Stream>> = tieredDesiredCandidatesByTier(
+                desiredCandidatesFromPool(applyLanguageEviction = false), code
+            )
+            while (System.currentTimeMillis() < awaitDeadlineMs) {
+                delay(500L)
+                val nowMs = System.currentTimeMillis()
+                val poolFingerprint = _uiState.value.sourceAllStreams.fold(1L) { acc, stream ->
+                    acc * 31 + System.identityHashCode(stream)
+                }
+                if (poolFingerprint != lastSignature) {
+                    // Pool changed since the last look: regroup.
+                    // Polls over an unchanged pool skip the full
+                    // ranking/tiering work entirely.
+                    lastSignature = poolFingerprint
+                    quietSinceMs = nowMs
+                    val livePool = desiredCandidatesFromPool(applyLanguageEviction = false)
+                    latestTiers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        tieredDesiredCandidatesByTier(livePool, code)
+                    }
+                }
+                if (!_uiState.value.isLoadingSourceStreams &&
+                    (sourceStreamsFetchCompleted || sourceStreamsSettledEarly) &&
+                    nowMs - quietSinceMs >= 3_000L
+                ) break
+            }
+            return latestTiers
+        }
+
+        // Play from the top of the live tiered list (direct signs,
+        // then indirect, likely, unidentified -- quality order inside
+        // each tier) and keep retrying until a stream actually plays.
+        // Once it plays we stop: no checking or monitoring of the
+        // audio inside afterwards.
+        var played = false
+        if (selectedCode != null) {
+            val tried = mutableSetOf<String>()
+            val prefetched = mutableSetOf<String>()
+            // The stream playing at tap time is skipped for the
+            // first pick (no pointless restart) but stays available
+            // as the last resort once the search has settled.
+            var firstPick = true
+            var gateRecheckDone = false
+            // Grouping cache for this hunt: ranking + tiering the
+            // whole pool is the expensive part of regrouping on
+            // every retry. Keyed by a fingerprint of the live
+            // pool's stream identities -- any arrival or
+            // replacement changes it and forces a regroup; an
+            // unchanged pool reuses the last grouping and a pure
+            // retry only filters tried streams out of it.
+            var cachedRankedPool: List<Stream>? = null
+            var cachedTiers: List<List<Stream>>? = null
+            var cachedPoolFingerprint = Long.MIN_VALUE
+            val deadlineMs = System.currentTimeMillis() + 120_000L
+            while (isActive && !played && System.currentTimeMillis() < deadlineMs) {
+                // Group the live pool (direct signs, then indirect,
+                // likely, unidentified -- quality order inside each
+                // tier). Results keep arriving behind the starting
+                // page and the tiers update with them: regroup only
+                // when the pool actually changed (identity
+                // fingerprint), otherwise reuse the last grouping.
+                val poolFingerprint = _uiState.value.sourceAllStreams.fold(1L) { acc, stream ->
+                    acc * 31 + System.identityHashCode(stream)
+                }
+                val rankedPool: List<Stream>
+                val tiers: List<List<Stream>>
+                val previousRankedPool = cachedRankedPool
+                val previousTiers = cachedTiers
+                if (previousRankedPool != null && previousTiers != null &&
+                    poolFingerprint == cachedPoolFingerprint
+                ) {
+                    rankedPool = previousRankedPool
+                    tiers = previousTiers
+                } else {
+                    rankedPool = desiredCandidatesFromPool(applyLanguageEviction = false)
+                    tiers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        tieredDesiredCandidatesByTier(rankedPool, selectedCode)
+                    }
+                    cachedRankedPool = rankedPool
+                    cachedTiers = tiers
+                    cachedPoolFingerprint = poolFingerprint
+                }
+                if (rankedPool.isEmpty()) {
+                    if (!_uiState.value.isLoadingSourceStreams) {
+                        // Same late-arrival protection: confirm the
+                        // pool is truly quiet before giving up; a
+                        // late batch resumes the hunt.
+                        awaitDesiredPoolQuiet(selectedCode)
+                        if (_uiState.value.sourceAllStreams.isNotEmpty()) continue
+                        break
+                    }
+                    delay(500L)
+                    continue
+                }
+                // Gate: likely/unidentified streams are only ever hunted
+                // when a direct or indirect sign of the selected language
+                // exists somewhere in the pool. If the search has settled
+                // without either, the language is not available for this
+                // title -- say so and fall back instead of flipping
+                // through streams never signed as this language.
+                val hasDirectOrIndirect = tiers[0].isNotEmpty() || tiers[1].isNotEmpty()
+                if (!hasDirectOrIndirect && !_uiState.value.isLoadingSourceStreams) {
+                    // Late-arrival protection: do not flag the
+                    // language unavailable on a pool that merely
+                    // looks settled. Confirm the live pool is
+                    // genuinely quiet first (signed streams may
+                    // still be landing); if signs appear, hunt.
+                    val settledTiers = awaitDesiredPoolQuiet(selectedCode)
+                    if (settledTiers[0].isNotEmpty() || settledTiers[1].isNotEmpty()) {
+                        continue
+                    }
+                    if (!gateRecheckDone) {
+                        // Before the verdict, one fresh search --
+                        // always. A settled pool is not proof of a
+                        // complete pool: a slow addon may have timed
+                        // out at the deadline during the original
+                        // search and never delivered the only signed
+                        // stream. Its request is cache-warm by now,
+                        // so the retry usually lands fast. Exactly
+                        // once per tap, and only on this unavailable
+                        // path -- available languages never reach here.
+                        gateRecheckDone = true
+                        loadSourceStreams(forceRefresh = true)
+                        val refreshedTiers = awaitDesiredPoolQuiet(selectedCode)
+                        if (refreshedTiers[0].isNotEmpty() || refreshedTiers[1].isNotEmpty()) {
+                            continue
+                        }
+                        recordLoadingDiagnosticEvent(
+                            phase = "desired_audio_gate",
+                            message = languageLabel,
+                            detail = "unavailable-after-recheck"
+                        )
+                    }
+                    fallbackToStreamBeforeTap("no-direct-or-indirect-signs")
+                    break
+                }
+                val candidates = if (hasDirectOrIndirect) tiers.flatten() else emptyList()
+                // Warm the engines of the first few leading
+                // candidates while filtering continues, so their
+                // turn comes faster: torrent metadata only (the
+                // service serialises, times out and dedupes
+                // internally), top 3 untried at a time, capped per
+                // run. Children of this job -- they stop the moment
+                // a stream plays or a newer tap supersedes the run,
+                // and the set resets on the next run.
+                candidates.take(3).forEach { candidate ->
+                    val key = desiredKey(candidate)
+                    if (key !in prefetched && key !in tried &&
+                        prefetched.size < 8 && candidate.isTorrent()
+                    ) {
+                        prefetched += key
+                        launch {
+                            try {
+                                candidate.getEffectiveInfoHash()?.let { hash ->
+                                    torrentService.prefetchMetadata(
+                                        infoHash = hash,
+                                        titleKeys = listOfNotNull(contentId, currentVideoId)
+                                    )
+                                }
+                            } catch (error: kotlinx.coroutines.CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                // Warming is best-effort only.
+                            }
                         }
                     }
                 }
-                pool = searched
-                warmPriorityLanguageCandidates(pool)
+                val untried = candidates.filter { candidate -> desiredKey(candidate) !in tried }
+                var next = untried.firstOrNull { candidate ->
+                    !(firstPick && candidate.isPlayingNow())
+                }
+                if (next == null && firstPick && !_uiState.value.isLoadingSourceStreams) {
+                    next = untried.firstOrNull()
+                }
+                if (next == null) {
+                    if (!_uiState.value.isLoadingSourceStreams) {
+                        // Every signed candidate tried -- but a
+                        // late-arriving signed stream must get its
+                        // chance before the unavailable verdict.
+                        val settledTiers = awaitDesiredPoolQuiet(selectedCode)
+                        val hasUntriedSigned = settledTiers.flatten()
+                            .any { candidate -> desiredKey(candidate) !in tried }
+                        if (hasUntriedSigned) continue
+                        break
+                    }
+                    delay(1_000L)
+                    continue
+                }
+                tried += desiredKey(next)
+                firstPick = false
+                cancelStreamFallback()
+                hasRenderedFirstFrame = false
+                val preSwitchAddon = _uiState.value.currentStreamAddonName
+                val preSwitchName = _uiState.value.currentStreamName
+                recordLoadingDiagnosticEvent(
+                    phase = "desired_audio_try",
+                    message = languageLabel,
+                    detail = next.addonName
+                )
+                // A previous candidate's error must not fail this one.
+                _uiState.update { it.copy(error = null, sourceStreamsError = null) }
+                switchToSourceStream(next)
+                // Wait until this stream actually starts (or errors).
+                var waits = 0
+                // 250ms per wait: 15s for a direct source, 30s for a torrent.
+                val maxWaits = if (next.isTorrent()) 120 else 60
+                while (isActive && waits < maxWaits && !played) {
+                    val now = _uiState.value
+                    if (now.error != null || now.sourceStreamsError != null) break
+                    val switchedToNext = now.currentStreamAddonName == next.addonName &&
+                        now.currentStreamName == (next.name ?: next.addonName)
+                    if (now.isPlaying && (hasRenderedFirstFrame || (switchedToNext && waits >= 8))) {
+                        played = true
+                    }
+                    // Exotic switch paths (usenet handled elsewhere,
+                    // external-browser streams, ...) return without
+                    // ever taking over playback: if the playing
+                    // identity never changes and nothing is loading,
+                    // this candidate will not play on this path --
+                    // move on instead of burning the full wait. All
+                    // addon/plugin/server/torrent switch paths either
+                    // change the identity promptly or report loading.
+                    if (waits >= 12 && debridResolveJob?.isActive != true && !switchedToNext &&
+                        now.currentStreamAddonName == preSwitchAddon &&
+                        now.currentStreamName == preSwitchName
+                    ) break
+                    // Dead-but-silent candidates (hanging CDN, endless
+                    // buffering with no first frame and nothing loading)
+                    // fail fast at ~6s instead of burning the full wait;
+                    // genuinely buffering streams (isBuffering) and
+                    // resolving ones (isLoadingSourceStreams) keep theirs.
+                    if (waits >= 24 && !now.isPlaying && !hasRenderedFirstFrame &&
+                        !now.isLoadingSourceStreams && !now.isBuffering &&
+                        debridResolveJob?.isActive != true && !next.isTorrent()
+                    ) break
+                    delay(250L)
+                    waits++
+                }
             }
         }
-        val stateNow = _uiState.value
-        fun Stream.isCurrentStream(): Boolean =
-            addonName == stateNow.currentStreamAddonName &&
-                (name ?: addonName) == stateNow.currentStreamName &&
-                getEffectiveInfoHash().equals(stateNow.currentStreamInfoHash, ignoreCase = true)
-        // Only streams that actually carry the desired audio
-        // count. Untagged streams count as English: most files
-        // never label their (English) audio in the name. Caps and
-        // tiers are applied when picking below.
-        val matching = pool.filter { stream ->
-            if (stream.isCurrentStream() ||
-                stream.sourceFallbackKey() in sourceFallbackTriedKeys
-            ) {
-                false
-            } else {
-                val searchableText = stream.autoPlaySearchableText()
-                val languages = StreamRankingFacts.parse(searchableText).languages
-                audioLanguageScore(languages, ranked, contentLanguage) > 0 ||
-                    (desiredCode != null && desiredCode in languages) ||
-                    (desiredCode == "en" && languages.isEmpty()) ||
-                    (isMulti && languages.size >= 2) ||
-                    (!languageLabel.equals(AUTO_PLAY_AUDIO_ORIGINAL_LABEL, ignoreCase = true) &&
-                        searchableText.contains(languageLabel, ignoreCase = true))
+        _uiState.update { it.copy(showLoadingOverlay = false) }
+        if (!played && !fellBack && selectedCode != null) {
+            fallbackToStreamBeforeTap("exhausted")
+        }
+        if (fellBack) {
+            // The restored stream is watched like any other, so a dead one is never
+            // left on screen. One that plays is not touched.
+            while (true) {
+                val preparing = debridResolveJob?.takeIf { it.isActive } ?: break
+                preparing.join()
+            }
+            desiredAudioHuntActiveSequence = 0L
+            desiredAudioSettledVideoId = null
+            if (!hasRenderedFirstFrame) {
+                val error = _uiState.value.error
+                if (error == null) scheduleSourceStartupTimeout()
+                else tryFallbackToNextSourceAfterError(error, force = true)
             }
         }
-        // Pick like the sources-panel language filter: from the
-        // already-loaded pool, playable kinds first -- a warmed
-        // torrent (metadata already paid), then directs (no
-        // metadata wait), then cold torrents (ceilinged, metadata
-        // still to fetch). Within a tier: same server as the
-        // playing stream first, then the selector ranking inside
-        // the user's caps (size cap relaxed only as a last step).
-        // The quality cap always applies, and session-dead sources
-        // are already excluded above -- a language tap must never
-        // replay a link that just failed or jump to a giant cold
-        // torrent (a 9.7 GB uncapped pick burned 20s+20s in a
-        // session report).
-        val warmedHashes = torrentService.warmedInfoHashesSnapshot()
-        fun Stream.isWarmedTorrentNow(): Boolean =
-            getEffectiveInfoHash()?.lowercase() in warmedHashes
-        fun Stream.withinTorrentCeiling(): Boolean =
-            streamSizeBytesOrNull()?.let { size ->
-                size <= WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB * 1024L * 1024L
-            } ?: true
-        val desiredTiers = listOf(
-            // Debrid-cached first: provider-held file, CDN start.
-            matching.filter { it.debridCacheStatus?.state == StreamDebridCacheState.CACHED },
-            // The warmed tier is ceilinged too: a warmed 43 GB torrent
-            // is still a 43 GB file to pull (sparse peers, stalls) --
-            // its metadata being paid does not make it a fast start.
-            matching.filter { it.isWarmedTorrentNow() && it.withinTorrentCeiling() },
-            matching.filter { !it.isTorrent() },
-            matching.filter { stream ->
-                stream.streamSizeBytesOrNull()?.let { size ->
-                    size <= WARMED_TORRENT_SIZE_EXEMPTION_CEILING_MB * 1024L * 1024L
-                } ?: true
-            }
-        )
-        fun pickDesiredFrom(candidates: List<Stream>): Stream? {
-            if (candidates.isEmpty()) return null
-            val sameAddon = candidates.filter {
-                it.addonName == stateNow.currentStreamAddonName
-            }
-            val ordered = sameAddon.ifEmpty { candidates }
-            return StreamAutoPlaySelector.selectAutoPlayStream(
-                streams = ordered,
-                mode = StreamAutoPlayMode.REGEX_MATCH,
-                regexPattern = "",
-                source = StreamAutoPlaySource.ALL_SOURCES,
-                installedAddonNames = emptySet(),
-                selectedAddons = emptySet(),
-                selectedPlugins = emptySet(),
-                maxQuality = desiredPlayerSettings.streamAutoPlayMaxQuality,
-                maxSizeMb = desiredPlayerSettings.streamAutoPlayMaxSizeMb,
-                audioLanguages = ranked,
-                originalAudioLanguage = contentLanguage,
-                warmedInfoHashes = warmedHashes,
-                expectedRuntimeMinutes = expectedRuntimeMinutesForCurrent()
-            ) ?: StreamAutoPlaySelector.selectAutoPlayStream(
-                streams = ordered,
-                mode = StreamAutoPlayMode.REGEX_MATCH,
-                regexPattern = "",
-                source = StreamAutoPlaySource.ALL_SOURCES,
-                installedAddonNames = emptySet(),
-                selectedAddons = emptySet(),
-                selectedPlugins = emptySet(),
-                maxQuality = desiredPlayerSettings.streamAutoPlayMaxQuality,
-                maxSizeMb = 0L,
-                audioLanguages = ranked,
-                originalAudioLanguage = contentLanguage,
-                warmedInfoHashes = warmedHashes,
-                expectedRuntimeMinutes = expectedRuntimeMinutesForCurrent()
-            )
-        }
-        val matchedCandidate = desiredTiers.firstNotNullOfOrNull { pickDesiredFrom(it) }
-        if (matchedCandidate == null) {
+        if (selectedCode == null) {
+            // "Original" with no known content language: the
+            // preference is saved for future plays (above), but
+            // there is nothing to hunt for right now -- say so
+            // instead of flashing the loading page silently.
             Toast.makeText(
                 context,
                 context.getString(R.string.audio_desired_no_match, languageLabel),
                 Toast.LENGTH_SHORT
             ).show()
-            return@launch
         }
-        // Arm the rollback safety net: if this switch dies before
-        // its first frame, the playing stream returns (same
-        // position) instead of the fallback pool chaining on.
-        if (hasRenderedFirstFrame) {
-            desiredRollbackStream = pool.firstOrNull { it.isCurrentStream() }
-            desiredRollbackStreamKey = matchedCandidate.sourceFallbackKey()
-            if (desiredRollbackStream == null) desiredRollbackStreamKey = null
-        } else {
-            clearDesiredAudioRollback()
-        }
-        beginStreamFallbackSession(matchedCandidate, pool)
-        switchToSourceStream(matchedCandidate)
-        // The new file may start on its default track: once its
-        // audio tracks arrive, select the desired one.
-        if (desiredCode != null) {
-            var trackWaits = 0
-            while (trackWaits < 40) {
-                if (!isActive) return@launch
-                val tracks = _uiState.value.serverAudioTracks.ifEmpty { _uiState.value.audioTracks }
-                val match = tracks.firstOrNull { it.matchesDesiredAudio() }
-                if (match != null) {
-                    val selected = _uiState.value.serverAudioTracks.firstOrNull { it.isSelected }?.index
-                        ?: _uiState.value.selectedAudioTrackIndex
-                    if (match.index != selected) selectTrack(match.index)
-                    return@launch
-                }
-                delay(250)
-                trackWaits++
+        } finally {
+            if (desiredAudioHuntActiveSequence == huntSequence) {
+                desiredAudioHuntActiveSequence = 0L
             }
         }
     }
+}
+
+private suspend fun PlayerRuntimeController.desiredCandidatesFromPool(
+    applyLanguageEviction: Boolean = true
+): List<Stream> {
+    val pool = _uiState.value.sourceAllStreams
+    if (pool.isEmpty()) return emptyList()
+    val installedAddonNames = streamAddonsFor(currentVideoId ?: contentId ?: "").map { it.displayName }.toSet()
+    // Parsing/ranking hundreds of streams on the main thread freezes
+    // the UI past Android's ANR window: taps queue up, even dismissing
+    // the popup stops responding, and the system kills the app.
+    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        desiredCandidatesFromPoolBlocking(pool, installedAddonNames, applyLanguageEviction)
+    }
+}
+
+private fun PlayerRuntimeController.desiredCandidatesFromPoolBlocking(
+    pool: List<Stream>,
+    installedAddonNames: Set<String>,
+    applyLanguageEviction: Boolean
+): List<Stream> {
+    val isEpisode = contentType in listOf("series", "tv")
+    val settings = currentPlayerSettingsForReport
+    val known = mutableMapOf<Stream, com.nuvio.tv.ui.screens.stream.CinemaSource>()
+    var panelFiltered = try {
+        cinemaSources(pool, known).filter { !it.isSupportAsk }.map { it.stream }
+    } catch (_: Exception) {
+        pool
+    }
+    panelFiltered = panelFiltered.filterOutBelowQualitySizeFloors(isEpisode)
+    if (applyLanguageEviction) {
+        panelFiltered = panelFiltered.filterOutDisallowedAudioLanguages(contentLanguage)
+    }
+    val rankedIds = java.util.IdentityHashMap<Stream, Int>()
+    val rankList = StreamAutoPlaySelector.rankedAutoPlayCandidates(
+        streams = panelFiltered,
+        mode = settings.streamAutoPlayMode,
+        regexPattern = settings.streamAutoPlayRegex,
+        source = settings.streamAutoPlaySource,
+        installedAddonNames = installedAddonNames,
+        selectedAddons = settings.streamAutoPlaySelectedAddons,
+        selectedPlugins = settings.streamAutoPlaySelectedPlugins,
+        maxQuality = settings.streamAutoPlayMaxQuality,
+        maxSizeMb = settings.streamAutoPlayMaxSizeMb,
+        originalAudioLanguage = contentLanguage,
+        applyAudioLanguageEviction = applyLanguageEviction,
+        preferDirectOverTorrentOnly = true
+    )
+    rankList.forEachIndexed { index, stream -> rankedIds[stream] = index }
+    // Stable sort: streams absent from the ranked list keep their
+    // pool order behind the ranked ones. (A linear indexOf scan
+    // inside the comparator would cost O(n) per comparison.)
+    return panelFiltered.sortedWith(compareBy<Stream> { rankedIds[it] ?: Int.MAX_VALUE })
+}
+
+private fun PlayerRuntimeController.recordDetectedAudioLanguagesFromStreams(streams: List<Stream>) {
+    if (streams.isEmpty()) return
+    val counts = linkedMapOf<String, Int>()
+    streams.forEach { stream ->
+        StreamAutoPlaySelector.detectedAudioLanguageLabels(stream).forEach { label ->
+            counts[label] = (counts[label] ?: 0) + 1
+        }
+    }
+    if (counts.isEmpty()) return
+    val ordered = counts.entries
+        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+        .map { it.key }
+    com.nuvio.tv.core.player.StreamAudioLanguagePool.record(currentVideoId, ordered)
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -1285,40 +1574,15 @@ internal fun PlayerRuntimeController.switchToSourceStream(
     // user can watch which source is being tried (auto-scrolled into view).
     keepSourcesPanel: Boolean = false
 ) {
-    // Tapping the server that is already playing (or a mirror addon
-    // serving the identical torrent file) must not release and
-    // re-buffer the same stream -- that was the "tap a server and
-    // it just reloads from the start" report. While genuinely
-    // playing, tapping the current server simply closes the panel.
-    // Buffering/error states skip the guard so a stuck stream can
-    // still be retried from the list.
-    val stateNowForGuard = _uiState.value
-    if (stateNowForGuard.isPlaying && stateNowForGuard.error == null) {
-        val tappedHash = stream.getEffectiveInfoHash()?.lowercase()
-        val sameServer = if (tappedHash != null && stateNowForGuard.currentStreamInfoHash != null) {
-            tappedHash == stateNowForGuard.currentStreamInfoHash.lowercase() &&
-                (stream.getEffectiveFileIdx() ?: -1) ==
-                    (stateNowForGuard.currentStreamFileIdx ?: -1)
-        } else if (tappedHash == null) {
-            val tappedUrl = stream.getStreamUrl()
-            tappedUrl != null && tappedUrl == stateNowForGuard.currentStreamUrl
-        } else {
-            false
-        }
-        if (sameServer) {
-            if (!keepSourcesPanel) {
-                _uiState.update { it.copy(showSourcesPanel = false) }
-            }
-            return
-        }
-    }
-    // A switch to anything other than the armed desired-audio
-    // candidate cancels the rollback safety net.
-    if (desiredRollbackStream != null &&
-        stream.sourceFallbackKey() != desiredRollbackStreamKey
-    ) {
-        clearDesiredAudioRollback()
-    }
+    // A still-running resolve from an earlier switch must never land
+    // after this one: its completion would switch streams again
+    // behind the user's back (worst case after a desired-audio
+    // fallback restored the pre-tap stream, or a hunt candidate's
+    // slow resolve finishing after the hunt moved on). Resolve
+    // coroutines null this job before switching recursively, so
+    // this only ever cancels a superseded resolve.
+    debridResolveJob?.cancel()
+    debridResolveJob = null
     if (resolveUsenetForSwitch(stream, fromEpisodePanel = false)) return
     sourceStreamsScope?.cancel()
     sourceStreamsScope = null
@@ -1515,7 +1779,10 @@ internal fun PlayerRuntimeController.switchToSourceStream(
                     playbackIdentity = stream.getEffectiveInfoHash() ?: playbackUrl
                 )
             } catch (e: Exception) {
-                _uiState.update { it.copy(error = e.message ?: context.getString(com.nuvio.tv.R.string.player_error_play_stream_failed)) }
+                val message = e.message ?: context.getString(com.nuvio.tv.R.string.player_error_play_stream_failed)
+                if (!tryFallbackToNextSourceAfterError(message, force = true)) {
+                    _uiState.update { it.copy(error = message) }
+                }
             }
         }
     } ?: run {
@@ -1580,13 +1847,6 @@ private fun PlayerRuntimeController.switchToTorrentSourceStream(
     stream: Stream
 ) {
     val infoHash = stream.getEffectiveInfoHash() ?: return
-    // Capture the live position BEFORE any stop/release: switching
-    // torrent servers mid-film must resume where the user is, not
-    // at 0. (The HTTP switch path already did this; the torrent
-    // path relied on saved watch-progress alone, which lagged or
-    // read 0 after a failed attempt -- the "Hindi tap restarts
-    // from the beginning" report.)
-    val resumePositionMs = currentPlaybackPositionMs()?.coerceAtLeast(0L) ?: 0L
     sourceStreamsScope?.cancel()
     sourceStreamsScope = null
     sourceStreamsJob = null
@@ -1596,6 +1856,9 @@ private fun PlayerRuntimeController.switchToTorrentSourceStream(
     flushPlaybackSnapshotForSwitchOrExit()
     resetLoadingOverlayForNewStream()
     releasePlayer(flushPlaybackState = false)
+    // The same placeholder a torrent launch starts with, so the startup watchdog never
+    // treats the previous stream's URL as this torrent while its metadata is fetched.
+    currentStreamUrl = "torrent://$infoHash"
     hasRetriedCurrentStreamAfter416 = false
     errorRetryCount = 0
     subtitleDisabledByPersistedPreference = false
@@ -1623,10 +1886,6 @@ private fun PlayerRuntimeController.switchToTorrentSourceStream(
             sourceStreamsError = null,
             isTorrentStream = true
         )
-    }
-    if (resumePositionMs > 0L) {
-        pendingResumeProgress = null
-        _uiState.update { it.copy(pendingSeekPosition = resumePositionMs) }
     }
     clearChapterSkipState()
     recomputeMergedSkipIntervals()
@@ -1660,6 +1919,7 @@ private fun PlayerRuntimeController.switchToTorrentEpisodeStream(
     )
     stopTorrentStream()
     switchToEpisodeStreamCommon(stream, forcedTargetVideo, showSourceIndicator = !isAutoPlay)
+    currentStreamUrl = "torrent://$infoHash"
     // A torrent source never falls back, so the episode starts with nothing to fall back from.
     restartSourceFallback(playbackUrl = "", autoSelection = null)
     launchTorrentSourceStream(stream, infoHash, loadSavedProgress = true)
@@ -1814,7 +2074,7 @@ private fun PlayerRuntimeController.selectPreferredServerStream(
         } else {
             streams.filter { it.behaviorHints?.bingeGroup == bingeGroup }
         }
-    }
+    }.filterOutDisallowedAudioLanguages(contentLanguage)
     if (pool.isEmpty()) return null
     val autoSettings = settings?.takeIf { it.streamAutoPlayMode != StreamAutoPlayMode.MANUAL }
     val constrainedPool = autoSettings?.let { s ->
@@ -1828,7 +2088,7 @@ private fun PlayerRuntimeController.selectPreferredServerStream(
     } ?: pool
     if (constrainedPool.isEmpty()) return null
     if (autoSettings != null) {
-        StreamAutoPlaySelector.selectBestMatch(constrainedPool)?.let { return it }
+        StreamAutoPlaySelector.selectBestMatch(constrainedPool, contentLanguage)?.let { return it }
     }
     // Same flavour as the episode that is playing: strongest bracket-token
     // overlap ([1080p], [DUB], codec...), then the rendition closest to the
@@ -2196,7 +2456,8 @@ private suspend fun PlayerRuntimeController.selectEpisodeAutoPlayStream(
         streams,
         rememberedEpisodeStream,
         settings.streamAutoPlayMaxQuality,
-        settings.streamAutoPlayMaxSizeMb
+        settings.streamAutoPlayMaxSizeMb,
+        contentLanguage
     )?.let { return it }
     val installedAddonNames = streamAddonsFor(video.id).map { it.displayName }.toSet()
     return StreamAutoPlaySelector.selectAutoPlayStream(
@@ -2208,7 +2469,9 @@ private suspend fun PlayerRuntimeController.selectEpisodeAutoPlayStream(
         selectedAddons = settings.streamAutoPlaySelectedAddons,
         selectedPlugins = settings.streamAutoPlaySelectedPlugins,
         maxQuality = settings.streamAutoPlayMaxQuality,
-        maxSizeMb = settings.streamAutoPlayMaxSizeMb
+        maxSizeMb = settings.streamAutoPlayMaxSizeMb,
+        originalAudioLanguage = contentLanguage,
+        preferDirectOverTorrentOnly = true
     )
 }
 
@@ -2302,7 +2565,10 @@ internal fun List<Stream>.filterByAddon(addonName: String?): List<Stream> =
      */
 private fun PlayerRuntimeController.filterWithinAutoPlayCaps(streams: List<Stream>): List<Stream> {
     val settings = currentPlayerSettingsForReport
-    return streams.filterByStreamConstraints(
+    return streams
+        .filterOutBelowQualitySizeFloors(isEpisode = contentType in listOf("series", "tv"))
+        .filterOutDisallowedAudioLanguages(contentLanguage)
+        .filterByStreamConstraints(
         settings.streamAutoPlayMaxQuality,
         settings.streamAutoPlayMaxSizeMb
     )
@@ -2349,6 +2615,40 @@ internal fun PlayerRuntimeController.reloadEpisodeStreams() {
     }
 }
 
+private const val EPISODE_PREPARE_TIMEOUT_MS = 30_000L
+private const val EPISODE_PREPARE_MAX_SOURCES = 30
+
+/** Tries the next best episode source after [failed] could not be prepared. False when none is left. */
+private suspend fun PlayerRuntimeController.switchToNextEpisodeStream(
+    failed: Stream,
+    forcedTargetVideo: Video?,
+    isAutoPlay: Boolean,
+    autoSelection: SourceFallbackHandoff.TriedSources?
+): Boolean {
+    val tried = autoSelection?.keys.orEmpty() + failed.sourceFallbackKey()
+    if (tried.size > EPISODE_PREPARE_MAX_SOURCES) return false
+    val videoId = forcedTargetVideo?.id ?: currentVideoId ?: contentId ?: return false
+    val urlBefore = currentStreamUrl
+    val next = nextSourceFallbackCandidate(
+        streams = _uiState.value.episodeAllStreams,
+        settings = playerSettingsDataStore.playerSettings.first(),
+        installedAddonNames = streamAddonsFor(videoId).map { it.displayName }.toSet(),
+        triedKeys = tried,
+        failedAddonName = failed.addonName,
+        failedInfoHash = failed.getEffectiveInfoHash(),
+        originalAudioLanguage = contentLanguage
+    ) ?: return false
+    if (currentStreamUrl != urlBefore || debridResolveJob?.isActive == true) return true
+    switchToEpisodeStream(
+        next,
+        forcedTargetVideo,
+        isAutoPlay,
+        continuingSelection = true,
+        autoSelection = SourceFallbackHandoff.TriedSources(keys = tried, attempts = tried.size)
+    )
+    return true
+}
+
 /**
  * @param autoSelection non-null when auto source selection picked [stream]: the sources it tried
  * before it, so the fallback to the next matching source goes on from them.
@@ -2373,11 +2673,11 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
         debridResolveJob?.cancel()
         _uiState.update { it.copy(isLoadingEpisodeStreams = true, episodeStreamsError = null) }
         debridResolveJob = scope.launch {
-            val prepared = prepareServerStream(stream)
+            val prepared = withTimeoutOrNull(EPISODE_PREPARE_TIMEOUT_MS) { prepareServerStream(stream) }
             debridResolveJob = null
             if (prepared != null) {
                 switchToEpisodeStream(prepared, forcedTargetVideo, isAutoPlay, autoSelection = autoSelection)
-            } else {
+            } else if (!switchToNextEpisodeStream(stream, forcedTargetVideo, isAutoPlay, autoSelection)) {
                 _uiState.update {
                     it.finishEpisodeAutoPlaySearch(showStreamPicker = true).copy(isLoadingEpisodeStreams = false)
                 }
@@ -2390,11 +2690,11 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
         debridResolveJob?.cancel()
         _uiState.update { it.copy(isLoadingEpisodeStreams = true, episodeStreamsError = null) }
         debridResolveJob = scope.launch {
-            val resolved = resolveYouTubeStream(stream)
+            val resolved = withTimeoutOrNull(EPISODE_PREPARE_TIMEOUT_MS) { resolveYouTubeStream(stream) }
             debridResolveJob = null
             if (resolved != null) {
                 switchToEpisodeStream(resolved, forcedTargetVideo, isAutoPlay, autoSelection = autoSelection)
-            } else {
+            } else if (!switchToNextEpisodeStream(stream, forcedTargetVideo, isAutoPlay, autoSelection)) {
                 _uiState.update {
                     it.finishEpisodeAutoPlaySearch(showStreamPicker = true).copy(
                         isLoadingEpisodeStreams = false,
@@ -2418,7 +2718,7 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
                 switchToEpisodeStream(resolved, forcedTargetVideo, isAutoPlay, continuingSelection = true, autoSelection = autoSelection)
             } else if (resolved != null) {
                 switchToTorrentEpisodeStream(resolved, forcedTargetVideo, isAutoPlay)
-            } else {
+            } else if (!switchToNextEpisodeStream(stream, forcedTargetVideo, isAutoPlay, autoSelection)) {
                 _uiState.update {
                     it.finishEpisodeAutoPlaySearch(showStreamPicker = true).copy(
                         isLoadingEpisodeStreams = false,
@@ -2444,6 +2744,7 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
                     switchToEpisodeStream(resolved, forcedTargetVideo, isAutoPlay, continuingSelection = true, autoSelection = autoSelection)
                 } else {
                     debridResolveJob = null
+                    if (switchToNextEpisodeStream(stream, forcedTargetVideo, isAutoPlay, autoSelection)) return@launch
                     _uiState.update {
                         it.finishEpisodeAutoPlaySearch(showStreamPicker = true).copy(
                             isLoadingEpisodeStreams = false,
@@ -2835,18 +3136,13 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
         ).collect { result ->
             // Results are cached by StreamSearchSessionCache; the
             // collection here only drives next-episode warming.
-            if (isMobileTestBuild && warmedNextSuccesses < maxNextWarmedSuccesses &&
+            if (warmedNextSuccesses < maxNextWarmedSuccesses &&
                 attemptedNextHashes.size < maxNextWarmedAttempts &&
                 result is NetworkResult.Success
             ) {
-              try {
                 val arrivedStreams = result.data.flatMap { it.streams }
                 val torrentCandidates = arrivedStreams
-                    .filter {
-                        it.isTorrent() && it.getEffectiveInfoHash() != null &&
-                            !it.isTrailerOrSampleLike() &&
-                            !Hevc10BitGate.isBlockedStream(it)
-                    }
+                    .filter { it.isTorrent() && it.getEffectiveInfoHash() != null }
                 val warmCandidates = torrentCandidates
                     .filter { !StreamAutoPlaySelector.isBelowHd(it) }
                     .ifEmpty { torrentCandidates }
@@ -2870,18 +3166,8 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
                         trackers,
                         titleKeys = listOf(contentId, nextVideo.id)
                     )
-                    if (warmed == TorrentPrefetchResult.WARMED) {
-                        warmedNextSuccesses++
-                        syncWarmedTorrentHashes()
-                    }
+                    if (warmed) warmedNextSuccesses++
                 }
-              } catch (error: CancellationException) {
-                throw error
-              } catch (error: Throwable) {
-                // Warming is best-effort background work: it must
-                // never crash playback (an uncaught throw in this
-                // collector could kill the app mid-episode).
-              }
             }
         }
         prefetchNextEpisodeSelectionBytes()
@@ -2927,7 +3213,8 @@ private suspend fun PlayerRuntimeController.prefetchNextEpisodeSelectionBytes() 
         allStreams,
         rememberedNextStream,
         prefetchSettings.streamAutoPlayMaxQuality,
-        prefetchSettings.streamAutoPlayMaxSizeMb
+        prefetchSettings.streamAutoPlayMaxSizeMb,
+        contentLanguage
     )
         ?: StreamAutoPlaySelector.selectSameReleaseForNextEpisode(
         streams = allStreams,
@@ -2949,6 +3236,8 @@ private suspend fun PlayerRuntimeController.prefetchNextEpisodeSelectionBytes() 
         maxQuality = prefetchSettings.streamAutoPlayMaxQuality,
         maxSizeMb = prefetchSettings.streamAutoPlayMaxSizeMb,
         audioLanguages = prefetchSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage
+    ,
+        preferDirectOverTorrentOnly = true
     )
     val candidate = selected ?: return
     if (candidate.isExternal() || candidate.serverTarget != null) return
@@ -3102,7 +3391,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     streams = allStreams,
                     remembered = rememberedNextStream,
                     maxQuality = playerSettings.streamAutoPlayMaxQuality,
-                    maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
+                    maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
+                    originalCodeRaw = contentLanguage
                 )?.let { return it }
                 // Same release by filename identity (addons without a stable
                 // binge group): keeps the current server and quality/audio
@@ -3133,6 +3423,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     maxQuality = playerSettings.streamAutoPlayMaxQuality,
                     maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
                     audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage
+                ,
+                    preferDirectOverTorrentOnly = true
                 )
             }
 
@@ -3162,7 +3454,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                         },
                         currentStreamBingeGroup.orEmpty(),
                         playerSettings.streamAutoPlayMaxQuality,
-                        playerSettings.streamAutoPlayMaxSizeMb
+                        playerSettings.streamAutoPlayMaxSizeMb,
+                        contentLanguage
                     )
                     if (bingeAndFilename != null) return bingeAndFilename
                 }
@@ -3181,6 +3474,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     maxQuality = playerSettings.streamAutoPlayMaxQuality,
                     maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb,
                     audioLanguages = playerSettings.streamAutoPlayRankedAudioLanguages, originalAudioLanguage = contentLanguage
+                ,
+                    preferDirectOverTorrentOnly = true
                 )
             }
 
@@ -3423,17 +3718,9 @@ private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
         )
     }
     val installedAddonNames = streamAddonsFor(nextVideo.id).map { addon -> addon.displayName }.toSet()
-    // Same release-diversification as the in-player fallback: a source
-    // that fails to resolve fingerprints its release, so the next
-    // pick is a different release instead of a mirror of it.
-    val failedFingerprints = mutableSetOf<String>()
     return resolveWithSourceFallback<Stream, Unit>(
         first = selected,
-        maxSources = if (isMobileTestBuild) {
-            maxOf(settings.streamAutoPlayFallbackMaxSources, 10)
-        } else {
-            settings.streamAutoPlayFallbackMaxSources
-        },
+        maxSources = maxOf(settings.streamAutoPlayFallbackMaxSources, 30),
         resolve = { candidate ->
             // A Usenet stream is opened by the engine when it is switched to, not resolved here.
             (if (candidate.isUsenet()) candidate
@@ -3442,10 +3729,6 @@ private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
                 ?: AutoPlayResolveAttempt.Failed(Unit)
         },
         nextCandidate = { failed, triedKeys ->
-            failedFingerprints += "fp:${failed.releaseFingerprint()}"
-            if (!failed.isTorrent() && failed.getEffectiveInfoHash() == null) {
-                failedFingerprints += "addon:${failed.addonName}"
-            }
             nextSourceFallbackCandidate(
                 originalAudioLanguage = contentLanguage,
                 streams = streams,
@@ -3454,13 +3737,8 @@ private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
                 triedKeys = triedKeys,
                 failedAddonName = failed.addonName,
                 failedInfoHash = failed.getEffectiveInfoHash(),
-                failedFingerprints = failedFingerprints,
                 warmedInfoHashes = torrentService.warmedInfoHashesSnapshot()
             )?.also { next ->
-                failedFingerprints += "fp:${next.releaseFingerprint()}"
-                if (!next.isTorrent() && next.getEffectiveInfoHash() == null) {
-                    failedFingerprints += "addon:${next.addonName}"
-                }
                 Log.i(
                     PlayerRuntimeController.TAG,
                     "Next episode source from ${failed.addonName} could not be resolved, " +

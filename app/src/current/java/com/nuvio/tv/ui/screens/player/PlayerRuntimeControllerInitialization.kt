@@ -1,6 +1,5 @@
 package com.nuvio.tv.ui.screens.player
 
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncTaps
 import android.content.Context
 import android.content.res.Resources
@@ -294,7 +293,7 @@ internal fun PlayerRuntimeController.initializePlayer(
             // when ExoPlayer cannot play it, and an explicit
             // in-player engine switch (a non-null override) always
             // wins over this default.
-            if (isMobileTestBuild && overrideInternalPlayerEngine == null) {
+            if (overrideInternalPlayerEngine == null) {
                 effectiveInternalPlayerEngine = InternalPlayerEngine.EXOPLAYER
             }
             runtimeInternalPlayerEngineOverride = overrideInternalPlayerEngine
@@ -1411,12 +1410,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                                 readyTransition.nextState.shouldEnforceAutoplayOnFirstReady
                             val firstFrameAlreadyRendered = hasRenderedFirstFrame
                             if (readyTransition.nextState.hasRenderedFirstFrame && isTunneledPlayback) {
-                                if (!hasRenderedFirstFrame) {
-                                    recordPlayedRelease()
-                                }
+                                if (!hasRenderedFirstFrame) recordPlayedRelease()
                                 tunneledFirstFrameAssumed = !hasRenderedFirstFrame
                                 hasRenderedFirstFrame = true
-                                clearDesiredAudioRollback()
                             }
                             when (val action = readyTransition.action) {
                                 is PlayerStartupPlaybackPolicy.ReadyAction.TunneledFirstReady -> {
@@ -1571,10 +1567,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     override fun onRenderedFirstFrame() {
                         val isFirstFrame = !hasRenderedFirstFrame  // capture BEFORE flipping
                         hasRenderedFirstFrame = true
-                        clearDesiredAudioRollback()
-                        if (isFirstFrame) {
-                            recordPlayedRelease()
-                        }
+                        if (isFirstFrame) recordPlayedRelease()
                         tunneledFirstFrameAssumed = false
                         mediaSourceFactory.unlockStartupPrefetch()
                         if (isFirstFrame && _uiState.value.postPlayDismissedForCurrentEpisode) {
@@ -2159,7 +2152,7 @@ internal suspend fun PlayerRuntimeController.resolveAutoInternalPlayerEngine(): 
         // The meta genres only steer the anime/MPV engine choice; in
         // the test build never stall startup waiting for it.
         metaFetchJob?.let { job ->
-            withTimeoutOrNull(if (isMobileTestBuild) 300L else 3000L) { job.join() }
+            withTimeoutOrNull(300L) { job.join() }
         }
 
         val hasAnimeGenre = metaGenres.any { it.equals("anime", ignoreCase = true) }

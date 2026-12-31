@@ -23,7 +23,7 @@ import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.data.local.VodCacheKeyRegistry
 import com.nuvio.tv.data.local.NightMode
 import com.nuvio.tv.data.mediaserver.ServerItemRef
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
+import com.nuvio.tv.data.repository.StreamSourceHealth
 import com.nuvio.tv.data.repository.PlaybackIssueErrorInput
 import com.nuvio.tv.data.repository.PlaybackIssuePlaybackSettingsInput
 import com.nuvio.tv.data.repository.PlaybackIssueReportInput
@@ -414,6 +414,19 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                                         "currentPositionMs=$pos durationMs=$playerDuration engine=MPV " +
                                         "host=${currentStreamUrl.safePlaybackEventsHost()}"
                                 )
+                                if (!playHealthRecorded) {
+                                    playHealthRecorded = true
+                                    StreamSourceHealth.initialize(context)
+                                    StreamSourceHealth.record(
+                                        currentAddonName.orEmpty(),
+                                        clickToFirstFrameMs.coerceAtLeast(0L),
+                                        true
+                                    )
+                                    StreamSourceHealth.recordPlaySuccess(
+                                        contentId?.takeIf { it.isNotBlank() } ?: currentVideoId,
+                                        currentAddonName.orEmpty()
+                                    )
+                                }
                                 finishLoadingDiagnostics("mpv_first_frame_ready")
                                 if (_uiState.value.postPlayDismissedForCurrentEpisode) {
                                     _uiState.update { it.copy(postPlayDismissedForCurrentEpisode = false) }
@@ -550,6 +563,26 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     )
                 }
                 checkExoPlaybackOverrun(player, pos, playerDuration)
+                // Test build: a source that actually reached playback
+                // earns a success in the shared health memory (with
+                // its real click-to-first-frame time), which orders
+                // future searches -- ClipBox's last-good-server memory.
+                if (!playHealthRecorded && hasRenderedFirstFrame) {
+                    playHealthRecorded = true
+                    val clickToFirstFrameMs = launchStartedAtElapsedMs
+                        ?.let { (android.os.SystemClock.elapsedRealtime() - it).coerceAtLeast(0L) }
+                        ?: 0L
+                    StreamSourceHealth.initialize(context)
+                    StreamSourceHealth.record(
+                        currentAddonName.orEmpty(),
+                        clickToFirstFrameMs,
+                        true
+                    )
+                    StreamSourceHealth.recordPlaySuccess(
+                        contentId?.takeIf { it.isNotBlank() } ?: currentVideoId,
+                        currentAddonName.orEmpty()
+                    )
+                }
 
                 if (player.isPlaying) {
                     val now = System.currentTimeMillis()
@@ -1899,13 +1932,35 @@ fun PlayerRuntimeController.onEvent(
                     showSubtitleTimingDialog = false
                 )
             }
+            // Refresh the Desired checkmark to the newly selected
+            // track (display only; the selection itself happened above).
+            scope.launch {
+                delay(600L)
+                _uiState.update {
+                    it.copy(playingAudioLanguageLabel = currentAudioLanguageLabel())
+                }
+            }
+        }
+        PlayerEvent.OnAudioPopupOpened -> {
+            // Refresh the Desired checkmark to what is actually
+            // playing (display only -- the saved preference and the
+            // chosen stream are never second-guessed here).
+            _uiState.update {
+                it.copy(playingAudioLanguageLabel = currentAudioLanguageLabel())
+            }
         }
         is PlayerEvent.OnSelectDesiredAudioLanguage -> {
-            if (isMobileTestBuild) {
-                selectDesiredAudioLanguage(event.languageLabel)
+            if (event.languageLabel.equals(com.nuvio.tv.core.player.AUTO_PLAY_MORE_LABEL, ignoreCase = true)) {
+                _uiState.update { it.copy(showAllAudioLanguages = true) }
             } else {
-                _uiState.update { it.copy(showAudioOverlay = false) }
+                selectDesiredAudioLanguage(event.languageLabel)
             }
+        }
+        PlayerEvent.OnShowAllAudioLanguages -> {
+            _uiState.update { it.copy(showAllAudioLanguages = true) }
+        }
+        PlayerEvent.OnHideAllAudioLanguages -> {
+            _uiState.update { it.copy(showAllAudioLanguages = false) }
         }
         is PlayerEvent.OnSetAudioDelayMs -> {
             applyAudioDelay(event.delayMs)
@@ -1954,7 +2009,6 @@ fun PlayerRuntimeController.onEvent(
             selectInternalSubtitleByUser(event.index)
             _uiState.update {
                 it.copy(
-                    showSubtitleOverlay = true,
                     showSubtitleStylePanel = false,
                     showSubtitleTimingDialog = false,
                     showSubtitleDelayOverlay = false,
@@ -1971,7 +2025,6 @@ fun PlayerRuntimeController.onEvent(
             disableSubtitlesByUser()
             _uiState.update {
                 it.copy(
-                    showSubtitleOverlay = true,
                     showSubtitleStylePanel = false,
                     showSubtitleTimingDialog = false,
                     showSubtitleDelayOverlay = false,
@@ -1989,7 +2042,6 @@ fun PlayerRuntimeController.onEvent(
             selectAddonSubtitleByUser(event.subtitle)
             _uiState.update {
                 it.copy(
-                    showSubtitleOverlay = true,
                     showSubtitleStylePanel = false,
                     showSubtitleTimingDialog = false,
                     showSubtitleDelayOverlay = false,
@@ -2051,6 +2103,8 @@ fun PlayerRuntimeController.onEvent(
                     showMoreDialog = false,
                     showSubtitleTimingDialog = false,
                     showSubtitleDelayOverlay = false,
+                    playingAudioLanguageLabel = currentAudioLanguageLabel(),
+                    showAllAudioLanguages = false,
                     showControls = true
                 )
             }
@@ -2195,12 +2249,18 @@ fun PlayerRuntimeController.onEvent(
             filterEpisodeStreamsByAddon(event.addonName)
         }
         is PlayerEvent.OnEpisodeStreamSelected -> {
+            endDesiredAudioControl()
+            takeUserSourcePick(event.stream)
             switchToEpisodeStream(event.stream)
         }
         PlayerEvent.OnShowSourcesPanel -> {
             showSourcesPanel()
         }
         PlayerEvent.OnForgetRememberedStream -> {
+            endDesiredAudioControl()
+            sourceFallbackJob?.cancel()
+            debridResolveJob?.cancel()
+            debridResolveJob = null
             skipCurrentSourceForSession()
         }
         PlayerEvent.OnDismissSourcesPanel -> {
@@ -2219,8 +2279,12 @@ fun PlayerRuntimeController.onEvent(
             filterSourceStreamsByAddon(event.addonName)
         }
         is PlayerEvent.OnSourceStreamSelected -> {
+            endDesiredAudioControl()
+            takeUserSourcePick(event.stream)
+            val previousUrl = currentStreamUrl
             beginStreamFallbackSession(event.stream, _uiState.value.sourceFilteredStreams.ifEmpty { _uiState.value.sourceAllStreams })
             switchToSourceStream(event.stream)
+            followUserSourcePick(event.stream, previousUrl)
         }
         PlayerEvent.OnDismissTransientOverlay -> {
             _uiState.update {
@@ -2233,7 +2297,8 @@ fun PlayerRuntimeController.onEvent(
                     showSpeedDialog = false,
                     showDiscTitlesDialog = false,
                     showSubtitleDelayOverlay = false,
-                    showMoreDialog = false
+                    showMoreDialog = false,
+                    showAllAudioLanguages = false
                 )
             }
             scheduleHideControls()

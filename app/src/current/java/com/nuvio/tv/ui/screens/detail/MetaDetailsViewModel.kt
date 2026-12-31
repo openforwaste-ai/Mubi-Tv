@@ -6,8 +6,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.core.player.StreamAutoPlayPolicy
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
-import com.nuvio.tv.core.player.Hevc10BitGate
-import com.nuvio.tv.core.player.isTrailerOrSampleLike
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.poster.withCustomPosterUrls
@@ -15,7 +13,6 @@ import com.nuvio.tv.core.tmdb.TmdbMetadataService
 import com.nuvio.tv.core.tmdb.TmdbMovieCollection
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.core.torrent.TorrentService
-import com.nuvio.tv.core.torrent.TorrentPrefetchResult
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.MDBListSettingsDataStore
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
@@ -58,7 +55,6 @@ import com.nuvio.tv.domain.repository.StreamRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import com.nuvio.tv.data.local.WatchedItemsPreferences
 import com.nuvio.tv.data.local.TrailerSettingsDataStore
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.data.trailer.TrailerService
 import com.nuvio.tv.core.util.withAppLocale
@@ -105,6 +101,13 @@ private const val TAG = "MetaDetailsViewModel"
 private const val STREAM_PREFETCH_BUDGET_MS = 60_000L
 private const val TMDB_ID_CONVERSION_TIMEOUT_MS = 5_000L
 private const val MAX_WARMED_TORRENTS_PER_TITLE = 5
+
+// Trailer timing, measured from opening the page: the first 5 seconds
+// belong to the stream system alone. Then the trailer loads alongside
+// it (never cancelling stream work) and starts playing at 15 seconds.
+private const val TRAILER_LOAD_AFTER_MS = 5_000L
+private const val TRAILER_PLAY_AT_MS = 15_000L
+private const val TRAILER_GATE_POLL_MS = 250L
 
 /**
  * Whether pressing Back on the full-screen trailer should hand playback back to the
@@ -178,6 +181,10 @@ class MetaDetailsViewModel @Inject constructor(
         .distinctUntilChanged()
 
     private var idleTimerJob: Job? = null
+    private val pageOpenedAtMs = monotonicMs()
+    // The first autoplay counts from page open; after an interruption
+    // the full delay applies again.
+    private var trailerCountdownInterrupted = false
     private var trailerFetchJob: Job? = null
     private var streamPrefetchKey: String? = null
     private var streamPrefetchJob: Job? = null
@@ -200,7 +207,7 @@ class MetaDetailsViewModel @Inject constructor(
     private var pendingDefaultLibraryToggle: LibraryEntryInput? = null
     private var mdbListSettingsAtLoad: MDBListSettings? = null
 
-    private var trailerDelayMs = 7000L
+    private var trailerDelayMs = TRAILER_PLAY_AT_MS
     private var trailerAutoplayEnabled = false
     private var trailerPlayInBackground = false
 
@@ -463,7 +470,7 @@ class MetaDetailsViewModel @Inject constructor(
                     }
                 }
                 if (!settings.enabled) {
-                    idleTimerJob?.cancel()
+                    cancelIdleTimer()
                 }
             }
         }
@@ -1163,7 +1170,7 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     private fun prefetchHeroStreams(meta: Meta) {
-        if (!isMobileTestBuild || isServerItem) return
+        if (isServerItem) return
         val state = _uiState.value
         val video = resolveHeroPlaybackVideo(
             meta = meta,
@@ -1217,7 +1224,7 @@ class MetaDetailsViewModel @Inject constructor(
      * prefetch, so nothing is ever searched twice.
      */
     private fun prefetchMovieStreamsEarly() {
-        if (!isMobileTestBuild || isServerItem) return
+        if (isServerItem) return
         if (!itemType.equals("movie", ignoreCase = true)) return
         streamPrefetchJob = viewModelScope.launch {
             // Slippage: the TMDB->IMDB conversion is time-boxed so a
@@ -1288,6 +1295,21 @@ class MetaDetailsViewModel @Inject constructor(
      * inside [TorrentService.prefetchMetadata], so one slow add
      * cannot stall the loop -- or Play -- indefinitely.
      */
+    private fun recordDetectedAudioLanguages(videoId: String?, streams: List<Stream>) {
+        if (videoId.isNullOrBlank() || streams.isEmpty()) return
+        val counts = linkedMapOf<String, Int>()
+        streams.forEach { stream ->
+            StreamAutoPlaySelector.detectedAudioLanguageLabels(stream).forEach { label ->
+                counts[label] = (counts[label] ?: 0) + 1
+            }
+        }
+        if (counts.isEmpty()) return
+        val ordered = counts.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { it.key }
+        com.nuvio.tv.core.player.StreamAudioLanguagePool.record(videoId, ordered)
+    }
+
     private suspend fun collectStreamsAndWarmTorrentMetadata(
         type: String,
         videoId: String,
@@ -1301,14 +1323,6 @@ class MetaDetailsViewModel @Inject constructor(
             warmedTorrentHashes.clear()
             failedWarmTorrentHashes.clear()
         }
-        if (isMobileTestBuild) {
-            // Open the engine now, overlapped with addon answers, so
-            // neither warming nor the first torrent Play (any torrent
-            // addon -- Torrentio, MediaFusion, Comet) pays the slow
-            // native creation later. Serialized inside
-            // TorrentService; never blocks this collector.
-            viewModelScope.launch { torrentService.warmUpEngine() }
-        }
         streamRepository.getStreamsFromAllAddons(
             type = type,
             videoId = videoId,
@@ -1321,28 +1335,18 @@ class MetaDetailsViewModel @Inject constructor(
             currentCoroutineContext().ensureActive()
             if (result !is NetworkResult.Success) return@collect
             val arrivedStreams = result.data.flatMap { it.streams }
+            recordDetectedAudioLanguages(videoId, arrivedStreams)
             val torrentCandidates = arrivedStreams
                 .filter { it.isTorrent() && it.getEffectiveInfoHash() != null }
-            // Warm the stream autoplay would most likely pick FIRST
-            // (its metadata wait is the one the user will actually
-            // feel), then fill remaining slots by seeds.
-            val likelyPickHash = StreamAutoPlaySelector.selectBestMatch(torrentCandidates)
-                ?.getEffectiveInfoHash()?.lowercase()
             val warmCandidates = torrentCandidates
                 .filter { !StreamAutoPlaySelector.isBelowHd(it) }
                 .ifEmpty { torrentCandidates }
                 .distinctBy { it.getEffectiveInfoHash()?.lowercase() }
                 .filter {
                     val hash = it.getEffectiveInfoHash()?.lowercase()
-                    hash != null && hash !in warmedTorrentHashes && hash !in failedWarmTorrentHashes &&
-                        (!it.isTrailerOrSampleLike() &&
-                            (!isMobileTestBuild || !Hevc10BitGate.isBlockedStream(it)))
+                    hash != null && hash !in warmedTorrentHashes && hash !in failedWarmTorrentHashes
                 }
-                .sortedWith(
-                    compareByDescending<Stream> {
-                        if (it.getEffectiveInfoHash()?.lowercase() == likelyPickHash) 1 else 0
-                    }.thenByDescending { StreamAutoPlaySelector.torrentSeedCount(it) }
-                )
+                .sortedByDescending { StreamAutoPlaySelector.torrentSeedCount(it) }
                 .take((MAX_WARMED_TORRENTS_PER_TITLE - warmedTorrentHashes.size).coerceAtLeast(0))
             for (candidate in warmCandidates) {
                 currentCoroutineContext().ensureActive()
@@ -1352,21 +1356,15 @@ class MetaDetailsViewModel @Inject constructor(
                     ?.filter { it.startsWith("tracker:") }
                     ?.map { it.removePrefix("tracker:") }
                     ?: emptyList()
-                val warmStartedAtMs = android.os.SystemClock.elapsedRealtime()
                 val warmed = torrentService.prefetchMetadata(
                     infoHash,
                     trackers,
                     titleKeys = listOf(contentId, videoId)
                 )
-                when (warmed) {
-                    TorrentPrefetchResult.WARMED -> warmedTorrentHashes += hash
-                    TorrentPrefetchResult.FAILED -> failedWarmTorrentHashes += hash
-                    // Engine/playback lock was busy (or creation was
-                    // still running): retry on the next emission
-                    // instead of blacklisting this torrent -- slow
-                    // addons (MediaFusion-class) answer after the
-                    // first lock window and must still get warmed.
-                    TorrentPrefetchResult.DEFERRED -> Unit
+                if (warmed) {
+                    warmedTorrentHashes += hash
+                } else {
+                    failedWarmTorrentHashes += hash
                 }
             }
         }
@@ -2292,6 +2290,7 @@ class MetaDetailsViewModel @Inject constructor(
                         ),
                         thumbnail = if (settings.useEpisodes) ep?.thumbnail ?: video.thumbnail else video.thumbnail,
                         runtime = if (settings.useEpisodes) ep?.runtimeMinutes ?: video.runtime else video.runtime,
+                        rating = if (settings.useEpisodes) video.rating ?: ep?.rating else video.rating,
                         seasonPoster = if (settings.useSeasonPosters) ep?.seasonPoster ?: video.seasonPoster else video.seasonPoster
                     )
                 }
@@ -3765,6 +3764,7 @@ class MetaDetailsViewModel @Inject constructor(
 
         trailerFetchJob?.cancel()
         trailerFetchJob = viewModelScope.launch {
+            awaitTrailerLoadTurn()
             _uiState.update { state ->
                 if (state.isTrailerLoading) state else state.copy(isTrailerLoading = true)
             }
@@ -3818,11 +3818,6 @@ class MetaDetailsViewModel @Inject constructor(
             val url = source?.videoUrl
             val audioUrl = source?.audioUrl
 
-            // Stale-write guard: this fetch was superseded by a newer
-            // title load while it ran — never apply the old title's
-            // trailer (or arm its autoplay timer) on the new page.
-            if (_uiState.value.meta?.id != meta.id) return@launch
-
             _uiState.update { state ->
                 if (state.trailerUrl == url &&
                     state.trailerAudioUrl == audioUrl &&
@@ -3844,8 +3839,28 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
-    private fun startIdleTimer() {
+    private fun monotonicMs(): Long = System.nanoTime() / 1_000_000L
+
+    private fun sinceOpenMs(): Long = monotonicMs() - pageOpenedAtMs
+
+    private suspend fun awaitTrailerLoadTurn() {
+        delay((TRAILER_LOAD_AFTER_MS - sinceOpenMs()).coerceAtLeast(0L))
+    }
+
+    private fun setTrailerPreloading(preloading: Boolean) {
+        _uiState.update { state ->
+            if (state.isTrailerPreloading == preloading) state
+            else state.copy(isTrailerPreloading = preloading)
+        }
+    }
+
+    private fun cancelIdleTimer() {
         idleTimerJob?.cancel()
+        setTrailerPreloading(false)
+    }
+
+    private fun startIdleTimer() {
+        cancelIdleTimer()
         if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled || trailerUrlIsExternal) return
 
         val state = _uiState.value
@@ -3854,21 +3869,28 @@ class MetaDetailsViewModel @Inject constructor(
         if (trailerHasPlayed) return
         if (!isPlayButtonFocused) return
 
-        val forMetaId = state.meta?.id
-        val forTrailerUrl = state.trailerUrl
         idleTimerJob = viewModelScope.launch {
             val behind = trailerPlayInBackground || cardTrailer
-            delay(if (cardTrailer) minOf(trailerDelayMs, 2_000L) else trailerDelayMs)
-            // Stale-fire guard: the page moved to another title (or this
-            // trailer was replaced) while the delay ran.
-            val now = _uiState.value
-            if (now.meta?.id != forMetaId || now.trailerUrl != forTrailerUrl) return@launch
+            val wait = if (trailerCountdownInterrupted) {
+                trailerDelayMs
+            } else {
+                (trailerDelayMs - sinceOpenMs()).coerceAtLeast(0L)
+            }
+            val playAt = monotonicMs() + wait
+            while (monotonicMs() < playAt) {
+                // Buffer ahead, hidden, until it is time to play.
+                if (sinceOpenMs() >= TRAILER_LOAD_AFTER_MS) {
+                    setTrailerPreloading(true)
+                }
+                delay(minOf(TRAILER_GATE_POLL_MS, (playAt - monotonicMs()).coerceAtLeast(0L)))
+            }
             setTrailerPlaybackState(
                 isPlaying = !behind,
                 showControls = false,
                 hideLogo = false,
                 isBackgroundPlaying = behind
             )
+            setTrailerPreloading(false)
         }
     }
 
@@ -3886,8 +3908,9 @@ class MetaDetailsViewModel @Inject constructor(
             return
         }
 
-        idleTimerJob?.cancel()
+        cancelIdleTimer()
         isPlayButtonFocused = false
+        trailerCountdownInterrupted = true
 
         if (shouldStopAutoTrailer) {
             trailerHasPlayed = true
@@ -3900,7 +3923,8 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     private fun handleLifecyclePause() {
-        idleTimerJob?.cancel()
+        cancelIdleTimer()
+        trailerCountdownInterrupted = true
         isPlayButtonFocused = false
         dismissSharedTrailerOverlay()
         val state = _uiState.value
@@ -3917,7 +3941,7 @@ class MetaDetailsViewModel @Inject constructor(
             openExternalTrailer(state.trailerUrl)
             return
         }
-        idleTimerJob?.cancel()
+        cancelIdleTimer()
         isPlayButtonFocused = false
         setTrailerPlaybackState(
             isPlaying = true,
@@ -3927,7 +3951,7 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     fun returnToCinemaFrame() {
-        idleTimerJob?.cancel()
+        cancelIdleTimer()
         handleTrailerEnded()
     }
 
@@ -3954,7 +3978,7 @@ class MetaDetailsViewModel @Inject constructor(
         // Hand the running trailer back to the detail page without restarting it.
         trailerHasPlayed = true
         isPlayButtonFocused = false
-        idleTimerJob?.cancel()
+        cancelIdleTimer()
         setTrailerPlaybackState(
             isPlaying = false,
             showControls = false,
@@ -3987,7 +4011,7 @@ class MetaDetailsViewModel @Inject constructor(
             return
         }
 
-        idleTimerJob?.cancel()
+        cancelIdleTimer()
         isPlayButtonFocused = false
         if (_uiState.value.isTrailerPlaying || _uiState.value.isBackgroundTrailerPlaying) {
             setTrailerPlaybackState(
@@ -4100,7 +4124,7 @@ class MetaDetailsViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
-        idleTimerJob?.cancel()
+        cancelIdleTimer()
         trailerFetchJob?.cancel()
         nextToWatchJob?.cancel()
     }

@@ -2,7 +2,6 @@ package com.nuvio.tv.data.repository
 
 import android.content.Context
 import android.util.Log
-import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.R
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.network.safeApiCall
@@ -81,7 +80,7 @@ class StreamRepositoryImpl @Inject constructor(
     // results instead of asking every addon again. TTL stays 15 min:
     // addon stream URLs can expire.
     private val streamSearchSessions = StreamSearchSessionCache(
-        maxEntries = if (BuildConfig.IS_TEST_BUILD) 48 else 12
+        maxEntries = 48
     )
     private val localPluginSearchPaused = MutableStateFlow(false)
 
@@ -333,20 +332,34 @@ class StreamRepositoryImpl @Inject constructor(
                 // burst of slow sources cannot contend with the fast
                 // ones. Results still emit as they arrive; regular
                 // builds launch everything at once as before.
-                // No learned ordering any more (the health/research
-                // system was removed for smoothness): addons race in
-                // installed order, results emit as they arrive.
-                val orderedStreamAddons = streamAddons
+                StreamSourceHealth.initialize(context)
+                val titleKey = contentId?.takeIf { it.isNotBlank() } ?: videoId
+                val orderedStreamAddons =
+                    StreamSourceHealth.orderByHealth(streamAddons, { it.displayName }, titleKey)
                 orderedStreamAddons.forEachIndexed { addonIndex, addon ->
                     launch {
-                        if (BuildConfig.IS_TEST_BUILD && addonIndex >= 4) {
-                            delay(((addonIndex - 3) * 250L).coerceAtMost(1_000L))
+                        if (addonIndex >= 6) {
+                            delay(((addonIndex - 5) * 250L).coerceAtMost(1_000L))
                         }
                         val healthStartedAtMs = android.os.SystemClock.elapsedRealtime()
                         var healthSuccess = false
                         var healthCancelled = false
                         try {
-                            val streamsResult = getStreamsFromAddon(addon, type, videoId)
+                            // Soft per-addon deadline: results stream in
+                            // live, but one dead/slow addon must not hold
+                            // the whole search (and the "searching" state
+                            // derived from it) hostage until its socket
+                            // times out (addon client allows 30s connect /
+                            // 60s read). 8s is beyond a healthy addon; a
+                            // timed-out addon simply records a failure.
+                            // Slow-but-alive addons keep this full window
+                            // so their streams still land late on the
+                            // server lists while playback runs -- the
+                            // player panel settles its searching state
+                            // earlier (5s) without cancelling them.
+                            val streamsResult = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                                getStreamsFromAddon(addon, type, videoId)
+                            }
                             when (streamsResult) {
                                 is NetworkResult.Success -> {
                                     if (streamsResult.data.isNotEmpty()) {
@@ -384,6 +397,11 @@ class StreamRepositoryImpl @Inject constructor(
                                 is NetworkResult.Error -> {
                                     attemptedFailures += buildAddonFailure(addon, streamsResult)
                                 }
+                                null -> attemptedFailures += StreamAttemptFailure(
+                                    addonName = addon.displayName,
+                                    kind = StreamFailureKind.REQUEST_FAILED,
+                                    detail = "timeout"
+                                )
                                 NetworkResult.Loading -> Unit
                             }
                         } catch (e: Exception) {
@@ -398,6 +416,13 @@ class StreamRepositoryImpl @Inject constructor(
                                 detail = e.message ?: context.getString(com.nuvio.tv.R.string.stream_error_detail_addon_request_failed)
                             )
                         } finally {
+                            if (!healthCancelled) {
+                                StreamSourceHealth.record(
+                                    addon.displayName,
+                                    android.os.SystemClock.elapsedRealtime() - healthStartedAtMs,
+                                    healthSuccess
+                                )
+                            }
                             if (completedJobs.incrementAndGet() >= totalJobs) {
                                 resultChannel.close()
                             }

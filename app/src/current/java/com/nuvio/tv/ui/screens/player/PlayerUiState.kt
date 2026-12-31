@@ -111,9 +111,25 @@ data class PlayerUiState(
     val playerStatsHudButtonAvailable: Boolean = false,
     val showPauseOverlay: Boolean = false,
     val audioTracks: List<TrackInfo> = emptyList(),
-    // Test-build desired-audio preference (mirror of the ranked
-    // autoplay audio languages setting) for the audio menu checkmark.
+    // Desired-audio preference (mirror of the ranked autoplay audio
+    // languages setting) for the audio menu checkmark.
     val desiredAudioLanguages: List<String> = emptyList(),
+    // Pane label of the audio actually playing (original-name /
+    // Hindi / English), refreshed when the audio popup opens and
+    // after in-file track changes. Display-only: drives the
+    // Desired checkmarks so they agree with the Available side.
+    // Null = playing language is outside the pane's three entries
+    // (nothing lit) or not computed yet.
+    val playingAudioLanguageLabel: String? = null,
+    // Languages detected across all streams found for this title,
+    // updated live while the stream search continues behind playback;
+    // shown in the Desired audio section of the audio menu.
+    val desiredAudioLanguageOptions: List<String> = emptyList(),
+    // When true, the Desired section shows the full language list
+    // (opened via the "More" entry) instead of the short column.
+    val showAllAudioLanguages: Boolean = false,
+    // Full language list for the "More" page.
+    val allAudioLanguageOptions: List<String> = emptyList(),
     val serverAudioTracks: List<TrackInfo> = emptyList(),
     val serverSubtitleTracks: List<TrackInfo> = emptyList(),
     val isServerStream: Boolean = false,
@@ -203,8 +219,6 @@ data class PlayerUiState(
     val isLoadingSourceStreams: Boolean = false,
     val sourceStreamsError: String? = null,
     val sourceAllStreams: List<Stream> = emptyList(),
-    /** Infohashes whose torrent metadata is already warmed (FastLoad tab). */
-    val warmedTorrentHashes: Set<String> = emptySet(),
     val sourceSelectedAddonFilter: String? = null, // null means "All"
     val sourceFilteredStreams: List<Stream> = emptyList(),
     val sourceMaxSizeMb: Long = 2560L,
@@ -392,8 +406,14 @@ sealed class PlayerEvent {
     data object OnDismissChaptersPanel : PlayerEvent()
     data class OnSelectChapter(val index: Int) : PlayerEvent()
     data class OnSelectAudioTrack(val index: Int) : PlayerEvent()
-    /** Test build: desired audio language label (e.g. "Hindi"). */
+    /** Desired audio language label (e.g. "Hindi", or "More"). */
     data class OnSelectDesiredAudioLanguage(val languageLabel: String) : PlayerEvent()
+    /** Opens the full language list in the Desired section. */
+    data object OnShowAllAudioLanguages : PlayerEvent()
+    /** Returns the Desired section to the short column. */
+    data object OnHideAllAudioLanguages : PlayerEvent()
+    /** Kept for existing senders; intentionally a no-op. */
+    data object OnAudioPopupOpened : PlayerEvent()
     data class OnSetAudioDelayMs(val delayMs: Int) : PlayerEvent()
     data class OnSetAudioAmplificationDb(val db: Int) : PlayerEvent()
     data class OnSetPersistAudioAmplification(val enabled: Boolean) : PlayerEvent()

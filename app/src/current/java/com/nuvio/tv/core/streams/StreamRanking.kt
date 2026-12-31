@@ -131,9 +131,43 @@ data class StreamRankingFacts(
         knownLanguages ?: StreamReleaseParser.languages(title)
     }
     companion object {
-        fun parse(title: String): StreamRankingFacts = StreamReleaseParser.parse(title)
+        // Facts are a pure function of the headline text, and the
+        // same headlines are re-parsed constantly (Play-time
+        // autoplay ranking, language-tap regrouping, hunt
+        // retries). Memoize like the language sets below --
+        // bounded, cleared wholesale past the cap.
+        private val factsCache = java.util.concurrent.ConcurrentHashMap<String, StreamRankingFacts>()
+        private const val FACTS_CACHE_MAX = 4096
+
+        fun parse(title: String): StreamRankingFacts {
+            if (factsCache.size > FACTS_CACHE_MAX) factsCache.clear()
+            return factsCache.computeIfAbsent(title) { StreamReleaseParser.parse(it) }
+        }
+
+        // Ranking re-runs over the same pool repeatedly (autoplay,
+        // desired-language retries, stream page); headline texts are
+        // identical between runs, so memoize the regex parses. Bounded:
+        // cleared wholesale past the cap (entries are small code sets).
+        private val languagesCache = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+        private const val LANGUAGES_CACHE_MAX = 4096
+
+        private fun cachedLanguages(cacheKey: String, parse: () -> Set<String>): Set<String> {
+            if (languagesCache.size > LANGUAGES_CACHE_MAX) languagesCache.clear()
+            return languagesCache.computeIfAbsent(cacheKey) { parse() }
+        }
+
         /** The languages [text] names, as codes such as en, ja or multi. */
-        fun languagesOf(text: String): Set<String> = StreamReleaseParser.languages(text)
+        fun languagesOf(text: String): Set<String> =
+            cachedLanguages(text) { StreamReleaseParser.languages(text) }
+
+        private val FLAG_CHARS = Regex("[\uD83C][\uDDE6-\uDDFF]")
+
+        /** Languages [text] names by words/codes only -- flags stripped,
+         * so a flag alone never counts as a direct language sign. */
+        fun directLanguagesOf(text: String): Set<String> =
+            cachedLanguages("\u0000direct\u0000$text") {
+                StreamReleaseParser.languages(FLAG_CHARS.replace(text, " "))
+            }
     }
 }
 
@@ -179,30 +213,24 @@ private object StreamReleaseParser {
         "en" to token("english|eng|en"), "ja" to token("japanese|jpn|ja"), "de" to token("german|ger|deu|de"),
         "fr" to token("french|fre|fra|vff|vfq|truefrench|fr"), "nl" to token("dutch|nld|nederlands|nl"),
         "es" to token("spanish|spa|castellano|es"), "it" to token("italian|ita|it"), "pt" to token("portuguese|por|ptbr|pt"),
-        "ko" to token("korean|kor|ko"), "zh" to token("chinese|chi|zho|mandarin|zh"), "hi" to token("hindi|hinglish|hin|hi"),
+        "ko" to token("korean|kor|ko"), "zh" to token("chinese|chi|zho|mandarin|zh"), "hi" to token("hindi|hinglish|hin|hi|bollywood|desi"),
         "ta" to token("tamil|tam"), "te" to token("telugu|tel"), "ml" to token("malayalam|mal"),
-        "kn" to token("kannada|kan"), "bn" to token("bengali|ben"), "mr" to token("marathi|mar"),
-        "pa" to token("punjabi|panjabi|pan"),
-        "gu" to token("gujarati|guj"), "ur" to token("urdu|urd"),
-        "id" to token("indonesian|ind"), "th" to token("thai|tha"),
-        "vi" to token("vietnamese|vie"), "fa" to token("persian|farsi|fas|per"),
-        "sv" to token("swedish|swe|sv"), "da" to token("danish|dan"),
-        "fi" to token("finnish|fin"), "no" to token("norwegian|nor"),
-        "el" to token("greek|ell|gre"), "cs" to token("czech|ces|cze"),
-        "hu" to token("hungarian|hun"), "ro" to token("romanian|rum|ron"),
-        "bg" to token("bulgarian|bul"), "hr" to token("croatian|hrv"),
-        "sr" to token("serbian|srp"), "or" to token("odia|oriya|ori"),
-        "as" to token("assamese|asm"), "ne" to token("nepali|nep"),
-        "si" to token("sinhala|sin"),
+        "kn" to token("kannada|kan"), "bn" to token("bengali|ben"), "mr" to token("marathi|mar"), "ur" to token("urdu|urd"),
+        "pa" to token("punjabi|pan"),
         "ru" to token("russian|rus|ru"), "uk" to token("ukrainian|ukr"), "ar" to token("arabic|ara"), "he" to token("hebrew|heb"),
         "pl" to token("polish|pol"), "tr" to token("turkish|tur"),
+        "id" to token("indonesian|indo|ind|id"), "vi" to token("vietnamese|vie|vi"),
+        "th" to token("thai|tha|th"), "ms" to token("malay|melayu|msa|ms"), "fil" to token("filipino|tagalog|fil|tl"),
         "multi" to token("multi|multi[ ._-]?audio|multiple[ ._-]?audio|multilang"),
         "dual" to token("dual|dual[ ._-]?audio|double[ ._-]?audio")
     )
     private fun NativePattern.has(text: String) = matcher(text).find()
     fun languages(title: String): Set<String> {
         val languageTitle = ITUNES_SOURCE_TAG.replace(title, " ")
-        return languagePatterns.filterValues { it.has(languageTitle) }.keys.toSet()
+        val found = languagePatterns.filterValues { it.has(languageTitle) }.keys.toMutableSet()
+        // The Indian flag alone marks Hindi audio on many releases.
+        if (languageTitle.contains("\uD83C\uDDEE\uD83C\uDDF3")) found += "hi"
+        return found
     }
     fun parse(title: String): StreamRankingFacts {
         // Bound custom/indexer input before applying even linear-time matchers.

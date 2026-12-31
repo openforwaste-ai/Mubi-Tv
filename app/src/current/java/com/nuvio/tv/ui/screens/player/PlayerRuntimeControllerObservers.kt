@@ -1,6 +1,5 @@
 package com.nuvio.tv.ui.screens.player
 
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import android.util.Log
 import com.nuvio.tv.core.player.OpenSubtitlesHasher
 import androidx.media3.common.C
@@ -448,18 +447,8 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             // each source less time to produce a first frame -- a dead
             // source should hand over to the next one in seconds,
             // not sit at the 20s default.
-            streamAutoPlayFallbackMaxSources = if (isMobileTestBuild) {
-                maxOf(settings.streamAutoPlayFallbackMaxSources, 10)
-            } else {
-                settings.streamAutoPlayFallbackMaxSources
-            }
-            // No shortened direct budget: cutting directs at 8s
-            // threw away streams that render at 9-19s on the test
-            // network (seen in session reports), so the configured
-            // timeout applies as-is; torrents keep their floor in
-            // the startup watchdog.
-            streamAutoPlayFallbackStartupTimeoutSeconds =
-                settings.streamAutoPlayFallbackStartupTimeoutSeconds
+            streamAutoPlayFallbackMaxSources = maxOf(settings.streamAutoPlayFallbackMaxSources, 30)
+            streamAutoPlayFallbackStartupTimeoutSeconds = settings.streamAutoPlayFallbackStartupTimeoutSeconds
             streamAutoPlayNextEpisodeEnabledSetting = settings.streamAutoPlayNextEpisodeEnabled
             streamAutoPlayTimeoutSecondsSetting = settings.streamAutoPlayTimeoutSeconds
             preloadNextEpisodeSourcesSetting = settings.preloadNextEpisodeSources
@@ -884,13 +873,12 @@ internal fun PlayerRuntimeController.cancelStallWatchdog() {
 private val STALL_WATCHDOG_SKIP_PAST_BUFFERED_MS = PlayerStallWatchdogPolicy.SKIP_PAST_BUFFERED_MS
 
 /**
-     * Test-build after-playback failover (ClipBox-style): a source that
-     * stalls after its first frame hands over to the next source at
-     * the same position instead of buffering forever. Gated to the
-     * test build; regular builds keep the seek/restart remedies only.
+     * After-playback failover (ClipBox-style): a source that stalls
+     * after its first frame hands over to the next source at the
+     * same position instead of buffering forever.
      */
 private fun PlayerRuntimeController.tryStallSourceFallback(): Boolean {
-    if (!isMobileTestBuild || !hasRenderedFirstFrame || userPausedManually || isInBackground) {
+    if (!hasRenderedFirstFrame || userPausedManually || isInBackground) {
         return false
     }
     return tryFallbackToNextSourceAfterError(
@@ -935,11 +923,7 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                         durationMs = livePlayer.duration,
                         stalledForMs = stalledForMs,
                         isInBackground = isInBackground,
-                        thresholdMs = if (isMobileTestBuild) {
-                            8_000L
-                        } else {
-                            PlayerRuntimeController.STALL_WATCHDOG_THRESHOLD_MS
-                        },
+                        thresholdMs = 8_000L,
                     )
                 )
             ) {

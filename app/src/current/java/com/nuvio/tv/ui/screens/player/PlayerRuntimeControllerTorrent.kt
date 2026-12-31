@@ -4,7 +4,6 @@ import android.util.Log
 import com.nuvio.tv.R
 import com.nuvio.tv.core.torrent.TorrentState
 import com.nuvio.tv.core.torrent.torrentInitialLoadingProgress
-import com.nuvio.tv.core.player.streamSizeBytesOrNull
 import com.nuvio.tv.domain.model.Stream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
@@ -17,8 +16,7 @@ internal suspend fun PlayerRuntimeController.startTorrentStream(
     infoHash: String,
     fileIdx: Int?,
     filename: String? = null,
-    trackers: List<String> = emptyList(),
-    expectedSizeBytes: Long? = null
+    trackers: List<String> = emptyList()
 ): String {
     isTorrentStream = true
     currentInfoHash = infoHash
@@ -39,13 +37,7 @@ internal suspend fun PlayerRuntimeController.startTorrentStream(
     }
 
     val effectiveFilename = filename ?: currentFilename
-    return torrentService.startStream(
-        infoHash,
-        fileIdx,
-        effectiveFilename,
-        trackers,
-        expectedSizeBytes
-    )
+    return torrentService.startStream(infoHash, fileIdx, effectiveFilename, trackers)
 }
 
 internal fun PlayerRuntimeController.stopTorrentStream() {
@@ -73,12 +65,11 @@ internal fun PlayerRuntimeController.observeTorrentState() {
                 is TorrentState.Streaming -> onTorrentStreaming(torrentState)
                 is TorrentState.Error -> {
                     Log.e(TAG, "Torrent error: ${torrentState.message}")
-                    _uiState.update {
-                        it.copy(
-                            error = context.getString(R.string.player_error_torrent, torrentState.message),
-                            showLoadingOverlay = false,
-                            torrentBufferingMessage = null
-                        )
+                    val message = context.getString(R.string.player_error_torrent, torrentState.message)
+                    if (!tryFallbackToNextSourceAfterError(message, force = true)) {
+                        _uiState.update {
+                            it.copy(error = message, showLoadingOverlay = false, torrentBufferingMessage = null)
+                        }
                     }
                 }
             }
@@ -203,8 +194,7 @@ internal fun PlayerRuntimeController.launchTorrentSourceStream(
                 infoHash = infoHash,
                 fileIdx = stream.getEffectiveFileIdx(),
                 filename = stream.behaviorHints?.filename,
-                trackers = trackers,
-                expectedSizeBytes = stream.streamSizeBytesOrNull()
+                trackers = trackers
             )
 
             currentStreamUrl = localUrl
@@ -225,15 +215,15 @@ internal fun PlayerRuntimeController.launchTorrentSourceStream(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start torrent stream", e)
-            _uiState.update {
-                it.copy(
-                    error = context.getString(
-                        R.string.player_error_failed_start_torrent,
-                        e.message ?: context.getString(R.string.error_unknown)
-                    ),
-                    showLoadingOverlay = false,
-                    loadingProgress = null
-                )
+            val message = context.getString(
+                R.string.player_error_failed_start_torrent,
+                e.message ?: context.getString(R.string.error_unknown)
+            )
+            // An automatically picked torrent that cannot start hands over to the next source.
+            if (!tryFallbackToNextSourceAfterError(message, force = true)) {
+                _uiState.update {
+                    it.copy(error = message, showLoadingOverlay = false, loadingProgress = null)
+                }
             }
         }
     }

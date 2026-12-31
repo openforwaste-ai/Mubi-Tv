@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,8 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,9 +33,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -198,68 +196,65 @@ private fun Fact(label: Int, value: String?) {
 private fun addonName(source: CinemaSource) =
     source.stream.pluginSourceName?.takeIf { it.isNotBlank() } ?: source.stream.addonName
 
-/** One result row (touch: tap to play). */
+/** One result. Left and Right go to the previous or next add-on, Up from the first one to the tabs. */
 @Composable
 internal fun SourceRow(
     source: CinemaSource,
     note: String?,
+    onFocus: (CinemaSource) -> Unit,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    // ClipBox-style server presentation ("Server N" + descriptor);
-    // null keeps the classic release-name row.
-    serverNumber: Int? = null,
-    serverTitle: String? = null,
-    serverDescriptor: String? = null
+    onSide: (Int) -> Unit,
+    onVertical: (Int, Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val ink = Color.White
-    Box(
+    var focused by remember { mutableStateOf(false) }
+    val fill = animateColorAsState(if (focused) CinemaTokens.RowFocused else RowFill, tween(140), label = "sourceFill")
+    val ink = if (focused) CinemaTokens.TextOnLight else Color.White
+    LightweightBoxCard(
+        onClick = onClick,
+        shape = RowShape,
+        containerColor = Color.Transparent,
+        cinemaScale = 1.018f,
         modifier = modifier
             .fillMaxWidth()
-            .height(if (serverNumber != null) 58.dp else 52.dp)
-            .clip(RowShape)
-            .focusProperties { canFocus = false }
-            .clickable(onClick = onClick)
+            .height(52.dp)
+            .onFocusChanged {
+                focused = it.hasFocus
+                if (it.hasFocus) onFocus(source)
+            }
+            .onPreviewKeyEvent { event ->
+                val native = event.nativeKeyEvent
+                val side = when (native.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> -1
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                    else -> null
+                }
+                val vertical = when (native.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> -1
+                    KeyEvent.KEYCODE_DPAD_DOWN -> 1
+                    else -> null
+                }
+                if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                when {
+                    side != null -> {
+                        if (native.repeatCount == 0) onSide(side)
+                        true
+                    }
+                    vertical != null -> {
+                        onVertical(vertical, native.repeatCount > 0)
+                        true
+                    }
+                    else -> false
+                }
+            }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .drawBehind { drawRect(RowFill) }
+                .drawBehind { drawRect(fill.value) }
                 .padding(horizontal = 22.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (serverNumber != null) {
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(ink.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = serverNumber.toString(),
-                        style = SourceText.Title,
-                        color = ink,
-                        maxLines = 1
-                    )
-                }
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(
-                        text = serverTitle ?: stringResource(R.string.server_n, serverNumber),
-                        style = SourceText.Title,
-                        color = ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = serverDescriptor.orEmpty(),
-                        style = SourceText.Detail,
-                        color = ink.copy(alpha = 0.6f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                source.heightLabel?.let { ServerQualityBadge(it, dark = false) }
-            } else {
             Text(
                 source.heightLabel ?: "–",
                 style = SourceText.Height,
@@ -301,7 +296,6 @@ internal fun SourceRow(
                 maxLines = 1,
                 modifier = Modifier.width(64.dp)
             )
-            }
         }
     }
 }
@@ -374,13 +368,13 @@ internal fun SourcePill(
     content: @Composable (ink: Color) -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
     val pressed by source.collectIsPressedAsState()
     CinemaPill(
-        highlighted = pressed,
+        highlighted = focused,
         pressed = pressed,
         fill = if (selected) Color.White.copy(alpha = 0.26f) else CinemaTokens.GlassControl,
         modifier = modifier
-            .focusProperties { canFocus = false }
             .clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = inset),
         content = content
