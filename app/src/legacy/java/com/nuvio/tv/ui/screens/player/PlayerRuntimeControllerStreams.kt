@@ -1095,16 +1095,6 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             )
         }
         streamRepository.setLocalPluginSearchPaused(false)
-        // Was the pool already a completed search result at tap
-        // time? Only a truly finished fetch counts here (the
-        // panel's early 5s settle does not): then no signed
-        // stream can still arrive late (badges/debrid prep only
-        // rewrite existing entries), so the unavailable gate
-        // needs no re-search. If a search was still running, it
-        // gets one fresh chance below instead.
-        val poolCompleteAtTap = sourceStreamsFetchCompleted &&
-            !_uiState.value.isLoadingSourceStreams &&
-            _uiState.value.sourceAllStreams.isNotEmpty()
         loadSourceStreams(forceRefresh = false)
         recordLoadingDiagnosticEvent(
             phase = "desired_audio_search",
@@ -1321,13 +1311,16 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                     if (settledTiers[0].isNotEmpty() || settledTiers[1].isNotEmpty()) {
                         continue
                     }
-                    if (!gateRecheckDone && !poolCompleteAtTap) {
-                        // A search ran during this hunt and settled
-                        // without signs -- a slow addon may have
-                        // timed out before delivering the only
-                        // signed stream. One fresh search (its
-                        // requests are cache-warm by now) before
-                        // the verdict; never more than once per tap.
+                    if (!gateRecheckDone) {
+                        // Before the verdict, one fresh search --
+                        // always. A settled pool is not proof of a
+                        // complete pool: a slow addon may have timed
+                        // out at the deadline during the original
+                        // search and never delivered the only signed
+                        // stream. Its request is cache-warm by now,
+                        // so the retry usually lands fast. Exactly
+                        // once per tap, and only on this unavailable
+                        // path -- available languages never reach here.
                         gateRecheckDone = true
                         loadSourceStreams(forceRefresh = true)
                         val refreshedTiers = awaitDesiredPoolQuiet(selectedCode)
