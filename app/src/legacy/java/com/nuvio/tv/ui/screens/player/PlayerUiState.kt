@@ -114,6 +114,13 @@ data class PlayerUiState(
     // Desired-audio preference (mirror of the ranked autoplay audio
     // languages setting) for the audio menu checkmark.
     val desiredAudioLanguages: List<String> = emptyList(),
+    // Pane label of the audio actually playing (original-name /
+    // Hindi / English), refreshed when the audio popup opens and
+    // after in-file track changes. Display-only: drives the
+    // Desired checkmarks so they agree with the Available side.
+    // Null = playing language is outside the pane's three entries
+    // (nothing lit) or not computed yet.
+    val playingAudioLanguageLabel: String? = null,
     // Languages detected across all streams found for this title,
     // updated live while the stream search continues behind playback;
     // shown in the Desired audio section of the audio menu.

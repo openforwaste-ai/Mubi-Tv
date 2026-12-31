@@ -2520,7 +2520,7 @@ fun PlayerScreen(
                 } else {
                     uiState.desiredAudioLanguageOptions
                 },
-                selectedDesiredLanguage = uiState.desiredAudioLanguages.firstOrNull(),
+                selectedDesiredLanguage = uiState.playingAudioLanguageLabel,
                 onDesiredLanguageSelected = { viewModel.onEvent(PlayerEvent.OnSelectDesiredAudioLanguage(it)) },
                 showAllAudioLanguages = uiState.showAllAudioLanguages,
                 onHideAllAudioLanguages = { viewModel.onEvent(PlayerEvent.OnHideAllAudioLanguages) },

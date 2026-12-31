@@ -307,7 +307,7 @@ internal fun flagLanguageCodesOf(text: String): Set<String> {
  * only in other languages are excluded. For selectedCode "multi":
  * tier 1 is multi/dual-tagged, tier 2 carries 2+ specific languages.
  */
-internal fun tieredDesiredCandidates(rankedPool: List<Stream>, selectedCode: String): List<Stream> {
+internal fun tieredDesiredCandidatesByTier(rankedPool: List<Stream>, selectedCode: String): List<List<Stream>> {
     val tiers = Array(4) { mutableListOf<Stream>() }
     for (stream in rankedPool) {
         val text = stream.autoPlaySearchableText()
@@ -329,8 +329,12 @@ internal fun tieredDesiredCandidates(rankedPool: List<Stream>, selectedCode: Str
         }
         if (tier >= 0) tiers[tier] += stream
     }
-    return tiers[0] + tiers[1] + tiers[2] + tiers[3]
+    return tiers.toList()
 }
+
+/** Flattened tiered order: direct -> indirect -> likely -> unidentified. */
+internal fun tieredDesiredCandidates(rankedPool: List<Stream>, selectedCode: String): List<Stream> =
+    tieredDesiredCandidatesByTier(rankedPool, selectedCode).flatten()
 
 private val ORIGINAL_LANGUAGE_CODES: Map<String, String> = mapOf(
     "korean" to "ko", "kor" to "ko",

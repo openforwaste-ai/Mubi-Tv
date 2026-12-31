@@ -89,7 +89,7 @@ internal fun CinemaAudioMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -> U
                     rows += CinemaMenuRow.Choice(
                         key = "desired:$label",
                         label = label,
-                        checked = label.equals(uiState.desiredAudioLanguages.firstOrNull(), ignoreCase = true),
+                        checked = label.equals(uiState.playingAudioLanguageLabel, ignoreCase = true),
                         onClick = { onEvent(PlayerEvent.OnSelectDesiredAudioLanguage(label)) }
                     )
                 }

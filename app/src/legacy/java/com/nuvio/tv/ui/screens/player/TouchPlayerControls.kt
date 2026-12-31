@@ -1684,7 +1684,7 @@ fun PortraitPlayerPanel(
         // suggestions. Movies and series both get it -- series
         // panels keep their episode list below, nothing is replaced.
         run {
-            val cast = state.castMembers.take(12)
+            val cast = remember(state.castMembers) { state.castMembers.take(12) }
             if (cast.isNotEmpty()) {
                 Spacer(Modifier.height(22.dp))
                 Text("Cast", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -1914,10 +1914,14 @@ fun PortraitPlayerPanel(
             // Episode list (filter applied locally). Rows mirror the side-panel
             // episode list: thumbnail with S/E badge, title, air date and a
             // two-line overview. Tap plays the episode on the current server.
-            val filteredBase = if (filter.isBlank()) state.episodes else state.episodes.filter {
-                it.title.contains(filter, ignoreCase = true)
+            val filtered = remember(state.episodes, filter, sortNewestFirst) {
+                val filteredBase = if (filter.isBlank()) {
+                    state.episodes
+                } else {
+                    state.episodes.filter { it.title.contains(filter, ignoreCase = true) }
+                }
+                if (sortNewestFirst) filteredBase.reversed() else filteredBase
             }
-            val filtered = if (sortNewestFirst) filteredBase.reversed() else filteredBase
             if (playerGridMode) {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(76.dp),

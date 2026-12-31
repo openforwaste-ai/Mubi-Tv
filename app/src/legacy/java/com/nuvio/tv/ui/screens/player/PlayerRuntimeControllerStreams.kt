@@ -14,6 +14,7 @@ import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_CODES
 import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_MULTI_LABEL
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.player.tieredDesiredCandidates
+import com.nuvio.tv.core.player.tieredDesiredCandidatesByTier
 import com.nuvio.tv.core.player.audioLanguageScore
 import com.nuvio.tv.core.player.autoPlaySearchableText
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
@@ -1059,6 +1060,23 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         }
         streamRepository.setLocalPluginSearchPaused(false)
         loadSourceStreams(forceRefresh = false)
+        recordLoadingDiagnosticEvent(
+            phase = "desired_audio_search",
+            message = languageLabel,
+            detail = selectedCode ?: "unknown"
+        )
+
+        // The stream (and position) playing when the language was
+        // tapped: if the hunt declares the language unavailable we
+        // fall back to exactly this, resuming at the same position.
+        val tapState = _uiState.value
+        val streamBeforeTap = tapState.sourceAllStreams.firstOrNull { candidate ->
+            candidate.addonName == tapState.currentStreamAddonName &&
+                (candidate.name ?: candidate.addonName) == tapState.currentStreamName &&
+                candidate.getEffectiveInfoHash()
+                    .equals(tapState.currentStreamInfoHash, ignoreCase = true)
+        }
+        val positionBeforeTap = _playbackTimeline.value.currentPosition
 
         // Identity of a tested stream. The pool keeps updating
         // behind the starting page and re-ranking can resurrect a
@@ -1079,6 +1097,54 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             return addonName == state.currentStreamAddonName &&
                 (name ?: addonName) == state.currentStreamName &&
                 getEffectiveInfoHash().equals(state.currentStreamInfoHash, ignoreCase = true)
+        }
+
+        var fellBack = false
+
+        // Language unavailable (no direct/indirect signs in the settled
+        // pool, or every signed candidate failed): say so for this title
+        // and fall back to the stream that was playing when the language
+        // was tapped, resuming at the tap position. If that stream is
+        // still the one playing (nothing was ever switched away), the
+        // toast is all that happens -- playback is never restarted.
+        fun fallbackToStreamBeforeTap(reason: String) {
+            fellBack = true
+            recordLoadingDiagnosticEvent(
+                phase = "desired_audio_fallback",
+                message = languageLabel,
+                detail = reason
+            )
+            val title = _uiState.value.title.takeIf { it.isNotBlank() }
+                ?: _uiState.value.contentName
+                ?: languageLabel
+            Toast.makeText(
+                context,
+                context.getString(R.string.audio_desired_not_available, title),
+                Toast.LENGTH_LONG
+            ).show()
+            val stream = streamBeforeTap ?: return
+            val state = _uiState.value
+            val stillPlayingBeforeTap = state.isPlaying &&
+                stream.addonName == state.currentStreamAddonName &&
+                (stream.name ?: stream.addonName) == state.currentStreamName &&
+                stream.getEffectiveInfoHash()
+                    .equals(state.currentStreamInfoHash, ignoreCase = true)
+            if (stillPlayingBeforeTap) return
+            cancelStreamFallback()
+            hasRenderedFirstFrame = false
+            switchToSourceStream(stream)
+            if (positionBeforeTap > 0L) {
+                launch {
+                    var waits = 0
+                    while (isActive && waits < 48 && !hasRenderedFirstFrame) {
+                        delay(250L)
+                        waits++
+                    }
+                    if (isActive && hasRenderedFirstFrame) {
+                        seekPlaybackTo(positionBeforeTap)
+                    }
+                }
+            }
         }
 
         // Play from the top of the live tiered list (direct signs,
@@ -1105,9 +1171,21 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                     delay(500L)
                     continue
                 }
-                val candidates = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    tieredDesiredCandidates(rankedPool, selectedCode)
+                val tiers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    tieredDesiredCandidatesByTier(rankedPool, selectedCode)
                 }
+                // Gate: likely/unidentified streams are only ever hunted
+                // when a direct or indirect sign of the selected language
+                // exists somewhere in the pool. If the search has settled
+                // without either, the language is not available for this
+                // title -- say so and fall back instead of flipping
+                // through streams never signed as this language.
+                val hasDirectOrIndirect = tiers[0].isNotEmpty() || tiers[1].isNotEmpty()
+                if (!hasDirectOrIndirect && !_uiState.value.isLoadingSourceStreams) {
+                    fallbackToStreamBeforeTap("no-direct-or-indirect-signs")
+                    break
+                }
+                val candidates = if (hasDirectOrIndirect) tiers.flatten() else emptyList()
                 // Warm the engines of the first few leading
                 // candidates while filtering continues, so their
                 // turn comes faster: torrent metadata only (the
@@ -1156,6 +1234,11 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                 hasRenderedFirstFrame = false
                 val preSwitchAddon = _uiState.value.currentStreamAddonName
                 val preSwitchName = _uiState.value.currentStreamName
+                recordLoadingDiagnosticEvent(
+                    phase = "desired_audio_try",
+                    message = languageLabel,
+                    detail = next.addonName
+                )
                 switchToSourceStream(next)
                 // Wait until this stream actually starts (or errors).
                 var waits = 0
@@ -1179,18 +1262,22 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                         now.currentStreamAddonName == preSwitchAddon &&
                         now.currentStreamName == preSwitchName
                     ) break
+                    // Dead-but-silent candidates (hanging CDN, endless
+                    // buffering with no first frame and nothing loading)
+                    // fail fast at ~6s instead of burning the full wait;
+                    // genuinely buffering streams (isBuffering) and
+                    // resolving ones (isLoadingSourceStreams) keep theirs.
+                    if (waits >= 24 && !now.isPlaying && !hasRenderedFirstFrame &&
+                        !now.isLoadingSourceStreams && !now.isBuffering
+                    ) break
                     delay(250L)
                     waits++
                 }
             }
         }
         _uiState.update { it.copy(showLoadingOverlay = false) }
-        if (!played) {
-            Toast.makeText(
-                context,
-                context.getString(R.string.audio_desired_no_match, languageLabel),
-                Toast.LENGTH_SHORT
-            ).show()
+        if (!played && !fellBack && selectedCode != null) {
+            fallbackToStreamBeforeTap("exhausted")
         }
     }
 }

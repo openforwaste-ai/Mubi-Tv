@@ -132,15 +132,31 @@ data class StreamRankingFacts(
     }
     companion object {
         fun parse(title: String): StreamRankingFacts = StreamReleaseParser.parse(title)
+
+        // Ranking re-runs over the same pool repeatedly (autoplay,
+        // desired-language retries, stream page); headline texts are
+        // identical between runs, so memoize the regex parses. Bounded:
+        // cleared wholesale past the cap (entries are small code sets).
+        private val languagesCache = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+        private const val LANGUAGES_CACHE_MAX = 4096
+
+        private fun cachedLanguages(cacheKey: String, parse: () -> Set<String>): Set<String> {
+            if (languagesCache.size > LANGUAGES_CACHE_MAX) languagesCache.clear()
+            return languagesCache.computeIfAbsent(cacheKey) { parse() }
+        }
+
         /** The languages [text] names, as codes such as en, ja or multi. */
-        fun languagesOf(text: String): Set<String> = StreamReleaseParser.languages(text)
+        fun languagesOf(text: String): Set<String> =
+            cachedLanguages(text) { StreamReleaseParser.languages(text) }
 
         private val FLAG_CHARS = Regex("[\uD83C][\uDDE6-\uDDFF]")
 
         /** Languages [text] names by words/codes only -- flags stripped,
          * so a flag alone never counts as a direct language sign. */
         fun directLanguagesOf(text: String): Set<String> =
-            StreamReleaseParser.languages(FLAG_CHARS.replace(text, " "))
+            cachedLanguages("\u0000direct\u0000$text") {
+                StreamReleaseParser.languages(FLAG_CHARS.replace(text, " "))
+            }
     }
 }
 

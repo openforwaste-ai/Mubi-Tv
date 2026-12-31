@@ -311,7 +311,7 @@ internal fun ClipAudioPopup(
     } else {
         state.desiredAudioLanguageOptions.ifEmpty { preferredDesiredAudioOptions(originalCode) }
     }
-    val desiredSelected = state.desiredAudioLanguages.firstOrNull()
+    val desiredSelected = state.playingAudioLanguageLabel
     Column {
         Text(
             text = stringResource(R.string.player_pick_audio_title),

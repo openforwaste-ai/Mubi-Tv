@@ -338,14 +338,23 @@ class StreamRepositoryImpl @Inject constructor(
                     StreamSourceHealth.orderByHealth(streamAddons, { it.displayName }, titleKey)
                 orderedStreamAddons.forEachIndexed { addonIndex, addon ->
                     launch {
-                        if (addonIndex >= 4) {
-                            delay(((addonIndex - 3) * 250L).coerceAtMost(1_000L))
+                        if (addonIndex >= 6) {
+                            delay(((addonIndex - 5) * 250L).coerceAtMost(1_000L))
                         }
                         val healthStartedAtMs = android.os.SystemClock.elapsedRealtime()
                         var healthSuccess = false
                         var healthCancelled = false
                         try {
-                            val streamsResult = getStreamsFromAddon(addon, type, videoId)
+                            // Soft per-addon deadline: results stream in
+                            // live, but one dead/slow addon must not hold
+                            // the whole search (and the "searching" state
+                            // derived from it) hostage until its socket
+                            // times out. 8s is far beyond a healthy addon;
+                            // a timed-out addon simply records a failure
+                            // and the search settles on time.
+                            val streamsResult = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                                getStreamsFromAddon(addon, type, videoId)
+                            }
                             when (streamsResult) {
                                 is NetworkResult.Success -> {
                                     if (streamsResult.data.isNotEmpty()) {
@@ -383,6 +392,11 @@ class StreamRepositoryImpl @Inject constructor(
                                 is NetworkResult.Error -> {
                                     attemptedFailures += buildAddonFailure(addon, streamsResult)
                                 }
+                                null -> attemptedFailures += StreamAttemptFailure(
+                                    addonName = addon.displayName,
+                                    kind = StreamFailureKind.REQUEST_FAILED,
+                                    detail = "timeout"
+                                )
                                 NetworkResult.Loading -> Unit
                             }
                         } catch (e: Exception) {

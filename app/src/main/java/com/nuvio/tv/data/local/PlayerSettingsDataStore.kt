@@ -260,7 +260,7 @@ data class BufferSettings(
         const val DEFAULT_BUFFER_FOR_PLAYBACK_MS = 10_000
         const val DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 10_000
         const val DEFAULT_TARGET_BUFFER_SIZE_MB: Int = 1800
-        const val DEFAULT_BACK_BUFFER_DURATION_MS = 120_000
+        const val DEFAULT_BACK_BUFFER_DURATION_MS = 30_000
     }
 }
 
@@ -881,6 +881,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val migrationLoadControlMinBufferRetunedDoneKey = booleanPreferencesKey("migration_load_control_min_buffer_retuned_done")
     private val migrationVodCacheSplitDoneKey = booleanPreferencesKey("migration_vod_cache_split_done")
     private val migrationBackBufferDurationBumpedDoneKey = booleanPreferencesKey("migration_back_buffer_duration_bumped_done")
+    private val migrationBackBufferReducedDoneKey = booleanPreferencesKey("migration_back_buffer_reduced_done")
     private val migrationMaxBufferBumpedDoneKey = booleanPreferencesKey("migration_max_buffer_bumped_done")
     private val migrationBuffer300sDoneKey = booleanPreferencesKey("migration_buffer_300s_done")
     private val migrationBuffer500sDoneKey = booleanPreferencesKey("migration_buffer_500s_done")
@@ -972,6 +973,20 @@ class PlayerSettingsDataStore @Inject constructor(
                         prefs[backBufferDurationMsKey] = BufferSettings.DEFAULT_BACK_BUFFER_DURATION_MS
                     }
                     prefs[migrationBackBufferDurationBumpedDoneKey] = true
+                }
+
+                // Back buffer reduced 120s -> 30s: 120s of retained rear
+                // buffer (huge on high-bitrate files) starves memory on
+                // TV-class devices. Users still on exactly the old 120s
+                // default move to 30s (plenty for instant seek-back);
+                // customised values are untouched. Runs after the bump
+                // above, so first-launch users settle on 30s directly.
+                val backBufferReduced = prefs[migrationBackBufferReducedDoneKey] ?: false
+                if (!backBufferReduced) {
+                    if (prefs[backBufferDurationMsKey] == 120_000) {
+                        prefs[backBufferDurationMsKey] = BufferSettings.DEFAULT_BACK_BUFFER_DURATION_MS
+                    }
+                    prefs[migrationBackBufferReducedDoneKey] = true
                 }
 
                 // Max buffer bump from prior 30s default.

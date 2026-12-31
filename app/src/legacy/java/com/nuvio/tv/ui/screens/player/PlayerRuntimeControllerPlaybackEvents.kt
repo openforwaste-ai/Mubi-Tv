@@ -1932,11 +1932,22 @@ fun PlayerRuntimeController.onEvent(
                     showSubtitleTimingDialog = false
                 )
             }
+            // Refresh the Desired checkmark to the newly selected
+            // track (display only; the selection itself happened above).
+            scope.launch {
+                delay(600L)
+                _uiState.update {
+                    it.copy(playingAudioLanguageLabel = currentAudioLanguageLabel())
+                }
+            }
         }
         PlayerEvent.OnAudioPopupOpened -> {
-            // Intentionally no reconciliation: the Desired checkmark
-            // stays whatever the user last picked. Playing a stream
-            // never re-checks or second-guesses the selection.
+            // Refresh the Desired checkmark to what is actually
+            // playing (display only -- the saved preference and the
+            // chosen stream are never second-guessed here).
+            _uiState.update {
+                it.copy(playingAudioLanguageLabel = currentAudioLanguageLabel())
+            }
         }
         is PlayerEvent.OnSelectDesiredAudioLanguage -> {
             if (event.languageLabel.equals(com.nuvio.tv.core.player.AUTO_PLAY_MORE_LABEL, ignoreCase = true)) {
@@ -2092,6 +2103,7 @@ fun PlayerRuntimeController.onEvent(
                     showMoreDialog = false,
                     showSubtitleTimingDialog = false,
                     showSubtitleDelayOverlay = false,
+                    playingAudioLanguageLabel = currentAudioLanguageLabel(),
                     showAllAudioLanguages = false,
                     showControls = true
                 )
