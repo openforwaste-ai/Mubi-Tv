@@ -44,6 +44,7 @@ internal fun PlayerRuntimeController.endDesiredAudioControl() {
  */
 internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
     sourceStartupTimeoutJob?.cancel()
+    ensureBackupLoader()
     val url = currentStreamUrl
     sourceStartupTimeoutJob = scope.launch {
         val configuredMs = streamAutoPlayFallbackStartupTimeoutSeconds * 1_000L
@@ -130,6 +131,7 @@ internal fun PlayerRuntimeController.takeUserSourcePick(picked: Stream) {
     sourceFallbackAttempts = 0
     sourceFallbackTriedKeys.clear()
     sourceFallbackTriedKeys += picked.sourceFallbackKey()
+    backupLoader.clear()
 }
 
 /** Moves on from a picked source that could not be prepared, unless the previous one still plays. */
@@ -182,6 +184,7 @@ internal fun PlayerRuntimeController.restartSourceFallback(
     // not consume the budget.
     sourceFallbackAttempts = 0
     sourceFallbackTriedKeys.clear()
+    backupLoader.clear()
     autoSelection?.let { tried -> sourceFallbackTriedKeys += tried.keys }
 }
 
@@ -273,9 +276,12 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
             // The user switched source manually while searching: stop.
             if (currentStreamUrl != failedUrl) return@launch
             val sources = _uiState.value
-            val next = nextSourceFallbackCandidate(
+            // A backup that has already answered goes first; otherwise the best untried source,
+            // leaving the ones that did not answer in the background until last.
+            val backup = backupLoader.takeReady(sourceFallbackTriedKeys)
+            fun pick(streams: List<Stream>) = nextSourceFallbackCandidate(
                 originalAudioLanguage = contentLanguage,
-                streams = sources.sourceAllStreams,
+                streams = streams,
                 settings = settings,
                 installedAddonNames = installedAddonNames,
                 triedKeys = sourceFallbackTriedKeys,
@@ -285,6 +291,9 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
                 failedStreamName = failedStreamName,
                 warmedInfoHashes = torrentService.warmedInfoHashesSnapshot()
             )
+            val next = backup?.original
+                ?: pick(sources.sourceAllStreams.filterNot { it.sourceFallbackKey() in backupLoader.deadKeys })
+                ?: pick(sources.sourceAllStreams)
             if (next == null) {
                 // Keep waiting while the source search is still running —
                 // however long it takes — so a slow search can never look
@@ -300,9 +309,11 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
             }
             sourceFallbackTriedKeys += next.sourceFallbackKey()
             sourceFallbackAttempts++
+            backupLoader.claim(next.sourceFallbackKey())
 
-            val playable = (directDebridResolver.resolveToPlayableStream(next, season, episode)
-                as? DirectDebridPlayableResult.Success)?.stream
+            val playable = backup?.playable
+                ?: (directDebridResolver.resolveToPlayableStream(next, season, episode)
+                    as? DirectDebridPlayableResult.Success)?.stream
             val url = playable?.getStreamUrl()
             // Server (and Usenet) streams carry no direct URL until
             // switchToSourceStream prepares them, so a blank URL must not
@@ -327,6 +338,7 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
                 PlayerRuntimeController.TAG,
                 "Source failed to start, falling back to ${playable.name ?: playable.addonName} from ${playable.addonName}"
             )
+            if (playable.isTorrent()) backupLoader.cancelTorrentLoads()
             switchToSourceStream(playable, keepSourcesPanel = true)
             // This job stays active while it is prepared, so nothing can cancel it before it is tried.
             awaitSourcePreparation(playable)
