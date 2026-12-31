@@ -5,6 +5,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.core.player.indexOfPlayingSource
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.util.isRtlLayout
@@ -122,8 +123,37 @@ internal fun StreamSourcesSidePanel(
     val allPanelSources = remember(uiState.sourceFilteredStreams) {
         cinemaSources(uiState.sourceFilteredStreams, knownPanelSources)
     }
-    val displayedPanelSources = remember(allPanelSources, sourceFilters) {
-        allPanelSources.applySourceFilters(sourceFilters)
+    // Mobile app: the stream playing now is always listed, and listed first.
+    val playingSource = uiState.playingSource?.takeIf {
+        com.nuvio.tv.BuildConfig.IS_PHONE_BUILD && it.addonName == uiState.currentStreamAddonName
+    }
+    val displayedPanelSources = remember(
+        allPanelSources, sourceFilters, playingSource,
+        uiState.currentStreamUrl, uiState.currentStreamInfoHash, uiState.currentStreamName
+    ) {
+        val filtered = allPanelSources.applySourceFilters(sourceFilters)
+        if (!com.nuvio.tv.BuildConfig.IS_PHONE_BUILD) return@remember filtered
+        val streams = filtered.map { it.stream }
+        var index = playingSource?.let { indexOfPlayingSource(streams, it) } ?: -1
+        if (index < 0) {
+            index = findCurrentStreamIndex(
+                streams = streams,
+                currentStreamInfoHash = uiState.currentStreamInfoHash,
+                currentStreamFileIdx = uiState.currentStreamFileIdx,
+                currentStreamAddonName = uiState.currentStreamAddonName,
+                currentStreamUrl = uiState.currentStreamUrl,
+                currentStreamName = uiState.currentStreamName,
+                currentStreamDescription = uiState.currentStreamDescription,
+                currentFilename = currentFilename
+            )
+        }
+        val addonFilter = uiState.sourceSelectedAddonFilter
+        when {
+            index >= 0 -> listOf(filtered[index]) + filtered.filterIndexed { i, _ -> i != index }
+            playingSource != null && (addonFilter == null || addonFilter == playingSource.addonName) ->
+                cinemaSources(listOf(playingSource) + filtered.map { it.stream }, knownPanelSources)
+            else -> filtered
+        }
     }
     val displayedStreams = remember(displayedPanelSources) {
         displayedPanelSources.map { it.stream }
@@ -150,6 +180,10 @@ internal fun StreamSourcesSidePanel(
         uiState.currentStreamDescription,
         currentFilename
     ) {
+        if (com.nuvio.tv.BuildConfig.IS_PHONE_BUILD && playingSource != null) {
+            val pinned = indexOfPlayingSource(displayedStreams, playingSource)
+            if (pinned >= 0) return@remember pinned
+        }
         findCurrentStreamIndex(
             streams = displayedStreams,
             currentStreamInfoHash = uiState.currentStreamInfoHash,

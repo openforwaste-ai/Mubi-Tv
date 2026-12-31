@@ -219,6 +219,8 @@ data class PlayerUiState(
     val isLoadingSourceStreams: Boolean = false,
     val sourceStreamsError: String? = null,
     val sourceAllStreams: List<Stream> = emptyList(),
+    /** The listed source being played, for the "Playing" mark. */
+    val playingSource: Stream? = null,
     val sourceSelectedAddonFilter: String? = null, // null means "All"
     val sourceFilteredStreams: List<Stream> = emptyList(),
     val sourceMaxSizeMb: Long = 2560L,

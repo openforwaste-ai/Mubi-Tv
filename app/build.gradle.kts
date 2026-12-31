@@ -201,6 +201,8 @@ android {
         buildConfigField("boolean", "IS_TV_BUILD", "false")
         buildConfigField("boolean", "IS_PIP_BUILD", "false")
         buildConfigField("boolean", "IS_TEST_BUILD", "false")
+        // Fixes meant for the mobile app only (not TV or the other builds).
+        buildConfigField("boolean", "IS_PHONE_BUILD", "false")
         if (enableDoviNative) {
             externalNativeBuild {
                 cmake {
@@ -255,6 +257,7 @@ android {
         create("mobile") {
             dimension = "distribution"
             applicationId = "com.mubi.tv.mobile"
+            buildConfigField("boolean", "IS_PHONE_BUILD", "true")
             resValue("string", "app_name", "mubi tv")
             buildConfigField("boolean", "FEATURE_PLUGINS_ENABLED", "true")
             buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")
