@@ -1103,9 +1103,6 @@ private fun RightStreamSection(
                                 onRefresh()
                             },
                             onAddonSelected = { onAddonFilterSelected(it) },
-                            externalFocusRequesters = chipFocusRequesters,
-                            externalOrderedNames = orderedAddonNames,
-                            chipListState = chipListState,
                             debugTag = "StreamScreen"
                         )
                     }

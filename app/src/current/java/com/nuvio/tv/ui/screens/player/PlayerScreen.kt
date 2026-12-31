@@ -178,7 +178,9 @@ import com.nuvio.tv.core.network.observeNetworkOnline
 import com.nuvio.tv.ui.screens.party.ConfirmDialog
 import com.nuvio.tv.ui.screens.party.PartyPanel
 import com.nuvio.tv.ui.screens.party.PartyStatusPill
+import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_LABELS
 import com.nuvio.tv.core.player.PlayerWindowBackdrop
+import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.util.keepLtr
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import com.nuvio.tv.data.local.InternalPlayerEngine
@@ -306,7 +308,6 @@ fun PlayerScreen(
     val chaptersFocusRequester = remember { FocusRequester() }
     val subtitleSyncFocusRequester = remember { FocusRequester() }
     val streamsFocusRequester = remember { FocusRequester() }
-    val sourceStreamsFocusRequester = remember { FocusRequester() }
     val skipIntroFocusRequester = remember { FocusRequester() }
     val streamInfoFocusRequester = remember { FocusRequester() }
     val postPlayRecommendationFocusRequester = remember { FocusRequester() }
@@ -456,7 +457,7 @@ fun PlayerScreen(
             // The no-connection popup: back leaves the player instead of being
             // swallowed by the touch player's fullscreen handling.
             exitPlayerFromError()
-        } else if (uiState.subtitleSyncPanel != null) {
+        } else if (uiState.subtitleSyncPanel != null && uiState.showSubtitleOverlay) {
             viewModel.onEvent(PlayerEvent.OnDismissSubtitleSyncPanel)
         } else if (uiState.showAudioOverlay || uiState.showSubtitleOverlay) {
             viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay)
@@ -982,13 +983,6 @@ fun PlayerScreen(
                         postPlayRecommendationState.isVisible ||
                         uiState.error != null
                 if (panelOrDialogOpen) return@onKeyEvent false
-                // TV builds use the custom touch player, which handles D-pad keys itself.
-                if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && keyEvent.nativeKeyEvent.keyCode in intArrayOf(
-                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-                        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER
-                    )) return@onKeyEvent false
-
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_UP) {
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT,
@@ -1696,7 +1690,8 @@ fun PlayerScreen(
                         send = { ev -> viewModel.onEvent(ev) },
                         onEpisodeClick = { video -> viewModel.playEpisodeFromPanel(video) },
                         recommendations = panelRecommendations,
-                        onRecommendationClick = { rec -> onPlayRecommendation(rec, false) }
+                        onRecommendationClick = { rec -> onPlayRecommendation(rec, false) },
+                        expectedRuntimeMinutes = viewModel.controller.expectedRuntimeMinutesForCurrent()
                     )
                     Spacer(Modifier.height(32.dp))
                 }
@@ -2356,7 +2351,6 @@ fun PlayerScreen(
                 StreamSourcesSidePanel(
                     uiState = uiState,
                     currentFilename = viewModel.playerStreamFilename(),
-                    streamsFocusRequester = sourceStreamsFocusRequester,
                     onClose = {
                         if (uiState.currentStreamUrl.isNullOrBlank()) {
                             exitPlayer()
@@ -2369,6 +2363,9 @@ fun PlayerScreen(
                     onStreamSelected = { viewModel.onEvent(PlayerEvent.OnSourceStreamSelected(it)) },
                     onExpandStreams = { viewModel.controller.expandSourceFilteredStreamsIfNeeded() },
                     onPlayNextBestSource = { viewModel.onEvent(PlayerEvent.OnForgetRememberedStream) },
+                    showServerTabs = useCustomPlayer,
+                    originalLanguageCode = viewModel.controller.contentLanguage,
+                    expectedRuntimeMinutes = viewModel.controller.expectedRuntimeMinutesForCurrent(),
                     modifier = if (touchWindowed) Modifier.align(Alignment.BottomEnd)
                         else Modifier.align(Alignment.CenterEnd)
                 )
@@ -2499,7 +2496,12 @@ fun PlayerScreen(
             val menuPlacement = panelOverlayBox
                 .zIndex(2.6f)
                 .then(playerControlsDim)
-            CinemaAudioMenu(uiState, { viewModel.onEvent(it) }, menuPlacement)
+            // Audio menu stays inside the player box while windowed
+            // (half-screen player), instead of covering the screen.
+            val audioMenuPlacement = (if (touchWindowed) windowedOverlayBox else panelOverlayBox)
+                .zIndex(2.6f)
+                .then(playerControlsDim)
+            CinemaAudioMenu(uiState, { viewModel.onEvent(it) }, audioMenuPlacement)
             CinemaSubtitleMenu(uiState, { viewModel.onEvent(it) }, menuPlacement)
         } else {
             AudioSelectionOverlay(
@@ -2515,15 +2517,9 @@ fun PlayerScreen(
                 nightMode = uiState.nightMode,
                 isNightModeAvailable = uiState.isNightModeAvailable,
                 onTrackSelected = { viewModel.onEvent(PlayerEvent.OnSelectAudioTrack(it)) },
-                desiredLanguages = if (uiState.showAllAudioLanguages) {
-                    uiState.allAudioLanguageOptions.ifEmpty { uiState.desiredAudioLanguageOptions }
-                } else {
-                    uiState.desiredAudioLanguageOptions
-                },
-                selectedDesiredLanguage = uiState.playingAudioLanguageLabel,
+                desiredLanguages = if (isMobileTestBuild) AUTO_PLAY_AUDIO_LANGUAGE_LABELS else emptyList(),
+                selectedDesiredLanguage = uiState.desiredAudioLanguages.firstOrNull(),
                 onDesiredLanguageSelected = { viewModel.onEvent(PlayerEvent.OnSelectDesiredAudioLanguage(it)) },
-                showAllAudioLanguages = uiState.showAllAudioLanguages,
-                onHideAllAudioLanguages = { viewModel.onEvent(PlayerEvent.OnHideAllAudioLanguages) },
                 onAudioDelayChange = { viewModel.onEvent(PlayerEvent.OnSetAudioDelayMs(it)) },
                 onAmplificationChange = { viewModel.onEvent(PlayerEvent.OnSetAudioAmplificationDb(it)) },
                 onPersistAmplificationChange = {
@@ -2536,7 +2532,7 @@ fun PlayerScreen(
                 currentSpeed = uiState.playbackSpeed,
                 onSpeedClick = { viewModel.onEvent(PlayerEvent.OnShowSpeedDialog) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                modifier = panelOverlayBox
+                modifier = (if (touchWindowed) windowedOverlayBox else panelOverlayBox)
                     .zIndex(2.6f)
                     .then(playerControlsDim)
             )
@@ -2574,7 +2570,7 @@ fun PlayerScreen(
         var lastSubtitleSyncPanel by remember { mutableStateOf<SubtitleSyncPanelState?>(null) }
         uiState.subtitleSyncPanel?.let { lastSubtitleSyncPanel = it }
         AnimatedVisibility(
-            visible = uiState.subtitleSyncPanel != null && uiState.error == null,
+            visible = uiState.subtitleSyncPanel != null && uiState.showSubtitleOverlay && uiState.error == null,
             enter = slideInHorizontally(animationSpec = tween(220), initialOffsetX = { it.towardEnd(isRtl) }),
             exit = slideOutHorizontally(animationSpec = tween(220), targetOffsetX = { it.towardEnd(isRtl) }),
             modifier = Modifier

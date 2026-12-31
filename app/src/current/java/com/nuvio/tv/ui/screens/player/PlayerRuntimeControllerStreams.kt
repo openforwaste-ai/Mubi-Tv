@@ -163,7 +163,18 @@ private fun Stream.isReadyForDebridPreparation(): Boolean =
     getStreamUrl().isNullOrBlank() &&
         (isDirectDebrid() || (needsLocalDebridResolve() && debridCacheStatus?.state == StreamDebridCacheState.CACHED))
 
+internal fun PlayerRuntimeController.syncWarmedTorrentHashes() {
+    val hashes = torrentService.warmedInfoHashesSnapshot()
+    if (_uiState.value.warmedTorrentHashes != hashes) {
+        _uiState.update { it.copy(warmedTorrentHashes = hashes) }
+    }
+}
+
+internal fun PlayerRuntimeController.expectedRuntimeMinutesForCurrent(): Int? =
+    _uiState.value.episodes.firstOrNull { it.id == currentVideoId }?.runtime?.takeIf { it > 0 }
+
 internal fun PlayerRuntimeController.showSourcesPanel() {
+    syncWarmedTorrentHashes()
     _uiState.update {
         it.copy(
             showSourcesPanel = true,
@@ -3166,7 +3177,10 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
                         trackers,
                         titleKeys = listOf(contentId, nextVideo.id)
                     )
-                    if (warmed) warmedNextSuccesses++
+                    if (warmed) {
+                        warmedNextSuccesses++
+                        syncWarmedTorrentHashes()
+                    }
                 }
             }
         }
