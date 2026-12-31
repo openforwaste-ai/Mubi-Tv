@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">mubi tv</string>
+    <string name="app_name">mubi tv test</string>
     <string name="exit_confirm_title">Close Mubi TV?</string>
     <string name="exit_confirm_message">Do you really want to exit?</string>
     <string name="exit_confirm_yes">Yes</string>
