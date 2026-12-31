@@ -1690,7 +1690,8 @@ data class TmdbEpisodeEnrichment(
     val thumbnail: String?,
     val airDate: String?,
     val runtimeMinutes: Int?,
-    val seasonPoster: String? = null
+    val seasonPoster: String? = null,
+    val rating: Double? = null
 )
 
 enum class TmdbEntityKind(val routeValue: String) {
@@ -1756,7 +1757,9 @@ private fun TmdbEpisode.toEnrichment(seasonPoster: String?): TmdbEpisodeEnrichme
         thumbnail = thumbnail,
         airDate = airDate,
         runtimeMinutes = runtime,
-        seasonPoster = seasonPoster
+        seasonPoster = seasonPoster,
+        // TMDB episode vote average (0.0 = unrated/unreleased).
+        rating = voteAverage?.takeIf { it > 0.0 }
     )
 }
 

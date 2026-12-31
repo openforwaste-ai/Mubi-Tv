@@ -2279,6 +2279,7 @@ class MetaDetailsViewModel @Inject constructor(
                         ),
                         thumbnail = if (settings.useEpisodes) ep?.thumbnail ?: video.thumbnail else video.thumbnail,
                         runtime = if (settings.useEpisodes) ep?.runtimeMinutes ?: video.runtime else video.runtime,
+                        rating = if (settings.useEpisodes) video.rating ?: ep?.rating else video.rating,
                         seasonPoster = if (settings.useSeasonPosters) ep?.seasonPoster ?: video.seasonPoster else video.seasonPoster
                     )
                 }
