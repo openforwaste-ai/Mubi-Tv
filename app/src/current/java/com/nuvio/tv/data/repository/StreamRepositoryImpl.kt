@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.repository
 
+import com.nuvio.tv.core.player.applyStreamRules
 import android.content.Context
 import android.util.Log
 import com.nuvio.tv.R
@@ -170,7 +171,8 @@ class StreamRepositoryImpl @Inject constructor(
                 // Cached results predate releases tried since: label and arrange them on every delivery.
                 if (result !is NetworkResult.Success) result
                 else NetworkResult.Success(BuiltInUsenetService.arrangeOutcomes(result.data, unplayable::contains, unplayable::played,
-                    sourceConfiguration.usenetSources.availableFirst, unplayable::sibling))
+                    sourceConfiguration.usenetSources.availableFirst, unplayable::sibling)
+                    .applyStreamRules(type, isEpisode = episode != null))
             }
         )
     }
@@ -183,7 +185,7 @@ class StreamRepositoryImpl @Inject constructor(
         episode: Int?
     ): List<AddonStreams>? = streamSearchSessions.peek(
         buildStreamSearchRequestKey(captureSourceConfiguration(), type, videoId, season, episode)
-    )
+    )?.applyStreamRules(type, isEpisode = episode != null)
 
     private fun buildStreamSearchRequestKey(
         sourceConfiguration: StreamSourceConfigurationSnapshot,

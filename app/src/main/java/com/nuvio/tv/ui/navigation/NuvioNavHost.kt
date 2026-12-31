@@ -122,9 +122,9 @@ fun NuvioNavHost(
             // Full-bleed app background: paints the status-bar strip area so it
             // matches the screens (no black strip) while content pads itself.
             Box(modifier = Modifier.fillMaxSize().background(NuvioTheme.colors.Background)) {
-                // Mobile app: a page trailer must not show through while a stream loads.
-                val trailerHidden = com.nuvio.tv.BuildConfig.IS_PHONE_BUILD &&
-                    (currentRoutePattern.startsWith("player/") || currentRoutePattern.startsWith("stream/"))
+                // A page trailer must not show through while a stream loads.
+                val trailerHidden =
+                    currentRoutePattern.startsWith("player/") || currentRoutePattern.startsWith("stream/")
                 LocalBackgroundTrailerController.current?.takeUnless { trailerHidden }?.let { controller ->
                     BackgroundTrailerLayer(controller = controller)
                 }

@@ -221,6 +221,8 @@ data class PlayerUiState(
     val sourceAllStreams: List<Stream> = emptyList(),
     /** Infohashes whose torrent metadata is already warmed (FastLoad tab). */
     val warmedTorrentHashes: Set<String> = emptySet(),
+    /** The listed source being played, for the "Playing" mark. */
+    val playingSource: Stream? = null,
     val sourceSelectedAddonFilter: String? = null, // null means "All"
     val sourceFilteredStreams: List<Stream> = emptyList(),
     val sourceMaxSizeMb: Long = 2560L,

@@ -1101,9 +1101,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 state.currentStreamAddonName,
                 state.currentStreamUrl,
                 state.currentStreamName,
-                state.currentStreamDescription
+                state.currentStreamDescription,
+                state.playingSource
             ) {
-                val current = Stream(
+                val current = state.playingSource?.takeIf { it.addonName == state.currentStreamAddonName } ?: Stream(
                     name = state.currentStreamName,
                     title = null,
                     description = state.currentStreamDescription,
@@ -1579,9 +1580,10 @@ private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Uni
         state.currentStreamAddonName,
         state.currentStreamUrl,
         state.currentStreamName,
-        state.currentStreamDescription
+        state.currentStreamDescription,
+        state.playingSource
     ) {
-        val current = Stream(
+        val current = state.playingSource?.takeIf { it.addonName == state.currentStreamAddonName } ?: Stream(
             name = state.currentStreamName,
             title = null,
             description = state.currentStreamDescription,

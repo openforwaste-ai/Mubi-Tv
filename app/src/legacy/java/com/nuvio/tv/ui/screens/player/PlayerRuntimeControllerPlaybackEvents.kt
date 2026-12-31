@@ -563,7 +563,7 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     )
                 }
                 checkExoPlaybackOverrun(player, pos, playerDuration)
-                checkPhoneStreamHealth(player, pos, playerDuration)
+                checkStreamHealth(player, pos, playerDuration)
                 // Test build: a source that actually reached playback
                 // earns a success in the shared health memory (with
                 // its real click-to-first-frame time), which orders

@@ -2112,6 +2112,7 @@ class StreamScreenViewModel @Inject constructor(
         onUsenetFailure: (String) -> Unit = {},
         onDebridFailure: (DebridResolveFailure) -> Unit
     ): StreamPlaybackInfo? {
+        com.nuvio.tv.core.player.PlayingSourceMemory.last = stream
         usenetSelectionStarted = true
         if (!stream.isUsenet()) com.nuvio.tv.core.usenet.UsenetSidecar.peek()?.cancelPrefetch(usenetPrefetchOwner)
         if (stream.isUsenet()) {
@@ -2601,6 +2602,7 @@ class StreamScreenViewModel @Inject constructor(
      * Gets the selected stream for playback
      */
     fun getStreamForPlayback(stream: Stream, saveLastLink: Boolean = true): StreamPlaybackInfo {
+        com.nuvio.tv.core.player.PlayingSourceMemory.last = stream
         cancelStreamsLoad()
         val playbackInfo = StreamPlaybackInfo(
             url = stream.getStreamUrl(),

@@ -123,16 +123,15 @@ internal fun StreamSourcesSidePanel(
     val allPanelSources = remember(uiState.sourceFilteredStreams) {
         cinemaSources(uiState.sourceFilteredStreams, knownPanelSources)
     }
-    // Mobile app: the stream playing now is always listed, and listed first.
+    // The stream playing now is always listed, and listed first.
     val playingSource = uiState.playingSource?.takeIf {
-        com.nuvio.tv.BuildConfig.IS_PHONE_BUILD && it.addonName == uiState.currentStreamAddonName
+        it.addonName == uiState.currentStreamAddonName
     }
     val displayedPanelSources = remember(
         allPanelSources, sourceFilters, playingSource,
         uiState.currentStreamUrl, uiState.currentStreamInfoHash, uiState.currentStreamName
     ) {
         val filtered = allPanelSources.applySourceFilters(sourceFilters)
-        if (!com.nuvio.tv.BuildConfig.IS_PHONE_BUILD) return@remember filtered
         val streams = filtered.map { it.stream }
         var index = playingSource?.let { indexOfPlayingSource(streams, it) } ?: -1
         if (index < 0) {
@@ -180,7 +179,7 @@ internal fun StreamSourcesSidePanel(
         uiState.currentStreamDescription,
         currentFilename
     ) {
-        if (com.nuvio.tv.BuildConfig.IS_PHONE_BUILD && playingSource != null) {
+        if (playingSource != null) {
             val pinned = indexOfPlayingSource(displayedStreams, playingSource)
             if (pinned >= 0) return@remember pinned
         }

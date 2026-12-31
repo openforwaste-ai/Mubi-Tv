@@ -860,7 +860,8 @@ internal fun PlayerRuntimeController.handleStreamRedirect(requestedUrl: String, 
             it.copy(
                 currentStreamName = target.name ?: target.addonName,
                 currentStreamAddonName = target.addonName,
-                currentStreamDescription = target.description
+                currentStreamDescription = target.description,
+                playingSource = target
             )
         }
         // The saved link points at the release that played, so a resume goes straight to it.
@@ -1735,6 +1736,7 @@ internal fun PlayerRuntimeController.switchToSourceStream(
             currentStreamFileIdx = stream.clientResolve?.fileIdx,
             currentStreamAddonName = stream.addonName,
             currentStreamDescription = stream.description,
+            playingSource = stream,
             audioTracks = emptyList(),
             subtitleTracks = emptyList(),
             selectedAudioTrackIndex = -1,
@@ -1886,6 +1888,7 @@ private fun PlayerRuntimeController.switchToTorrentSourceStream(
             currentStreamFileIdx = stream.clientResolve?.fileIdx,
             currentStreamAddonName = stream.addonName,
             currentStreamDescription = stream.description,
+            playingSource = stream,
             audioTracks = emptyList(),
             subtitleTracks = emptyList(),
             selectedAudioTrackIndex = -1,
@@ -2858,6 +2861,7 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
             currentStreamFileIdx = stream.clientResolve?.fileIdx,
             currentStreamAddonName = stream.addonName,
             currentStreamDescription = stream.description,
+            playingSource = stream,
             audioTracks = emptyList(),
             subtitleTracks = emptyList(),
             selectedAudioTrackIndex = -1,
@@ -2991,6 +2995,7 @@ private fun PlayerRuntimeController.switchToEpisodeStreamCommon(
             currentStreamFileIdx = stream.clientResolve?.fileIdx,
             currentStreamAddonName = stream.addonName,
             currentStreamDescription = stream.description,
+            playingSource = stream,
             audioTracks = emptyList(),
             subtitleTracks = emptyList(),
             selectedAudioTrackIndex = -1,

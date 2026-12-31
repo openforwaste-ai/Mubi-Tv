@@ -1,6 +1,6 @@
 package com.nuvio.tv.data.repository
 
-import com.nuvio.tv.core.player.applyPhoneRules
+import com.nuvio.tv.core.player.applyStreamRules
 import android.content.Context
 import android.util.Log
 import com.nuvio.tv.R
@@ -172,7 +172,7 @@ class StreamRepositoryImpl @Inject constructor(
                 if (result !is NetworkResult.Success) result
                 else NetworkResult.Success(BuiltInUsenetService.arrangeOutcomes(result.data, unplayable::contains, unplayable::played,
                     sourceConfiguration.usenetSources.availableFirst, unplayable::sibling)
-                    .applyPhoneRules(type, isEpisode = episode != null))
+                    .applyStreamRules(type, isEpisode = episode != null))
             }
         )
     }
@@ -185,7 +185,7 @@ class StreamRepositoryImpl @Inject constructor(
         episode: Int?
     ): List<AddonStreams>? = streamSearchSessions.peek(
         buildStreamSearchRequestKey(captureSourceConfiguration(), type, videoId, season, episode)
-    )?.applyPhoneRules(type, isEpisode = episode != null)
+    )?.applyStreamRules(type, isEpisode = episode != null)
 
     private fun buildStreamSearchRequestKey(
         sourceConfiguration: StreamSourceConfigurationSnapshot,

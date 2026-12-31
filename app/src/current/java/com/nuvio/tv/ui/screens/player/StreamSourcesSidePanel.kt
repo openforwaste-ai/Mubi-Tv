@@ -5,6 +5,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.core.player.indexOfPlayingSource
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.util.isRtlLayout
@@ -143,7 +144,7 @@ internal fun StreamSourcesSidePanel(
     // Visible rows with stable numbers: Standard numbers the curated
     // order; More-languages numbers within each language group (a
     // server on several languages keeps its index per group).
-    val serverRows = remember(curation, showServerTabs, effectiveServerTab) {
+    val curatedRows = remember(curation, showServerTabs, effectiveServerTab) {
         if (!showServerTabs || curation == null) {
             allPanelSources.mapIndexed { index, source ->
                 ServerRowUi(source, index + 1, null)
@@ -171,11 +172,64 @@ internal fun StreamSourcesSidePanel(
             }
         }
     }
-    val displayedPanelSources = remember(serverRows, sourceFilters, showServerTabs) {
-        if (showServerTabs) {
-            serverRows.map { it.source }
-        } else {
-            allPanelSources.applySourceFilters(sourceFilters)
+    // The stream playing now is always listed, and listed first.
+    val playingSource = uiState.playingSource?.takeIf { it.addonName == uiState.currentStreamAddonName }
+    val serverRows = remember(
+        curatedRows, showServerTabs, playingSource,
+        uiState.currentStreamUrl, uiState.currentStreamInfoHash, uiState.currentStreamName
+    ) {
+        if (!showServerTabs) return@remember curatedRows
+        val streams = curatedRows.map { it.source.stream }
+        var index = playingSource?.let { indexOfPlayingSource(streams, it) } ?: -1
+        if (index < 0) {
+            index = findCurrentStreamIndex(
+                streams = streams,
+                currentStreamInfoHash = uiState.currentStreamInfoHash,
+                currentStreamFileIdx = uiState.currentStreamFileIdx,
+                currentStreamAddonName = uiState.currentStreamAddonName,
+                currentStreamUrl = uiState.currentStreamUrl,
+                currentStreamName = uiState.currentStreamName,
+                currentStreamDescription = uiState.currentStreamDescription,
+                currentFilename = currentFilename
+            )
+        }
+        if (index >= 0) {
+            return@remember listOf(curatedRows[index]) + curatedRows.filterIndexed { i, _ -> i != index }
+        }
+        // Not in this tab: take it from the full list.
+        val source = playingSource?.let { playing ->
+            allPanelSources.getOrNull(indexOfPlayingSource(allPanelSources.map { it.stream }, playing))
+                ?: cinemaSources(listOf(playing), knownPanelSources).first()
+        } ?: return@remember curatedRows
+        val number = curation?.numberByKey?.get(source.key) ?: ((curation?.ordered?.size ?: 0) + 1)
+        listOf(ServerRowUi(source, number, source.primaryServerLanguage())) + curatedRows
+    }
+    val displayedPanelSources = remember(
+        serverRows, sourceFilters, showServerTabs, playingSource,
+        uiState.currentStreamUrl, uiState.currentStreamInfoHash, uiState.currentStreamName
+    ) {
+        if (showServerTabs) return@remember serverRows.map { it.source }
+        val filtered = allPanelSources.applySourceFilters(sourceFilters)
+        val streams = filtered.map { it.stream }
+        var index = playingSource?.let { indexOfPlayingSource(streams, it) } ?: -1
+        if (index < 0) {
+            index = findCurrentStreamIndex(
+                streams = streams,
+                currentStreamInfoHash = uiState.currentStreamInfoHash,
+                currentStreamFileIdx = uiState.currentStreamFileIdx,
+                currentStreamAddonName = uiState.currentStreamAddonName,
+                currentStreamUrl = uiState.currentStreamUrl,
+                currentStreamName = uiState.currentStreamName,
+                currentStreamDescription = uiState.currentStreamDescription,
+                currentFilename = currentFilename
+            )
+        }
+        val addonFilter = uiState.sourceSelectedAddonFilter
+        when {
+            index >= 0 -> listOf(filtered[index]) + filtered.filterIndexed { i, _ -> i != index }
+            playingSource != null && (addonFilter == null || addonFilter == playingSource.addonName) ->
+                cinemaSources(listOf(playingSource) + streams, knownPanelSources)
+            else -> filtered
         }
     }
     val displayedStreams = remember(displayedPanelSources) {
@@ -212,6 +266,10 @@ internal fun StreamSourcesSidePanel(
         uiState.currentStreamDescription,
         currentFilename
     ) {
+        if (playingSource != null) {
+            val pinned = indexOfPlayingSource(displayedStreams, playingSource)
+            if (pinned >= 0) return@remember pinned
+        }
         findCurrentStreamIndex(
             streams = displayedStreams,
             currentStreamInfoHash = uiState.currentStreamInfoHash,

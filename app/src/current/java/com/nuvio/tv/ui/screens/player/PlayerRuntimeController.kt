@@ -374,6 +374,9 @@ class PlayerRuntimeController(
             currentStreamFileIdx = navigationArgs.fileIdx,
             currentStreamAddonName = navigationArgs.addonName,
             currentStreamDescription = navigationArgs.streamDescription,
+            playingSource = com.nuvio.tv.core.player.PlayingSourceMemory.last?.takeIf {
+                it.addonName == navigationArgs.addonName && (it.name ?: it.addonName) == streamName
+            },
             releaseYear = year,
             contentType = contentType,
             backdrop = backdrop,
@@ -606,6 +609,7 @@ class PlayerRuntimeController(
     internal var hasRenderedFirstFrame = false
     // Tunneled playback sets hasRenderedFirstFrame on READY before any frame is decoded.
     internal var tunneledFirstFrameAssumed = false
+    internal val streamHealth = StreamHealth()
     // Prevent the previous stream's end from completing the new stream.
     internal var endDetectionArmed = false
     // Ignore EOF until MPV has reported a non-EOF state for this stream.

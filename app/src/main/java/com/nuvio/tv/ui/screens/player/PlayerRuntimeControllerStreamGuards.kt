@@ -5,7 +5,6 @@ import android.util.Log
 import android.widget.Toast
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.core.network.NetworkResult
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -14,7 +13,7 @@ private const val FROZEN_AFTER_MS = 8_000L
 private const val SHORTEST_ACCEPTED_SHARE = 0.5
 
 /** What the guards know about the stream playing now. */
-internal class PhoneStreamHealth {
+internal class StreamHealth {
     var url: String = ""
     var lengthChecked = false
     var frames = -1
@@ -24,12 +23,12 @@ internal class PhoneStreamHealth {
 }
 
 /**
- * Mobile app: leaves a file far shorter than the title (a clip uploaded as the
+ * Leaves a file far shorter than the title (a clip uploaded as the
  * movie), and recovers a picture that stays frozen while the time keeps running.
  */
-internal fun PlayerRuntimeController.checkPhoneStreamHealth(player: Player, positionMs: Long, durationMs: Long) {
-    if (!BuildConfig.IS_PHONE_BUILD || !hasRenderedFirstFrame) return
-    val health = phoneStreamHealth
+internal fun PlayerRuntimeController.checkStreamHealth(player: Player, positionMs: Long, durationMs: Long) {
+    if (!hasRenderedFirstFrame) return
+    val health = streamHealth
     if (health.url != currentStreamUrl) {
         health.url = currentStreamUrl
         health.lengthChecked = false
@@ -38,12 +37,12 @@ internal fun PlayerRuntimeController.checkPhoneStreamHealth(player: Player, posi
     }
     if (!health.lengthChecked && durationMs > 0L && !player.isCurrentMediaItemLive) {
         health.lengthChecked = true
-        checkPhoneStreamLength(health.url, durationMs)
+        checkStreamLength(health.url, durationMs)
     }
     watchForFrozenPicture(player, positionMs, health)
 }
 
-private fun PlayerRuntimeController.watchForFrozenPicture(player: Player, positionMs: Long, health: PhoneStreamHealth) {
+private fun PlayerRuntimeController.watchForFrozenPicture(player: Player, positionMs: Long, health: StreamHealth) {
     val exo = player as? ExoPlayer
     val counters = exo?.videoDecoderCounters
     // Tunneled playback does not count frames, and nothing is drawn in the background.
@@ -76,7 +75,7 @@ private fun PlayerRuntimeController.watchForFrozenPicture(player: Player, positi
     }
 }
 
-private fun PlayerRuntimeController.checkPhoneStreamLength(url: String, durationMs: Long) {
+private fun PlayerRuntimeController.checkStreamLength(url: String, durationMs: Long) {
     scope.launch {
         val expectedMinutes = expectedTitleMinutes() ?: return@launch
         if (currentStreamUrl != url) return@launch

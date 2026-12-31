@@ -6,7 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class PhoneStreamRulesTest {
+class StreamRulesTest {
 
     private fun stream(name: String, description: String? = null, url: String = "https://host/a") = Stream(
         name = name,
@@ -26,17 +26,17 @@ class PhoneStreamRulesTest {
     fun `movies need 500 MB and episodes 300 MB`() {
         val small = stream("1080p", "400 MB")
 
-        assertFalse(small.passesPhoneRules("movie", isEpisode = false))
-        assertTrue(small.passesPhoneRules("series", isEpisode = true))
-        assertFalse(stream("720p", "250 MB").passesPhoneRules("series", isEpisode = true))
-        assertTrue(stream("1080p", "2.45 GB").passesPhoneRules("movie", isEpisode = false))
+        assertFalse(small.passesStreamRules("movie", isEpisode = false))
+        assertTrue(small.passesStreamRules("series", isEpisode = true))
+        assertFalse(stream("720p", "250 MB").passesStreamRules("series", isEpisode = true))
+        assertTrue(stream("1080p", "2.45 GB").passesStreamRules("movie", isEpisode = false))
     }
 
     @Test
     fun `below 480p is refused and unknown size passes`() {
-        assertFalse(stream("360p", "2 GB").passesPhoneRules("movie", isEpisode = false))
-        assertTrue(stream("480p", "700 MB").passesPhoneRules("movie", isEpisode = false))
-        assertTrue(stream("Server 1080p").passesPhoneRules("movie", isEpisode = false))
+        assertFalse(stream("360p", "2 GB").passesStreamRules("movie", isEpisode = false))
+        assertTrue(stream("480p", "700 MB").passesStreamRules("movie", isEpisode = false))
+        assertTrue(stream("Server 1080p").passesStreamRules("movie", isEpisode = false))
     }
 
     @Test
