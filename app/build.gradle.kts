@@ -274,7 +274,7 @@ android {
         create("mobiletest") {
             dimension = "distribution"
             applicationId = "com.mubi.tv.mobiletest"
-            resValue("string", "app_name", "mubi tv")
+            resValue("string", "app_name", "mubi tv test")
             buildConfigField("boolean", "IS_PIP_BUILD", "true")
             buildConfigField("boolean", "IS_TEST_BUILD", "true")
             buildConfigField("boolean", "FEATURE_PLUGINS_ENABLED", "true")
