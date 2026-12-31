@@ -349,10 +349,12 @@ class StreamRepositoryImpl @Inject constructor(
                             // live, but one dead/slow addon must not hold
                             // the whole search (and the "searching" state
                             // derived from it) hostage until its socket
-                            // times out. 8s is far beyond a healthy addon;
-                            // a timed-out addon simply records a failure
+                            // times out (addon client allows 30s connect /
+                            // 60s read). 5s is beyond a healthy addon and
+                            // cache-warm retries are far faster; a
+                            // timed-out addon simply records a failure
                             // and the search settles on time.
-                            val streamsResult = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                            val streamsResult = kotlinx.coroutines.withTimeoutOrNull(5_000L) {
                                 getStreamsFromAddon(addon, type, videoId)
                             }
                             when (streamsResult) {
