@@ -199,7 +199,9 @@ private enum class PeopleSectionTab {
     RATINGS,
     MORE_LIKE_THIS,
     TRAILER,
-    COLLECTION
+    COLLECTION,
+    NETWORKS,
+    PRODUCTION
 }
 
 private data class PeopleTabItem(
@@ -1569,6 +1571,8 @@ private fun MetaDetailsContent(
     val trailerTabFocusRequester = remember { FocusRequester() }
     val collectionTabFocusRequester = remember { FocusRequester() }
     val ratingsTabFocusRequester = remember { FocusRequester() }
+    val networksTabFocusRequester = remember { FocusRequester() }
+    val productionTabFocusRequester = remember { FocusRequester() }
     val ratingsContentFocusRequester = remember { FocusRequester() }
     val ratingsGridFocusRequester = remember { FocusRequester() }
     val castSectionFocusRequester = remember { FocusRequester() }
@@ -2225,6 +2229,8 @@ private fun MetaDetailsContent(
         .showStandardDetailRatings(isMdbListRatingsActive)
     val visibleMdbListRatings = mdbListRatings.takeIf { isMdbListRatingsActive }
     val hasRatingsSection = isTvShow && showEpisodeImdbRatings
+    val hasNetworksSection = meta.networks.isNotEmpty()
+    val hasProductionSection = meta.productionCompanies.isNotEmpty()
     val strTabCast = stringResource(R.string.detail_tab_cast)
     val strTabRatings = stringResource(R.string.detail_tab_ratings)
     val strTabMoreLikeThis = stringResource(R.string.detail_tab_more_like_this)
@@ -2233,6 +2239,8 @@ private fun MetaDetailsContent(
     val strCinemaTrailers = stringResource(R.string.cinema_detail_trailers)
     val strCinemaRelated = stringResource(R.string.cinema_detail_related)
     val strTabCollection = stringResource(R.string.tmdb_collections_title)
+    val strTabNetworks = stringResource(R.string.detail_section_network)
+    val strTabProduction = stringResource(R.string.detail_section_production)
     val moreLikeThisSourceLabel = when (moreLikeThisSource) {
         MoreLikeThisSource.TMDB -> stringResource(R.string.detail_more_like_this_powered_by_tmdb)
         MoreLikeThisSource.TRAKT -> stringResource(R.string.detail_more_like_this_powered_by_trakt)
@@ -2250,7 +2258,13 @@ private fun MetaDetailsContent(
         moreLikeTabFocusRequester,
         trailerTabFocusRequester,
         collectionTabFocusRequester,
-        collectionName
+        collectionName,
+        hasNetworksSection,
+        hasProductionSection,
+        strTabNetworks,
+        strTabProduction,
+        networksTabFocusRequester,
+        productionTabFocusRequester
     ) {
         buildList {
             if (hasCastSection) {
@@ -2298,6 +2312,24 @@ private fun MetaDetailsContent(
                         tab = PeopleSectionTab.COLLECTION,
                         label = collectionName ?: strTabCollection,
                         focusRequester = collectionTabFocusRequester
+                    )
+                )
+            }
+            if (hasNetworksSection) {
+                add(
+                    PeopleTabItem(
+                        tab = PeopleSectionTab.NETWORKS,
+                        label = strTabNetworks,
+                        focusRequester = networksTabFocusRequester
+                    )
+                )
+            }
+            if (hasProductionSection) {
+                add(
+                    PeopleTabItem(
+                        tab = PeopleSectionTab.PRODUCTION,
+                        label = strTabProduction,
+                        focusRequester = productionTabFocusRequester
                     )
                 )
             }
@@ -3197,7 +3229,7 @@ private fun MetaDetailsContent(
                     } else {
                         visiblePeopleTabsList.first()
                     }
-                    val hasItemsBelow = meta.networks.isNotEmpty() || meta.productionCompanies.isNotEmpty() || (shouldSplitCollection && collection.isNotEmpty())
+                    val hasItemsBelow = shouldSplitCollection && collection.isNotEmpty()
                     var castSectionHeightPx by remember { mutableIntStateOf(0) }
                     val castSectionHeight = with(LocalDensity.current) { castSectionHeightPx.toDp() }
 
@@ -3356,6 +3388,54 @@ private fun MetaDetailsContent(
                                     modifier = Modifier.heightIn(min = if (!hasItemsBelow) castSectionHeight else NuvioTheme.spacing.none)
                                 )
                             }
+
+                            PeopleSectionTab.NETWORKS -> {
+                                CompanyLogosSection(
+                                    title = cinemaTitle ?: if (hasVisiblePeopleTabs) "" else strTabNetworks,
+                                    companies = meta.networks,
+                                    listState = networkLogosListState,
+                                    restoreCompanyId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) pendingRestoreCompanyId else null,
+                                    restoreFocusToken = if (pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) restoreFocusToken else 0,
+                                    lastFocusedCompanyId = lastFocusedNetworkCompanyId,
+                                    onLastFocusedCompanyIdChange = { lastFocusedNetworkCompanyId = it },
+                                    onRestoreFocusHandled = { clearPendingRestore() },
+                                    onCompanyFocused = { overflow -> onCompanyRowFocused(overflow) },
+                                    upFocusRequester = if (cinema) null else if (hasVisiblePeopleTabs) networksTabFocusRequester else seasonDownFocusRequester ?: heroPlayFocusRequester,
+                                    sectionFocusRequester = networkSectionFocusRequester,
+                                    allowPageScroll = ::allowCompanyPageScroll,
+                                    windowResetKey = meta.id,
+                                    onCompanyClick = { company ->
+                                        company.tmdbId?.let { entityId ->
+                                            markCompanyRestore(entityId)
+                                            onNavigateToTmdbEntityBrowse("network", entityId, company.name, meta.apiType)
+                                        }
+                                    }
+                                )
+                            }
+
+                            PeopleSectionTab.PRODUCTION -> {
+                                CompanyLogosSection(
+                                    title = cinemaTitle ?: if (hasVisiblePeopleTabs) "" else strTabProduction,
+                                    companies = meta.productionCompanies,
+                                    listState = productionLogosListState,
+                                    restoreCompanyId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) pendingRestoreCompanyId else null,
+                                    restoreFocusToken = if (pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) restoreFocusToken else 0,
+                                    lastFocusedCompanyId = lastFocusedProductionCompanyId,
+                                    onLastFocusedCompanyIdChange = { lastFocusedProductionCompanyId = it },
+                                    onRestoreFocusHandled = { clearPendingRestore() },
+                                    onCompanyFocused = { overflow -> onCompanyRowFocused(overflow) },
+                                    upFocusRequester = if (cinema) null else if (hasVisiblePeopleTabs) productionTabFocusRequester else seasonDownFocusRequester ?: heroPlayFocusRequester,
+                                    sectionFocusRequester = productionSectionFocusRequester,
+                                    allowPageScroll = ::allowCompanyPageScroll,
+                                    windowResetKey = meta.id,
+                                    onCompanyClick = { company ->
+                                        company.tmdbId?.let { entityId ->
+                                            markCompanyRestore(entityId)
+                                            onNavigateToTmdbEntityBrowse("company", entityId, company.name, meta.apiType)
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -3491,127 +3571,6 @@ private fun MetaDetailsContent(
                 }
             }
 
-            if (isTvShow) {
-                if (meta.networks.isNotEmpty()) {
-                    item(key = "networks", contentType = "horizontal_row") {
-                        CompanyLogosSection(
-                            title = stringResource(R.string.detail_section_network),
-                            companies = meta.networks,
-                            listState = networkLogosListState,
-                            restoreCompanyId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) pendingRestoreCompanyId else null,
-                            restoreFocusToken = if (pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) restoreFocusToken else 0,
-                            lastFocusedCompanyId = lastFocusedNetworkCompanyId,
-                            onLastFocusedCompanyIdChange = { lastFocusedNetworkCompanyId = it },
-                            onRestoreFocusHandled = { clearPendingRestore() },
-                            onCompanyFocused = { overflow -> onCompanyRowFocused(overflow) },
-                            upFocusRequester = if (shouldShowCommentsSection) {
-                                commentsRowEntryFocusRequester
-                            } else {
-                                commentsUpFocusRequester
-                            },
-                            sectionFocusRequester = networkSectionFocusRequester,
-                            allowPageScroll = ::allowCompanyPageScroll,
-                            windowResetKey = meta.id,
-                            onCompanyClick = { company ->
-                                company.tmdbId?.let { entityId ->
-                                    markCompanyRestore(entityId)
-                                    onNavigateToTmdbEntityBrowse("network", entityId, company.name, meta.apiType)
-                                }
-                            }
-                        )
-                    }
-                }
-
-                if (meta.productionCompanies.isNotEmpty()) {
-                    item(key = "production", contentType = "horizontal_row") {
-                        CompanyLogosSection(
-                            title = stringResource(R.string.detail_section_production),
-                            companies = meta.productionCompanies,
-                            listState = productionLogosListState,
-                            restoreCompanyId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) pendingRestoreCompanyId else null,
-                            restoreFocusToken = if (pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) restoreFocusToken else 0,
-                            lastFocusedCompanyId = lastFocusedProductionCompanyId,
-                            onLastFocusedCompanyIdChange = { lastFocusedProductionCompanyId = it },
-                            onRestoreFocusHandled = { clearPendingRestore() },
-                            onCompanyFocused = { overflow -> onCompanyRowFocused(overflow) },
-                            upFocusRequester = when {
-                                shouldShowCommentsSection && meta.networks.isEmpty() -> commentsRowEntryFocusRequester
-                                meta.networks.isEmpty() -> commentsUpFocusRequester
-                                else -> null
-                            },
-                            sectionFocusRequester = productionSectionFocusRequester,
-                            allowPageScroll = ::allowCompanyPageScroll,
-                            windowResetKey = meta.id,
-                            onCompanyClick = { company ->
-                                company.tmdbId?.let { entityId ->
-                                    markCompanyRestore(entityId)
-                                    onNavigateToTmdbEntityBrowse("company", entityId, company.name, meta.apiType)
-                                }
-                            }
-                        )
-                    }
-                }
-            } else {
-                if (meta.productionCompanies.isNotEmpty()) {
-                    item(key = "production", contentType = "horizontal_row") {
-                        CompanyLogosSection(
-                            title = stringResource(R.string.detail_section_production),
-                            companies = meta.productionCompanies,
-                            listState = productionLogosListState,
-                            restoreCompanyId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) pendingRestoreCompanyId else null,
-                            restoreFocusToken = if (pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) restoreFocusToken else 0,
-                            lastFocusedCompanyId = lastFocusedProductionCompanyId,
-                            onLastFocusedCompanyIdChange = { lastFocusedProductionCompanyId = it },
-                            onRestoreFocusHandled = { clearPendingRestore() },
-                            onCompanyFocused = { overflow -> onCompanyRowFocused(overflow) },
-                            upFocusRequester = if (shouldShowCommentsSection) {
-                                commentsRowEntryFocusRequester
-                            } else {
-                                commentsUpFocusRequester
-                            },
-                            sectionFocusRequester = productionSectionFocusRequester,
-                            allowPageScroll = ::allowCompanyPageScroll,
-                            windowResetKey = meta.id,
-                            onCompanyClick = { company ->
-                                company.tmdbId?.let { entityId ->
-                                    markCompanyRestore(entityId)
-                                    onNavigateToTmdbEntityBrowse("company", entityId, company.name, meta.apiType)
-                                }
-                            }
-                        )
-                    }
-                }
-
-                if (meta.networks.isNotEmpty()) {
-                    item(key = "networks", contentType = "horizontal_row") {
-                        CompanyLogosSection(
-                            title = stringResource(R.string.detail_section_network),
-                            companies = meta.networks,
-                            listState = networkLogosListState,
-                            restoreCompanyId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) pendingRestoreCompanyId else null,
-                            restoreFocusToken = if (pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) restoreFocusToken else 0,
-                            lastFocusedCompanyId = lastFocusedNetworkCompanyId,
-                            onLastFocusedCompanyIdChange = { lastFocusedNetworkCompanyId = it },
-                            onRestoreFocusHandled = { clearPendingRestore() },
-                            onCompanyFocused = { overflow -> onCompanyRowFocused(overflow) },
-                            upFocusRequester = when {
-                                shouldShowCommentsSection && meta.productionCompanies.isEmpty() -> commentsRowEntryFocusRequester
-                                meta.productionCompanies.isEmpty() -> commentsUpFocusRequester
-                                else -> null
-                            },
-                            sectionFocusRequester = networkSectionFocusRequester,
-                            allowPageScroll = ::allowCompanyPageScroll,
-                            windowResetKey = meta.id,
-                            onCompanyClick = { company ->
-                                company.tmdbId?.let { entityId ->
-                                    markCompanyRestore(entityId)
-                                    onNavigateToTmdbEntityBrowse("network", entityId, company.name, meta.apiType)
-                                }
-                            }
-                        )
-                    }
-                }
-            }
             if (cinema) {
                 item(key = "about", contentType = "about") {
                     CinemaAbout(
@@ -4377,11 +4336,13 @@ private fun PeopleSectionTabButton(
     }
 }
 
-/** The order the original page shows its rows in; ratings are ours and come last. */
+/** The order the original page shows its rows in; ratings/networks/production come last. */
 private val CinemaPeopleOrder = listOf(
     PeopleSectionTab.TRAILER,
     PeopleSectionTab.MORE_LIKE_THIS,
     PeopleSectionTab.COLLECTION,
     PeopleSectionTab.CAST,
-    PeopleSectionTab.RATINGS
+    PeopleSectionTab.RATINGS,
+    PeopleSectionTab.NETWORKS,
+    PeopleSectionTab.PRODUCTION
 )
