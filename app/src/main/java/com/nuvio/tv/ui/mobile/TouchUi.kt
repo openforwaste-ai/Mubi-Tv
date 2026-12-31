@@ -128,6 +128,17 @@ fun PillNav(
 @Composable
 fun TapToType(onClick: () -> Unit) = Pill("Tap to type", true, onClick)
 
+/** Hides the app's navigation bars for as long as [playing] stays true. */
+@Composable
+fun HideNavWhileTrailerPlays(playing: () -> Boolean) {
+    if (playing()) {
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            TouchUiBridge.fullscreenTrailers.intValue++
+            onDispose { TouchUiBridge.fullscreenTrailers.intValue-- }
+        }
+    }
+}
+
 object TouchUiBridge {
     /** Called early so the shared state is created outside any composition. */
     fun init() {}
@@ -145,6 +156,9 @@ object TouchUiBridge {
     val pipOnBack = mutableStateOf(false)
     /** Home-button-opens-PiP mirrored from prefs. */
     val pipOnHome = mutableStateOf(false)
+    /** Number of full-screen trailers on screen; navigation bars hide while above zero. */
+    val fullscreenTrailers = mutableIntStateOf(0)
+    val trailerOnScreen: Boolean get() = fullscreenTrailers.intValue > 0
     fun edge(default: Dp): Dp = if (pillActive.value) 16.dp else default
 }
 

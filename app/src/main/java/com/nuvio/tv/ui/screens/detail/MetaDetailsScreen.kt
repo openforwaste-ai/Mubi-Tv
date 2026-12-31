@@ -526,6 +526,7 @@ internal fun MetaDetailsScreen(
     LaunchedEffect(cinema) { viewModel.cardTrailer = cinema }
     // Only a full-screen trailer widens the card; a background one plays inside it.
     var openedByUp by remember { mutableStateOf(false) }
+    com.nuvio.tv.ui.mobile.HideNavWhileTrailerPlays { uiState.isTrailerPlaying }
     LaunchedEffect(uiState.isTrailerPlaying) {
         if (uiState.isTrailerPlaying) {
             framed = false

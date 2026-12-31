@@ -1359,7 +1359,7 @@ open class MainActivity : ComponentActivity() {
                             } else {
                                 visibleDrawerItems
                             }
-                            if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild && navTouch && (currentRoute in rootRoutes && currentRoute != Screen.Settings.route || currentRoute == Screen.Detail.route)) {
+                            if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild && navTouch && !com.nuvio.tv.ui.mobile.TouchUiBridge.trailerOnScreen && (currentRoute in rootRoutes && currentRoute != Screen.Settings.route || currentRoute == Screen.Detail.route)) {
                                 com.nuvio.tv.ui.mobile.IconPillNav(
                                     items = pillItems,
                                     selected = selectedDrawerRoute,
@@ -1937,6 +1937,11 @@ private fun LegacySidebarScaffold(
                     modifier = Modifier
                         .fillMaxHeight()
                         .width(drawerWidth)
+                        .graphicsLayer {
+                            alpha = if (com.nuvio.tv.ui.mobile.TouchUiBridge.trailerOnScreen &&
+                                drawerValue != DrawerValue.Open
+                            ) 0f else 1f
+                        }
                         .background(if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && drawerValue == DrawerValue.Closed) Color.Transparent else NuvioTheme.colors.Background)
                         .padding(NuvioTheme.spacing.card.outer)
                         .selectableGroup()
@@ -2184,6 +2189,9 @@ private fun LegacySidebarScaffold(
                     widthScale = topBarWidthScale,
                     heightScale = topBarHeightScale,
                     modifier = Modifier
+                        .graphicsLayer {
+                            alpha = if (com.nuvio.tv.ui.mobile.TouchUiBridge.trailerOnScreen) 0f else 1f
+                        }
                         .align(Alignment.TopEnd)
                         .padding(end = 20.dp, top = 14.dp)
                 )
@@ -2704,6 +2712,11 @@ private fun ModernSidebarScaffold(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    .graphicsLayer {
+                        alpha = if (com.nuvio.tv.ui.mobile.TouchUiBridge.trailerOnScreen &&
+                            !isSidebarExpanded
+                        ) 0f else 1f
+                    }
                     .then(
                         if (cinema) {
                             Modifier.fillMaxSize()
@@ -2870,6 +2883,9 @@ private fun ModernSidebarScaffold(
                     widthScale = topBarWidthScale,
                     heightScale = topBarHeightScale,
                     modifier = Modifier
+                        .graphicsLayer {
+                            alpha = if (com.nuvio.tv.ui.mobile.TouchUiBridge.trailerOnScreen) 0f else 1f
+                        }
                         .align(Alignment.TopEnd)
                         .padding(end = 20.dp, top = 14.dp)
                 )
@@ -2895,7 +2911,7 @@ private fun ModernSidebarScaffold(
                         }
                         .graphicsLayer {
                             val progress = sidebarExpandProgress
-                            alpha = 1f - progress
+                            alpha = if (com.nuvio.tv.ui.mobile.TouchUiBridge.trailerOnScreen) 0f else 1f - progress
                             val s = 0.9f + (0.1f * (1f - progress))
                             scaleX = s
                             scaleY = s
