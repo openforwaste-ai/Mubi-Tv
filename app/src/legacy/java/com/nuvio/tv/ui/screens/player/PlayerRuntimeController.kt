@@ -308,13 +308,13 @@ class PlayerRuntimeController(
     // a cancelled older run's finally from clearing a newer run.
     internal var desiredAudioHuntSequence: Long = 0L
     internal var desiredAudioHuntActiveSequence: Long = 0L
-    // Identity (addon|name|infoHash) of the pre-tap stream restored after
-    // a not-available verdict. Its restart is protected from the forced
-    // fallback ladder until its first frame renders -- the user has
-    // just been told the language is unavailable and expects playback
-    // to settle back on the stream that was playing, not to keep
-    // flipping through further sources behind the toast.
-    internal var desiredAudioFallbackIdentity: String? = null
+    /**
+     * Video id for which a language-not-available verdict was given.
+     * While it matches the current video, playback stays on the
+     * restored stream: no automatic source switching until the user
+     * picks a stream, language or episode.
+     */
+    internal var desiredAudioSettledVideoId: String? = null
 
     fun getCurrentStreamUrl(): String = currentStreamUrl
     fun getCurrentHeaders(): Map<String, String> = currentHeaders

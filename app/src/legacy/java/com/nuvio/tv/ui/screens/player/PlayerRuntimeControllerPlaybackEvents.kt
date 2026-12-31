@@ -2249,12 +2249,14 @@ fun PlayerRuntimeController.onEvent(
             filterEpisodeStreamsByAddon(event.addonName)
         }
         is PlayerEvent.OnEpisodeStreamSelected -> {
+            endDesiredAudioControl()
             switchToEpisodeStream(event.stream)
         }
         PlayerEvent.OnShowSourcesPanel -> {
             showSourcesPanel()
         }
         PlayerEvent.OnForgetRememberedStream -> {
+            endDesiredAudioControl()
             skipCurrentSourceForSession()
         }
         PlayerEvent.OnDismissSourcesPanel -> {
@@ -2273,6 +2275,7 @@ fun PlayerRuntimeController.onEvent(
             filterSourceStreamsByAddon(event.addonName)
         }
         is PlayerEvent.OnSourceStreamSelected -> {
+            endDesiredAudioControl()
             beginStreamFallbackSession(event.stream, _uiState.value.sourceFilteredStreams.ifEmpty { _uiState.value.sourceAllStreams })
             switchToSourceStream(event.stream)
         }

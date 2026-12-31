@@ -1068,7 +1068,13 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
     desiredAudioLanguageJob = scope.launch {
         val huntSequence = ++desiredAudioHuntSequence
         desiredAudioHuntActiveSequence = huntSequence
-        desiredAudioFallbackIdentity = null
+        desiredAudioSettledVideoId = null
+        // The hunt owns switching: drop any in-flight ladder step, retry
+        // or usenet fallback session left over from earlier playback.
+        sourceFallbackJob?.cancel()
+        errorRetryJob?.cancel()
+        cancelStreamFallback()
+        streamFallbackSession = null
         try {
         // Resolve the tapped entry to a language code. "Original" (or
         // its display name, e.g. "Korean") is the content's TMDB
@@ -1110,12 +1116,18 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         // tapped: if the hunt declares the language unavailable we
         // fall back to exactly this, resuming at the same position.
         val tapState = _uiState.value
-        val streamBeforeTap = tapState.sourceAllStreams.firstOrNull { candidate ->
-            candidate.addonName == tapState.currentStreamAddonName &&
-                (candidate.name ?: candidate.addonName) == tapState.currentStreamName &&
-                candidate.getEffectiveInfoHash()
-                    .equals(tapState.currentStreamInfoHash, ignoreCase = true)
-        }
+        fun findStreamBeforeTap(pool: List<Stream>): Stream? =
+            pool.firstOrNull { candidate ->
+                candidate.addonName == tapState.currentStreamAddonName &&
+                    (candidate.name ?: candidate.addonName) == tapState.currentStreamName &&
+                    candidate.getEffectiveInfoHash()
+                        .equals(tapState.currentStreamInfoHash, ignoreCase = true)
+            } ?: tapState.currentStreamUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                pool.firstOrNull { candidate -> candidate.getStreamUrl() == url }
+            }
+        // The pool may still be empty at tap time (autoplay or resume
+        // never opened the sources list), so look again at verdict time.
+        val streamAtTap = findStreamBeforeTap(tapState.sourceAllStreams)
         val positionBeforeTap = _playbackTimeline.value.currentPosition
 
         // Identity of a tested stream. The pool keeps updating
@@ -1149,6 +1161,8 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
         // toast is all that happens -- playback is never restarted.
         fun fallbackToStreamBeforeTap(reason: String) {
             fellBack = true
+            // Verdict given: from here on nothing switches by itself.
+            desiredAudioSettledVideoId = currentVideoId.orEmpty()
             recordLoadingDiagnosticEvent(
                 phase = "desired_audio_fallback",
                 message = languageLabel,
@@ -1162,7 +1176,9 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                 context.getString(R.string.audio_desired_not_available, title),
                 Toast.LENGTH_LONG
             ).show()
-            val stream = streamBeforeTap ?: return
+            val stream = streamAtTap
+                ?: findStreamBeforeTap(_uiState.value.sourceAllStreams)
+                ?: return
             val state = _uiState.value
             val stillPlayingBeforeTap = state.isPlaying &&
                 stream.addonName == state.currentStreamAddonName &&
@@ -1172,16 +1188,7 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             if (stillPlayingBeforeTap) return
             cancelStreamFallback()
             hasRenderedFirstFrame = false
-            // Protect this restart from the forced fallback ladder
-            // (see isDesiredAudioHuntDrivingSwitches): after the
-            // not-available toast, playback must settle on the
-            // stream that was playing at tap time.
-            desiredAudioFallbackIdentity = desiredAudioIdentityKey(
-                stream.addonName,
-                stream.name ?: stream.addonName,
-                // Mirror uiState.currentStreamInfoHash exactly.
-                stream.infoHash ?: stream.clientResolve?.infoHash
-            )
+            _uiState.update { it.copy(error = null, sourceStreamsError = null) }
             switchToSourceStream(stream)
             if (positionBeforeTap > 0L) {
                 launch {
@@ -1413,6 +1420,8 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                     message = languageLabel,
                     detail = next.addonName
                 )
+                // A previous candidate's error must not fail this one.
+                _uiState.update { it.copy(error = null, sourceStreamsError = null) }
                 switchToSourceStream(next)
                 // Wait until this stream actually starts (or errors).
                 var waits = 0

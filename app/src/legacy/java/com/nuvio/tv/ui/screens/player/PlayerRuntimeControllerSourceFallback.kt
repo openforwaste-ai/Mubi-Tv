@@ -40,29 +40,21 @@ private const val DIRECT_STARTUP_TIMEOUT_RETRY_MS = 8_000L
 private const val SOURCE_FALLBACK_POLL_SAFETY_COUNT = 360
 private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
 
-internal fun desiredAudioIdentityKey(addonName: String?, streamName: String?, infoHash: String?): String =
-    "${addonName.orEmpty()}|${streamName.orEmpty()}|${infoHash?.lowercase().orEmpty()}"
-
 /**
- * True while the generic source-fallback ladder must not switch streams.
- * A desired-audio hunt owns switching while it runs (it tiers, tries
- * candidates and falls back itself); racing it with the forced
- * startup/error ladder made streams flip one after another -- first
- * behind the hunt, then behind the not-available toast. The stream
- * restored after a not-available verdict is protected the same way
- * until its first frame renders: playback settles on the stream that
- * was playing at tap time instead of walking the ladder.
+ * True while the generic source-fallback ladder must not switch streams:
+ * a desired-audio hunt is running (it is the only switch driver), or it
+ * declared the language unavailable for this video and playback must stay
+ * on the stream it restored.
  */
-internal fun PlayerRuntimeController.isDesiredAudioHuntDrivingSwitches(): Boolean {
-    if (desiredAudioHuntActiveSequence != 0L) return true
-    if (hasRenderedFirstFrame) return false
-    val restored = desiredAudioFallbackIdentity ?: return false
-    val state = _uiState.value
-    return restored == desiredAudioIdentityKey(
-        state.currentStreamAddonName,
-        state.currentStreamName,
-        state.currentStreamInfoHash
-    )
+internal fun PlayerRuntimeController.isDesiredAudioHuntDrivingSwitches(): Boolean =
+    desiredAudioHuntActiveSequence != 0L ||
+        desiredAudioSettledVideoId == currentVideoId.orEmpty()
+
+/** A deliberate user choice takes switching back from the desired-audio hunt. */
+internal fun PlayerRuntimeController.endDesiredAudioControl() {
+    desiredAudioLanguageJob?.cancel()
+    desiredAudioHuntActiveSequence = 0L
+    desiredAudioSettledVideoId = null
 }
 
 /**
@@ -141,7 +133,7 @@ internal fun PlayerRuntimeController.restartSourceFallback(
     autoSelection: SourceFallbackHandoff.TriedSources?
 ) {
     sourceFallbackJob?.cancel()
-    desiredAudioFallbackIdentity = null
+    desiredAudioSettledVideoId = null
     autoSelectedSourceUrl = playbackUrl.takeIf { url ->
         autoSelection != null && url.isNotBlank() && !url.startsWith("torrent://")
     }
