@@ -84,7 +84,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -103,12 +102,10 @@ private const val STREAM_PREFETCH_BUDGET_MS = 60_000L
 private const val TMDB_ID_CONVERSION_TIMEOUT_MS = 5_000L
 private const val MAX_WARMED_TORRENTS_PER_TITLE = 5
 
-// Trailer timing, measured from opening the page. Streams come first:
-// the trailer is not touched before LOAD_AFTER, then waits for the
-// stream search and torrent warming to finish, up to LOAD_LATEST so it
-// can still start at PLAY_AT. Nothing is ever cancelled for it.
+// Trailer timing, measured from opening the page: the first 5 seconds
+// belong to the stream system alone. Then the trailer loads alongside
+// it (never cancelling stream work) and starts playing at 15 seconds.
 private const val TRAILER_LOAD_AFTER_MS = 5_000L
-private const val TRAILER_LOAD_LATEST_MS = 12_000L
 private const val TRAILER_PLAY_AT_MS = 15_000L
 private const val TRAILER_GATE_POLL_MS = 250L
 
@@ -3846,15 +3843,8 @@ class MetaDetailsViewModel @Inject constructor(
 
     private fun sinceOpenMs(): Long = monotonicMs() - pageOpenedAtMs
 
-    private fun isStreamSystemBusy(): Boolean = streamPrefetchJob?.isActive == true
-
     private suspend fun awaitTrailerLoadTurn() {
-        // Let the caller start the stream search before checking on it.
-        yield()
         delay((TRAILER_LOAD_AFTER_MS - sinceOpenMs()).coerceAtLeast(0L))
-        while (isStreamSystemBusy() && sinceOpenMs() < TRAILER_LOAD_LATEST_MS) {
-            delay(TRAILER_GATE_POLL_MS)
-        }
     }
 
     private fun setTrailerPreloading(preloading: Boolean) {
@@ -3888,9 +3878,8 @@ class MetaDetailsViewModel @Inject constructor(
             }
             val playAt = monotonicMs() + wait
             while (monotonicMs() < playAt) {
-                // Buffer ahead (hidden) only once the streams are done:
-                // video bytes are the part that would compete with them.
-                if (!isStreamSystemBusy() && sinceOpenMs() >= TRAILER_LOAD_AFTER_MS) {
+                // Buffer ahead, hidden, until it is time to play.
+                if (sinceOpenMs() >= TRAILER_LOAD_AFTER_MS) {
                     setTrailerPreloading(true)
                 }
                 delay(minOf(TRAILER_GATE_POLL_MS, (playAt - monotonicMs()).coerceAtLeast(0L)))

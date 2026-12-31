@@ -4,9 +4,8 @@ import android.content.Context
 import com.nuvio.tv.ui.screens.player.NuvioExoPlayerPerformanceHelper
 
 /**
- * Trailers render through a TextureView on top of the home UI, so a 4K trailer costs a few hundred
- * MB of decoder and GPU memory that full-screen playback (SurfaceView) never pays. The "4K trailers"
- * setting decides whether trailers may go above 1080p; it starts off on devices with 2 GB of RAM or less.
+ * Trailers render through a TextureView on top of the home UI, so they are capped at 1080p: a 4K
+ * trailer costs far more memory and bandwidth, which the stream system needs.
  */
 object TrailerVideoPolicy {
     const val MAX_TRAILER_HEIGHT_WITHOUT_4K = 1080
@@ -21,7 +20,7 @@ object TrailerVideoPolicy {
         return totalRam !in 1 until UP_TO_2GB_THRESHOLD_BYTES
     }
 
-    /** Tallest trailer video to play; [Int.MAX_VALUE] means no cap. */
-    fun maxTrailerVideoHeight(allow4k: Boolean): Int =
-        if (allow4k) Int.MAX_VALUE else MAX_TRAILER_HEIGHT_WITHOUT_4K
+    /** Tallest trailer video to play: always 1080p, whatever an older "4K trailers" value says. */
+    @Suppress("UNUSED_PARAMETER")
+    fun maxTrailerVideoHeight(allow4k: Boolean): Int = MAX_TRAILER_HEIGHT_WITHOUT_4K
 }
