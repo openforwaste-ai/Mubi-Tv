@@ -40,6 +40,31 @@ private const val DIRECT_STARTUP_TIMEOUT_RETRY_MS = 8_000L
 private const val SOURCE_FALLBACK_POLL_SAFETY_COUNT = 360
 private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
 
+internal fun desiredAudioIdentityKey(addonName: String?, streamName: String?, infoHash: String?): String =
+    "${addonName.orEmpty()}|${streamName.orEmpty()}|${infoHash?.lowercase().orEmpty()}"
+
+/**
+ * True while the generic source-fallback ladder must not switch streams.
+ * A desired-audio hunt owns switching while it runs (it tiers, tries
+ * candidates and falls back itself); racing it with the forced
+ * startup/error ladder made streams flip one after another -- first
+ * behind the hunt, then behind the not-available toast. The stream
+ * restored after a not-available verdict is protected the same way
+ * until its first frame renders: playback settles on the stream that
+ * was playing at tap time instead of walking the ladder.
+ */
+internal fun PlayerRuntimeController.isDesiredAudioHuntDrivingSwitches(): Boolean {
+    if (desiredAudioHuntActiveSequence != 0L) return true
+    if (hasRenderedFirstFrame) return false
+    val restored = desiredAudioFallbackIdentity ?: return false
+    val state = _uiState.value
+    return restored == desiredAudioIdentityKey(
+        state.currentStreamAddonName,
+        state.currentStreamName,
+        state.currentStreamInfoHash
+    )
+}
+
 /**
  * Treats a source that shows no first frame within the configured start-up time as failed, so it
  * falls back to the next matching source. It has an effect only where that fallback applies. It
@@ -60,6 +85,7 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
         while (true) {
             delay(SOURCE_FALLBACK_POLL_INTERVAL_MS)
             if (hasRenderedFirstFrame || currentStreamUrl != url) return@launch
+            if (isDesiredAudioHuntDrivingSwitches()) return@launch
             if (_uiState.value.error != null || isInBackground) return@launch
             val isTorrentStart = _uiState.value.isTorrentStream || isTorrentStream
             effectiveTimeoutMs = when {
@@ -115,6 +141,7 @@ internal fun PlayerRuntimeController.restartSourceFallback(
     autoSelection: SourceFallbackHandoff.TriedSources?
 ) {
     sourceFallbackJob?.cancel()
+    desiredAudioFallbackIdentity = null
     autoSelectedSourceUrl = playbackUrl.takeIf { url ->
         autoSelection != null && url.isNotBlank() && !url.startsWith("torrent://")
     }
@@ -169,6 +196,7 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
     onExhausted: (() -> Unit)? = null
 ): Boolean {
     if (sourceFallbackJob?.isActive == true) return true
+    if (isDesiredAudioHuntDrivingSwitches()) return false
     if (!force && (!streamAutoPlayFallbackActive || autoSwitchInternalPlayerOnErrorEnabled)) return false
     if (!force && hasRenderedFirstFrame && !tunneledFirstFrameAssumed) return false
     val failedUrl = currentStreamUrl

@@ -1066,6 +1066,10 @@ internal fun PlayerRuntimeController.currentAudioLanguageLabel(): String? {
 internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: String) {
     desiredAudioLanguageJob?.cancel()
     desiredAudioLanguageJob = scope.launch {
+        val huntSequence = ++desiredAudioHuntSequence
+        desiredAudioHuntActiveSequence = huntSequence
+        desiredAudioFallbackIdentity = null
+        try {
         // Resolve the tapped entry to a language code. "Original" (or
         // its display name, e.g. "Korean") is the content's TMDB
         // original language; a language name maps to its code.
@@ -1168,6 +1172,16 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
             if (stillPlayingBeforeTap) return
             cancelStreamFallback()
             hasRenderedFirstFrame = false
+            // Protect this restart from the forced fallback ladder
+            // (see isDesiredAudioHuntDrivingSwitches): after the
+            // not-available toast, playback must settle on the
+            // stream that was playing at tap time.
+            desiredAudioFallbackIdentity = desiredAudioIdentityKey(
+                stream.addonName,
+                stream.name ?: stream.addonName,
+                // Mirror uiState.currentStreamInfoHash exactly.
+                stream.infoHash ?: stream.clientResolve?.infoHash
+            )
             switchToSourceStream(stream)
             if (positionBeforeTap > 0L) {
                 launch {
@@ -1449,6 +1463,11 @@ internal fun PlayerRuntimeController.selectDesiredAudioLanguage(languageLabel: S
                 context.getString(R.string.audio_desired_no_match, languageLabel),
                 Toast.LENGTH_SHORT
             ).show()
+        }
+        } finally {
+            if (desiredAudioHuntActiveSequence == huntSequence) {
+                desiredAudioHuntActiveSequence = 0L
+            }
         }
     }
 }

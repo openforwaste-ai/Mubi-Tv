@@ -302,6 +302,19 @@ class PlayerRuntimeController(
     internal var sourceFallbackJob: Job? = null
     internal var desiredAudioLanguageJob: Job? = null
     internal var sourceStartupTimeoutJob: Job? = null
+    // Desired-audio hunt exclusivity. While a hunt runs (active sequence
+    // != 0) it alone may switch streams: the generic startup/error
+    // source-fallback ladder must not race it. The sequence guard keeps
+    // a cancelled older run's finally from clearing a newer run.
+    internal var desiredAudioHuntSequence: Long = 0L
+    internal var desiredAudioHuntActiveSequence: Long = 0L
+    // Identity (addon|name|infoHash) of the pre-tap stream restored after
+    // a not-available verdict. Its restart is protected from the forced
+    // fallback ladder until its first frame renders -- the user has
+    // just been told the language is unavailable and expects playback
+    // to settle back on the stream that was playing, not to keep
+    // flipping through further sources behind the toast.
+    internal var desiredAudioFallbackIdentity: String? = null
 
     fun getCurrentStreamUrl(): String = currentStreamUrl
     fun getCurrentHeaders(): Map<String, String> = currentHeaders
