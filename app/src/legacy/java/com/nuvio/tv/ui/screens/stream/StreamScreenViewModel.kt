@@ -952,7 +952,11 @@ class StreamScreenViewModel @Inject constructor(
                 return android.os.SystemClock.elapsedRealtime() < first + bestMatchGraceMs
             }
 
-            fun applySuccess(addonStreamGroups: List<AddonStreams>, isAllLoaded: Boolean) {
+            fun applySuccess(
+                addonStreamGroups: List<AddonStreams>,
+                isAllLoaded: Boolean,
+                searchEnded: Boolean = false
+            ) {
                 if (!resolvedAutoPlayTarget) {
                     val rememberedStream = rememberedHolder.stream
                     if (rememberedStream != null) {
@@ -1236,7 +1240,7 @@ class StreamScreenViewModel @Inject constructor(
                         preferDirectOverTorrentOnly = true
                     ) ?: allStreams
                         .takeIf {
-                            directAutoPlayFlowEnabledForSession && allStreams.none { stream ->
+                            searchEnded && directAutoPlayFlowEnabledForSession && allStreams.none { stream ->
                                 stream.debridCacheStatus?.state ==
                                     com.nuvio.tv.domain.model.StreamDebridCacheState.CHECKING
                             }
@@ -1320,7 +1324,7 @@ class StreamScreenViewModel @Inject constructor(
                         TAG,
                         "Using embedded video streams for videoId=$videoId count=${embeddedAddonStreams.streams.size}"
                     )
-                    applySuccess(listOf(embeddedAddonStreams), isAllLoaded = true)
+                    applySuccess(listOf(embeddedAddonStreams), isAllLoaded = true, searchEnded = true)
                     updateSourceChipsForEmbedded(embeddedAddonStreams.addonName)
                     if (directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget) {
                         directAutoPlayFlowEnabledForSession = false
@@ -1537,7 +1541,7 @@ class StreamScreenViewModel @Inject constructor(
                 // All addons finished — run auto-select if not yet triggered
                 if (!autoSelectTriggered) {
                     autoSelectTriggered = true
-                    lastSuccessData?.let { applySuccess(it, isAllLoaded = true) }
+                    lastSuccessData?.let { applySuccess(it, isAllLoaded = true, searchEnded = true) }
                 }
                 markRemainingSourceChipsAsError()
                 if (directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget) {
@@ -1632,6 +1636,9 @@ class StreamScreenViewModel @Inject constructor(
             // results have already arrived.
             if (directFlowActive) {
                 delay(DIRECT_AUTOPLAY_HARD_TIMEOUT_MS)
+                // Sources still being opened one after another are not a stuck loader.
+                val wasOpeningSources = sourcesBeingOpened > 0
+                while (sourcesBeingOpened > 0) delay(500L)
                 // A resolved target that never actually started playback (e.g. a dead
                 // Reuse Last Link) leaves the loader up, since every earlier teardown is
                 // gated on !resolvedAutoPlayTarget. Only stuck if still foregrounded: a
@@ -1642,7 +1649,7 @@ class StreamScreenViewModel @Inject constructor(
                 if (hasResolvedOverlay) {
                     DirectAutoPlayWatchdogPolicy.awaitForeground(hostInForeground)
                 }
-                val phantomStuck = DirectAutoPlayWatchdogPolicy.shouldTearDownResolvedTarget(
+                val phantomStuck = !wasOpeningSources && DirectAutoPlayWatchdogPolicy.shouldTearDownResolvedTarget(
                     resolvedAutoPlayTarget = resolvedAutoPlayTarget,
                     hostInForeground = hostInForeground.value,
                     showDirectAutoPlayOverlay = _uiState.value.showDirectAutoPlayOverlay,
@@ -1653,7 +1660,7 @@ class StreamScreenViewModel @Inject constructor(
                     lastSuccessData?.let {
                         if (!autoSelectTriggered) {
                             autoSelectTriggered = true
-                            applySuccess(it, isAllLoaded = true)
+                            applySuccess(it, isAllLoaded = true, searchEnded = true)
                         }
                     }
                     if (!resolvedAutoPlayTarget || phantomStuck) {
@@ -2259,7 +2266,18 @@ class StreamScreenViewModel @Inject constructor(
         )
     }
 
+    private var sourcesBeingOpened = 0
+
     suspend fun resolveAutoPlayStreamForPlayback(stream: Stream, progressPercent: Double = 0.0): StreamPlaybackInfo? {
+        sourcesBeingOpened++
+        return try {
+            openWithSourceFallback(stream, progressPercent)
+        } finally {
+            sourcesBeingOpened--
+        }
+    }
+
+    private suspend fun openWithSourceFallback(stream: Stream, progressPercent: Double): StreamPlaybackInfo? {
         val settings = playerSettingsDataStore.playerSettings.first()
         // Usenet keeps its own fallback to the next Usenet results.
         if (stream.isUsenet()) {

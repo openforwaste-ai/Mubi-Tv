@@ -2628,6 +2628,7 @@ private suspend fun PlayerRuntimeController.switchToNextEpisodeStream(
     val tried = autoSelection?.keys.orEmpty() + failed.sourceFallbackKey()
     if (tried.size > EPISODE_PREPARE_MAX_SOURCES) return false
     val videoId = forcedTargetVideo?.id ?: currentVideoId ?: contentId ?: return false
+    val urlBefore = currentStreamUrl
     val next = nextSourceFallbackCandidate(
         streams = _uiState.value.episodeAllStreams,
         settings = playerSettingsDataStore.playerSettings.first(),
@@ -2637,6 +2638,7 @@ private suspend fun PlayerRuntimeController.switchToNextEpisodeStream(
         failedInfoHash = failed.getEffectiveInfoHash(),
         originalAudioLanguage = contentLanguage
     ) ?: return false
+    if (currentStreamUrl != urlBefore || debridResolveJob?.isActive == true) return true
     switchToEpisodeStream(
         next,
         forcedTargetVideo,

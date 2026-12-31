@@ -138,6 +138,9 @@ internal fun PlayerRuntimeController.followUserSourcePick(picked: Stream, previo
     sourceFallbackJob = scope.launch {
         awaitSourcePreparation(picked)
         if (currentStreamUrl != previousUrl || hasRenderedFirstFrame) return@launch
+        // A re-picked torrent that is still loading keeps the same placeholder URL.
+        val infoHash = picked.getEffectiveInfoHash()
+        if (infoHash != null && currentStreamUrl == "torrent://$infoHash") return@launch
         sourceFallbackJob = null
         tryFallbackToNextSourceAfterError(
             context.getString(R.string.player_stream_error_invalid_url),
