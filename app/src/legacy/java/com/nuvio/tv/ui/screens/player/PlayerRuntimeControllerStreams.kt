@@ -265,6 +265,28 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
             updateSourceChipsForFetchStart(type, vid, installedAddons)
         }
 
+        // Settle fast, land completely: the panel stops showing
+        // "searching" 5s in (once anything has arrived), but this
+        // collector keeps running -- slow addons keep their full
+        // per-addon window and late results keep merging into
+        // the pool (sources panel + language hunt) while the
+        // stream plays. Nothing in flight is cancelled early.
+        val settledEarly = java.util.concurrent.atomic.AtomicBoolean(false)
+        val anySuccess = java.util.concurrent.atomic.AtomicBoolean(false)
+        val settleTimerJob = launch {
+            delay(5_000L)
+            var waitedMs = 0L
+            while (!anySuccess.get() && waitedMs < 3_000L) {
+                delay(1_000L)
+                waitedMs += 1_000L
+            }
+            if (anySuccess.get()) {
+                settledEarly.set(true)
+                sourceStreamsFetchCompleted = true
+                _uiState.update { it.copy(isLoadingSourceStreams = false) }
+            }
+        }
+
         streamRepository.getStreamsFromAllAddons(
             type = type,
             videoId = vid,
@@ -276,6 +298,7 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
         ).collect { result ->
             when (result) {
                 is NetworkResult.Success -> {
+                    anySuccess.set(true)
                     val addonStreams = StreamAutoPlaySelector.orderAddonStreams(result.data, sourceOrder, preferredServerNames)
                     val allStreams = addonStreams.flattenInSearchOrder()
                     val availableAddons = addonStreams.map { it.addonName }
@@ -325,7 +348,7 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
                             filteredStreams
                         }
                         it.copy(
-                            isLoadingSourceStreams = true,
+                            isLoadingSourceStreams = !settledEarly.get(),
                             sourceMaxSizeMb = currentPlayerSettingsForReport.streamAutoPlayMaxSizeMb,
                             sourceAllStreams = badgePreserved,
                             sourceFilteredStreams = paginatedStreams,
@@ -358,10 +381,11 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
                 }
 
                 NetworkResult.Loading -> {
-                    _uiState.update { it.copy(isLoadingSourceStreams = true) }
+                    _uiState.update { it.copy(isLoadingSourceStreams = !settledEarly.get()) }
                 }
             }
         }
+        settleTimerJob.cancel()
         sourceStreamsFetchCompleted = true
         _uiState.update { it.copy(isLoadingSourceStreams = false) }
         markRemainingSourceChipsAsError()
@@ -444,6 +468,11 @@ internal fun PlayerRuntimeController.dismissSourcesPanel() {
     sourceStreamsScope?.cancel()
     sourceStreamsScope = null
     sourceStreamsJob = null
+    // The search session keeps running independently of this
+    // panel; clearing the completion flag makes the next open
+    // re-attach and merge whatever landed meanwhile instead of
+    // trusting the snapshot from when the panel was dismissed.
+    sourceStreamsFetchCompleted = false
     sourceChipErrorDismissJob?.cancel()
     streamRepository.setLocalPluginSearchPaused(true)
     _uiState.update {
