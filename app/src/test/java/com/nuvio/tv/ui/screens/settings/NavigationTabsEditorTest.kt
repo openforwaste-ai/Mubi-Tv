@@ -32,10 +32,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
 
 /** Drives the real "navigation tabs" editor the way a finger and a remote do. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
+// No TLS here, and the app's Conscrypt has no desktop native library.
+@ConscryptMode(ConscryptMode.Mode.OFF)
 @Config(sdk = [34], application = android.app.Application::class, qualifiers = "w411dp-h891dp")
 class NavigationTabsEditorTest {
     @get:Rule
