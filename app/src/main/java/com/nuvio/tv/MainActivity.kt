@@ -73,6 +73,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -1722,7 +1723,22 @@ private fun SidebarFocusRecoveryEffect(
 }
 
 /**
- * TV Home shortcut: holding the remote's Left key for 2.5 seconds at a
+ * TV: away from Home there is no top bar to hold the focus, so a page that did
+ * not focus anything itself gets its first item focused.
+ */
+@Composable
+private fun TvPageFocusEffect(currentRoute: String?, rootRoutes: Set<String>, contentHasFocus: State<Boolean>) {
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(currentRoute) {
+        if (!com.nuvio.tv.ui.mobile.isTvFlavorBuild) return@LaunchedEffect
+        if (currentRoute == Screen.Home.route || currentRoute !in rootRoutes) return@LaunchedEffect
+        delay(700)
+        if (!contentHasFocus.value) focusManager.moveFocus(FocusDirection.Down)
+    }
+}
+
+/**
+ * TV Home shortcut: holding the remote's Left key for 1 second at a
  * left dead end (e.g. the first poster of a row, where a Left tap goes
  * nowhere) moves focus up to the top navigation bar without scrolling
  * the page. The shortcut only arms when the press *starts* at a dead
@@ -1783,12 +1799,12 @@ private fun Modifier.tvLongLeftFocusToTopBar(
                         focusManager.moveFocus(restoreDirection)
                         false
                     } else {
-                        // Left dead end: arm the 2.5s hold. The press
+                        // Left dead end: arm the 1s hold. The press
                         // itself still flows to the content (which stays
                         // put), and key-up before the delay cancels.
                         holdJob?.cancel()
                         holdJob = scope.launch {
-                            delay(2500)
+                            delay(1_000)
                             val target = requesterState.value()
                             if (target != null && runCatching { target.requestFocus() }.isSuccess) {
                                 triggered = true
@@ -1881,7 +1897,11 @@ private fun LegacySidebarScaffold(
 
     // TV: the drawer never opens, so Back on a root route asks before exiting.
     BackHandler(enabled = com.nuvio.tv.ui.mobile.isTvFlavorBuild && currentRoute in rootRoutes && !showExitConfirmDialog) {
-        showExitConfirmDialog = true
+        if (currentRoute == Screen.Home.route) {
+            showExitConfirmDialog = true
+        } else {
+            navigateToDrawerRoute(navController, currentRoute, Screen.Home.route)
+        }
     }
 
     if (showExitConfirmDialog && com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
@@ -2085,12 +2105,14 @@ private fun LegacySidebarScaffold(
             animationSpec = tween(NuvioMotion.tokens.durations.medium),
             label = "rootContentInset"
         )
+        val contentHasFocus = remember { mutableStateOf(false) }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
                     if (topBarHazeState != null) Modifier.hazeSource(topBarHazeState) else Modifier
                 )
+                .onFocusChanged { contentHasFocus.value = it.hasFocus }
                 .then(
                     Modifier.tvLongLeftFocusToTopBar(
                         enabled = com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
@@ -2154,6 +2176,7 @@ private fun LegacySidebarScaffold(
                     }
                 }
         ) {
+            TvPageFocusEffect(currentRoute, rootRoutes, contentHasFocus)
             CompositionLocalProvider(
                 LocalSidebarExpanded provides (drawerState.currentValue == DrawerValue.Open),
                 LocalRootContentInset provides rootContentInset,
@@ -2166,7 +2189,7 @@ private fun LegacySidebarScaffold(
                     discoverIsRoot = Screen.Discover.route in rootRoutes
                 )
             }
-            if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && showSidebar) {
+            if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && currentRoute == Screen.Home.route) {
                 // TV navigation is the top bar; there is no sidebar.
                 TvTopNavBar(
                     drawerItems = drawerItems,
@@ -2185,7 +2208,7 @@ private fun LegacySidebarScaffold(
                     heightScale = topBarHeightScale,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(end = 20.dp, top = 14.dp)
+                        .padding(end = 20.dp, top = 28.dp)
                 )
             }
         }
@@ -2597,9 +2620,12 @@ private fun ModernSidebarScaffold(
                 false
             }
     ) {
+        val contentHasFocus = remember { mutableStateOf(false) }
+        TvPageFocusEffect(currentRoute, rootRoutes, contentHasFocus)
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .onFocusChanged { contentHasFocus.value = it.hasFocus }
                 .then(
                     when {
                         shouldApplySidebarHaze -> Modifier.hazeSource(state = sidebarHazeState)
@@ -2849,7 +2875,7 @@ private fun ModernSidebarScaffold(
                 }
             }
 
-            if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && showSidebar) {
+            if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && currentRoute == Screen.Home.route) {
                 // TV navigation is the top bar (phone bottom-bar analog);
                 // there is no sidebar on TV in any layout.
                 TvTopNavBar(
@@ -2871,9 +2897,10 @@ private fun ModernSidebarScaffold(
                     heightScale = topBarHeightScale,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(end = 20.dp, top = 14.dp)
+                        .padding(end = 20.dp, top = 28.dp)
                 )
             } else if (
+                !com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
                 !sidebarCollapsed &&
                 sidebarShowCollapsedPill &&
                 selectedDrawerRoute != Screen.Search.route

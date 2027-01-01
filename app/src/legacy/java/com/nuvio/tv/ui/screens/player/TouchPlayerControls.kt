@@ -514,7 +514,7 @@ private fun TouchSeekBar(
 }
 
 @Composable
-fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed: Boolean = false, isFullscreen: Boolean = false, onToggleFullscreen: () -> Unit = {}, offlineStallVisible: Boolean = false, modifier: Modifier = Modifier.fillMaxSize()) {
+fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed: Boolean = false, isFullscreen: Boolean = false, onToggleFullscreen: () -> Unit = {}, offlineStallVisible: Boolean = false, tvRootFocusRequester: FocusRequester? = null, modifier: Modifier = Modifier.fillMaxSize()) {
     val state by viewModel.uiState.collectAsState()
     val timeline by viewModel.playbackTimeline.collectAsState()
     val view = LocalView.current
@@ -533,7 +533,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     var pipDialogResult by remember { mutableStateOf<PipEntryResult?>(null) }
     // TV builds drive this touch chrome with D-pad/mouse instead of taps.
     val tvBuild = isTvFlavorBuild
-    val rootFocusRequester = remember { FocusRequester() }
+    val rootFocusRequester = tvRootFocusRequester ?: remember { FocusRequester() }
     val playFocusRequester = remember { FocusRequester() }
     val tvLockFocusRequester = remember { FocusRequester() }
     var rootSelfFocused by remember { mutableStateOf(false) }

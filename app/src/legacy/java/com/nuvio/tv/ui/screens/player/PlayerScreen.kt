@@ -300,6 +300,7 @@ fun PlayerScreen(
         }
     }
     val containerFocusRequester = remember { FocusRequester() }
+    val tvControlsFocusRequester = remember { FocusRequester() }
     val playPauseFocusRequester = remember { FocusRequester() }
     val progressBarFocusRequester = remember { FocusRequester() }
     val episodesFocusRequester = remember { FocusRequester() }
@@ -785,6 +786,13 @@ fun PlayerScreen(
             .fillMaxSize()
             .then(if (transparentLetterbox) Modifier else Modifier.background(Color.Black))
             .focusRequester(containerFocusRequester)
+            .onFocusChanged {
+                // TV: the remote is handled by the player controls. Focus parked on
+                // this container would leave every button deaf, so pass it on.
+                if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && it.isFocused) {
+                    runCatching { tvControlsFocusRequester.requestFocus() }
+                }
+            }
             .focusable(enabled = uiState.error == null)
             .onPreviewKeyEvent { keyEvent ->
                 // Consume the confirm KEY_UP that opened the subtitle timing dialog before
@@ -1671,6 +1679,7 @@ fun PlayerScreen(
                 viewModel = viewModel,
                 onExit = { exitPlayer() },
                 offlineStallVisible = showOfflineStallDialog,
+                tvRootFocusRequester = tvControlsFocusRequester,
                 windowed = touchWindowed,
                 isFullscreen = touchFullscreen,
                 onToggleFullscreen = { touchFullscreen = !touchFullscreen },

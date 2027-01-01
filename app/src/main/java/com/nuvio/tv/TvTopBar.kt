@@ -1,6 +1,7 @@
 package com.nuvio.tv
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -21,11 +22,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -68,22 +69,17 @@ internal object TvNavFocusHub {
     var heroRequester: FocusRequester? = null
     var topHomeRequester: FocusRequester? = null
     var topBarHasFocus: Boolean = false
+    /** Home takes focus to the bar once per app start, not on every return. */
+    var initialFocusDone: Boolean = false
 }
 
+private val TvTopBarInk = Color(0xFF16181C)
+
 /**
- * The TV main navigation: a slim glass pill anchored to the top-right
- * (like the reference apps), working like the phone bottom bar. There is
- * no sidebar on TV in any layout — this bar is the only destination
- * switcher. With a haze state the pill blurs the content behind it, so
- * the fog adapts to the backdrop (light over a bright hero, dark over
- * poster rows); without one it falls back to a plain translucent fill.
- * Tabs follow the app's own order and the reorder/hide settings;
- * the bar is end-anchored, so hiding tabs widens the left gap while the
- * right margin never moves. The selected (and focused) item becomes a
- * white pill with icon + label; idle destinations show just their label
- * and Settings is icon-only after a divider. Down lands on the hero Play
- * button while Home is shown. The bar stays put on Home — it never
- * auto-hides while focus moves through the hero or poster rows.
+ * The TV main navigation, shown on Home only: a glossy frosted-white pill at
+ * the top right with one symbol per destination. The focused symbol opens out
+ * to its name, Left/Right loop round the ends and Down enters the page. Tabs
+ * follow the app's own order and the reorder/hide settings.
  */
 @Composable
 internal fun TvTopNavBar(
@@ -114,12 +110,11 @@ internal fun TvTopNavBar(
         }
     }
     // First launch on Home starts with focus on the top bar Home tab.
-    // rememberSaveable so returning from detail/player pages restores the
-    // previous focus instead of yanking it back to the bar.
-    var initialFocusDone by rememberSaveable { mutableStateOf(false) }
+    // The bar leaves the screen with Home, so the flag lives outside it: coming
+    // back restores Home's own focus instead of yanking it up here.
     LaunchedEffect(Unit) {
-        if (!initialFocusDone && selectedDrawerRoute == Screen.Home.route) {
-            initialFocusDone = true
+        if (!TvNavFocusHub.initialFocusDone && selectedDrawerRoute == Screen.Home.route) {
+            TvNavFocusHub.initialFocusDone = true
             // Let the home content settle its own first focus, then the bar
             // (the entry point) wins on a cold start.
             delay(300)
@@ -127,10 +122,9 @@ internal fun TvTopNavBar(
         }
     }
     val pillShape = RoundedCornerShape(50)
-    // Tracked from item focus gains so the bar's own ends are hard dead
-    // ends: Left on the first tab / Right on the last tab is swallowed
-    // and focus stays in the bar. Up is swallowed too (nothing above the
-    // bar) — Down is the only way out of the bar into the content.
+    // Tracked from item focus gains so the bar's ends can wrap around:
+    // Left on the first tab goes to the last, Right on the last to the first.
+    // Up is swallowed (nothing above the bar) — Down is the only way out.
     val focusedIndex = remember { mutableIntStateOf(-1) }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val backwardKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
@@ -152,11 +146,17 @@ internal fun TvTopNavBar(
                     Modifier
                 }
             )
+            // Glossy frosted white: about a tenth of the artwork behind shows
+            // through and tints it.
             .background(
-                Color(0xFF0D0F12).copy(alpha = if (hazeState != null) 0.30f else 0.52f),
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.95f),
+                    0.5f to Color.White.copy(alpha = 0.88f),
+                    1f to Color.White.copy(alpha = 0.90f)
+                ),
                 pillShape
             )
-            .border(1.dp, Color.White.copy(alpha = 0.20f), pillShape)
+            .border(1.dp, Color.White, pillShape)
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) {
                     false
@@ -175,10 +175,10 @@ internal fun TvTopNavBar(
                     // Nothing above the bar: stay put.
                     true
                 } else if (event.key == backwardKey && focusedIndex.intValue == 0) {
-                    // Left edge dead end: focus stays on the first tab.
+                    drawerItems.lastOrNull()?.let { drawerItemFocusRequesters[it.route]?.requestFocus() }
                     true
                 } else if (event.key == forwardKey && focusedIndex.intValue == drawerItems.lastIndex) {
-                    // Right edge dead end: focus stays on the last tab.
+                    drawerItems.firstOrNull()?.let { drawerItemFocusRequesters[it.route]?.requestFocus() }
                     true
                 } else {
                     false
@@ -189,20 +189,18 @@ internal fun TvTopNavBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         drawerItems.forEachIndexed { index, item ->
-            val iconOnly = item.route == Screen.Settings.route
-            if (iconOnly) {
+            if (item.route == Screen.Settings.route) {
                 Box(
                     Modifier
                         .width(1.dp)
                         .size(1.dp, 20.dp)
-                        .background(Color.White.copy(alpha = 0.30f))
+                        .background(Color.Black.copy(alpha = 0.20f))
                 )
                 Spacer(Modifier.width(6.dp))
             }
             TvTopNavItem(
                 item = item,
                 selected = selectedDrawerRoute == item.route,
-                iconOnly = iconOnly,
                 focusRequester = drawerItemFocusRequesters.getValue(item.route),
                 onFocused = {
                     focusedIndex.intValue = index
@@ -220,7 +218,6 @@ internal fun TvTopNavBar(
 private fun TvTopNavItem(
     item: DrawerItem,
     selected: Boolean,
-    iconOnly: Boolean,
     focusRequester: FocusRequester,
     onFocused: () -> Unit = {},
     onClick: () -> Unit,
@@ -228,20 +225,24 @@ private fun TvTopNavItem(
     heightScale: Float = 1f
 ) {
     var focused by remember { mutableStateOf(false) }
-    val pill = selected || focused
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.08f else 1f,
         animationSpec = tween(durationMillis = 160),
         label = "tvTopNavItemScale"
     )
     val pillColor by animateColorAsState(
-        targetValue = if (pill) Color.White else Color.Transparent,
+        targetValue = when {
+            focused -> TvTopBarInk
+            selected -> TvTopBarInk.copy(alpha = 0.14f)
+            else -> Color.Transparent
+        },
         animationSpec = tween(durationMillis = 160),
         label = "tvTopNavPill"
     )
-    val contentColor = if (pill) Color.Black else Color.White.copy(alpha = 0.92f)
+    val contentColor = if (focused) Color.White else TvTopBarInk
     val pillShape = RoundedCornerShape(50)
 
+    // Only the symbol is shown; the focused one opens out to its name.
     Row(
         modifier = Modifier
             .graphicsLayer {
@@ -264,36 +265,24 @@ private fun TvTopNavItem(
                 role = Role.Tab
                 this.selected = selected
             }
-            .padding(horizontal = (if (pill) 14.dp else 10.dp) * widthScale, vertical = 8.dp * heightScale),
+            .animateContentSize(tween(durationMillis = 160))
+            .padding(horizontal = (if (focused) 14.dp else 10.dp) * widthScale, vertical = 8.dp * heightScale),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (iconOnly) {
-            DrawerItemIcon(
-                iconRes = item.iconRes,
-                icon = item.icon,
-                tint = contentColor,
-                modifier = Modifier.size(20.dp * (1f + (widthScale.coerceIn(0.7f, 2.0f) - 1f) * 0.35f))
-            )
-        } else if (pill) {
-            DrawerItemIcon(
-                iconRes = item.iconRes,
-                icon = item.icon,
-                tint = contentColor,
-                modifier = Modifier.size(19.dp * (1f + (widthScale.coerceIn(0.7f, 2.0f) - 1f) * 0.35f))
-            )
+        DrawerItemIcon(
+            iconRes = item.iconRes,
+            icon = item.icon,
+            tint = contentColor,
+            modifier = Modifier.size(20.dp * (1f + (widthScale.coerceIn(0.7f, 2.0f) - 1f) * 0.35f))
+        )
+        if (focused) {
             Spacer(Modifier.width(7.dp))
             Text(
                 text = item.label,
                 color = contentColor,
                 fontSize = 15.sp,
-                fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium
-            )
-        } else {
-            Text(
-                text = item.label,
-                color = contentColor,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
             )
         }
     }
