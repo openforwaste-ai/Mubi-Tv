@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.data.local.PlayerControl
 import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
@@ -226,6 +227,18 @@ internal fun PlaybackPlayerInterfaceSection(
         enabled = internalPlayer && settings.skipButtonEnabled,
         onClick = { onOpenDialog(PlaybackDialog.SKIP_BUTTON_LENGTH) }
     )
+    PlayerControl.entries
+        .filter { it != PlayerControl.PICTURE_IN_PICTURE || com.nuvio.tv.ui.mobile.isPipFlavorBuild }
+        .forEach { control ->
+            val shown = control !in settings.hiddenPlayerControls
+            SettingsToggleRow(
+                title = stringResource(playerControlTitle(control)),
+                subtitle = null,
+                checked = shown,
+                onToggle = { onUpdate { setPlayerControlVisible(control, !shown) } },
+                enabled = internalPlayer
+            )
+        }
     NamedSizeSettingsRow(
         title = stringResource(R.string.playback_controls_size),
         subtitle = stringResource(R.string.playback_controls_size_sub),
@@ -256,6 +269,19 @@ internal fun PlaybackPlayerInterfaceSection(
         onToggle = { onUpdate { setChapterTitleEnabled(!settings.chapterTitleEnabled) } },
         enabled = internalPlayer && settings.exoChaptersEnabled
     )
+}
+
+private fun playerControlTitle(control: PlayerControl): Int = when (control) {
+    PlayerControl.PREVIOUS_EPISODE -> R.string.player_control_previous_episode
+    PlayerControl.NEXT_EPISODE -> R.string.player_control_next_episode
+    PlayerControl.EPISODES -> R.string.player_control_episodes
+    PlayerControl.LOCK -> R.string.player_control_lock
+    PlayerControl.SUBTITLES -> R.string.player_control_subtitles
+    PlayerControl.SPEED -> R.string.player_control_speed
+    PlayerControl.AUDIO -> R.string.player_control_audio
+    PlayerControl.SOURCES -> R.string.player_control_sources
+    PlayerControl.ASPECT -> R.string.player_control_aspect
+    PlayerControl.PICTURE_IN_PICTURE -> R.string.player_control_pip
 }
 
 @Composable

@@ -230,6 +230,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setSkipButtonEnabled(enabled)
     }
 
+    suspend fun setPlayerControlVisible(control: com.nuvio.tv.data.local.PlayerControl, visible: Boolean) {
+        playerSettingsDataStore.setPlayerControlVisible(control, visible)
+    }
+
     suspend fun setSkipButtonLengthSeconds(seconds: Int) {
         playerSettingsDataStore.setSkipButtonLengthSeconds(seconds)
     }

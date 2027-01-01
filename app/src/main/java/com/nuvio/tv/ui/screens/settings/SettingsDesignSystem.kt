@@ -187,7 +187,8 @@ internal fun settingsRowColors(): CardColors = if (LocalCinemaStyle.current) {
 internal fun settingsRowBorder(
     contentAlpha: Float = 1f,
     shape: RoundedCornerShape = settingsRowShape()
-): CardBorder = if (isFlatSettingsStyle() || LocalCinemaStyle.current) {
+): CardBorder = if (LocalCinemaStyle.current || (isFlatSettingsStyle() && !com.nuvio.tv.ui.mobile.isTvFlavorBuild)) {
+    // TV keeps an outline in the flat styles too: their focus fill alone is too faint.
     CardDefaults.border(border = Border.None, focusedBorder = Border.None)
 } else {
     CardDefaults.border(

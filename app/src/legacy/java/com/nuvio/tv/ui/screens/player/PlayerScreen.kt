@@ -1630,6 +1630,22 @@ fun PlayerScreen(
             )
         }
 
+        // TV: once this title has been playing, a reload (a skip into a part
+        // that never arrives restarts the stream) shows only a spinner.
+        val playingContent = listOf(uiState.currentVideoId, uiState.currentSeason, uiState.currentEpisode, uiState.title)
+        var playedContent by remember { mutableStateOf<List<Any?>?>(null) }
+        LaunchedEffect(playingContent, uiState.showLoadingOverlay, uiState.isPlaying) {
+            if (!uiState.showLoadingOverlay && uiState.isPlaying) {
+                delay(1_000)
+                playedContent = playingContent
+            }
+        }
+        val reloadingSameContent = tvBuild && playedContent == playingContent &&
+            uiState.showLoadingOverlay && !uiState.showEpisodeAutoPlayLoadingOverlay
+        if (reloadingSameContent && uiState.error == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
+        }
+
         LoadingOverlay(
             // Windowed: the streams panel lives below the box, so the box
             // still shows its spinner/message while a source is searched,
@@ -1643,6 +1659,7 @@ fun PlayerScreen(
                 // showed bare black for the whole search/prepare. When
                 // the panel really is open it keeps its own loading UI.
                 (!uiState.showEpisodeStreams || touchWindowed || !uiState.showEpisodesPanel) &&
+                !reloadingSameContent &&
                 !postPlayRecommendationState.isVisible,
             backdropUrl = uiState.backdrop,
             logoUrl = uiState.logo,
@@ -1810,7 +1827,8 @@ fun PlayerScreen(
         // of the entire PlayerScreen.
         PlayerBufferingIndicator(
             isBuffering = uiState.isBuffering && !postPlayRecommendationState.isVisible,
-            suppressForSeek = uiState.isSeekBuffering,
+            // TV: a skip into a part still loading shows the spinner at once.
+            suppressForSeek = uiState.isSeekBuffering && !tvBuild,
             showLoadingOverlay = uiState.showLoadingOverlay,
             isTorrentStream = uiState.isTorrentStream,
             torrentBufferingMessage = uiState.torrentBufferingMessage,

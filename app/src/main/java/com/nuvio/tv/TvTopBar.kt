@@ -27,12 +27,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.input.key.Key
@@ -91,6 +93,8 @@ internal fun TvTopNavBar(
     drawerItemFocusRequesters: Map<String, FocusRequester>,
     onItemClick: (DrawerItem) -> Unit,
     onItemFocused: (Int) -> Unit = {},
+    /** Puts focus on the page's posters, as pressing OK on the current tab does. */
+    onExitDown: () -> Unit = {},
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null,
     widthScale: Float = 1f,
@@ -103,6 +107,7 @@ internal fun TvTopNavBar(
     val effW = widthScale.coerceIn(0.7f, 2.0f)
     val effH = 1f + (heightScale.coerceIn(0.7f, 1.75f) - 1f) * 0.6f
     val homeRequester = drawerItemFocusRequesters[Screen.Home.route]
+    val focusManager = LocalFocusManager.current
     DisposableEffect(homeRequester) {
         TvNavFocusHub.topHomeRequester = homeRequester
         onDispose {
@@ -167,16 +172,15 @@ internal fun TvTopNavBar(
                 if (event.type != KeyEventType.KeyDown) {
                     false
                 } else if (event.key == Key.DirectionDown) {
-                    // Down from anywhere on the bar goes to the hero Play
-                    // button (Home hero registers its requester while
-                    // shown); everywhere else it falls through to the
-                    // content below — Down is the only exit from the bar.
-                    val hero = TvNavFocusHub.heroRequester
-                    if (hero != null && runCatching { hero.requestFocus() }.isSuccess) {
-                        true
-                    } else {
-                        false
+                    // Down from any symbol goes straight into the page: the
+                    // posters first, then the hero, then the nearest item
+                    // below. Down is the only exit from the bar.
+                    onExitDown()
+                    if (TvNavFocusHub.topBarHasFocus) {
+                        TvNavFocusHub.heroRequester?.let { runCatching { it.requestFocus() } }
                     }
+                    if (TvNavFocusHub.topBarHasFocus) focusManager.moveFocus(FocusDirection.Down)
+                    true
                 } else if (event.key == Key.DirectionUp) {
                     // Nothing above the bar: stay put.
                     true

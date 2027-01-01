@@ -105,6 +105,7 @@ data class PlayerUiState(
     val pauseOverlayEnabled: Boolean = true,
     val osdClockEnabled: Boolean = true,
     val skipButtonEnabled: Boolean = true,
+    val hiddenPlayerControls: Set<com.nuvio.tv.data.local.PlayerControl> = emptySet(),
     val skipButtonSeconds: Int = 30,
     val transparentLetterbox: Boolean = false,
     val playerStatsHudEnabled: Boolean = false,

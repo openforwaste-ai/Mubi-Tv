@@ -316,6 +316,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             _uiState.update {
                 it.copy(
                     skipButtonEnabled = settings.skipButtonEnabled,
+                    hiddenPlayerControls = settings.hiddenPlayerControls,
                     skipButtonSeconds = settings.skipButtonLengthSeconds,
                     desiredAudioLanguages = settings.streamAutoPlayRankedAudioLanguages
                 )

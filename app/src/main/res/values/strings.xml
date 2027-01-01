@@ -3973,4 +3973,14 @@
     <string name="player_subtype_delay_earlier">Earlier</string>
     <string name="player_subtype_delay_later">Later</string>
 <string name="player_subs_off">Off</string>
+    <string name="player_control_previous_episode">Previous episode button</string>
+    <string name="player_control_next_episode">Next episode button</string>
+    <string name="player_control_episodes">Episodes list button</string>
+    <string name="player_control_lock">Lock button</string>
+    <string name="player_control_subtitles">Subtitles button</string>
+    <string name="player_control_speed">Playback speed button</string>
+    <string name="player_control_audio">Audio button</string>
+    <string name="player_control_sources">Sources button</string>
+    <string name="player_control_aspect">Screen fit button</string>
+    <string name="player_control_pip">Picture-in-picture button</string>
 </resources>

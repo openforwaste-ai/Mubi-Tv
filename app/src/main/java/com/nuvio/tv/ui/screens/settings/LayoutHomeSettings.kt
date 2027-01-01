@@ -2,6 +2,12 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
+import com.nuvio.tv.ui.theme.LocalNuvioColors
+import com.nuvio.tv.ui.theme.LocalThemePalette
+import com.nuvio.tv.ui.theme.NuvioColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import com.nuvio.tv.ui.components.LocalTvReorderDragHandle
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
@@ -261,14 +267,32 @@ private fun SidebarTabTile(
     onToggle: () -> Unit
 ) {
     val shape = RoundedCornerShape(NuvioTheme.radii.md)
+    // TV: the tile the remote is on turns white with dark ink, like the other settings.
+    var tileHasFocus by remember { mutableStateOf(false) }
+    val tv = com.nuvio.tv.ui.mobile.isTvFlavorBuild
+    val inverted = tv && (tileHasFocus || isMoving)
+    val palette = LocalThemePalette.current
+    val resting = LocalNuvioColors.current
+    val ink = remember(palette) { NuvioColorScheme(palette, onLight = true) }
+    val restingFill = when {
+        !tv -> if (isMoving) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard
+        LocalCinemaStyle.current -> CinemaTokens.RowFill
+        else -> NuvioTheme.colors.Background
+    }
+    CompositionLocalProvider(LocalNuvioColors provides if (inverted) ink else resting) {
     Row(
         Modifier
             .fillMaxWidth()
+            .onFocusChanged { tileHasFocus = it.hasFocus }
             .clip(shape)
-            .background(if (isMoving) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard, shape)
+            .background(if (inverted) CinemaTokens.RowFocused else restingFill, shape)
             .border(
-                if (isMoving) 2.dp else 1.dp,
-                if (isMoving) NuvioTheme.colors.FocusRing else Color.Transparent,
+                if (isMoving) 3.dp else 1.dp,
+                when {
+                    isMoving -> NuvioTheme.colors.FocusRing
+                    tv && !inverted -> Color.White.copy(alpha = 0.18f)
+                    else -> Color.Transparent
+                },
                 shape
             )
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -284,7 +308,7 @@ private fun SidebarTabTile(
                 .background(if (isMoving) NuvioTheme.colors.Secondary else Color.Transparent, CircleShape)
                 .focusProperties { canFocus = true }
                 .tvKeyClick { if (isMoving) onConfirmMove() else onStartMove() }
-                .tvFocusOutline()
+                .tvFocusOutline(color = if (inverted) Color.Black else Color.White)
                 .clickable { if (isMoving) onConfirmMove() else onStartMove() }
                 .semantics {
                     role = Role.Button
@@ -309,13 +333,24 @@ private fun SidebarTabTile(
             checked = visible,
             enabled = toggleEnabled,
             onToggle = onToggle,
+            onLight = inverted,
             modifier = Modifier.testTag("nav_tab_switch_$route")
         )
+    }
     }
 }
 
 @Composable
-private fun SidebarTabSwitch(checked: Boolean, enabled: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+private fun SidebarTabSwitch(
+    checked: Boolean,
+    enabled: Boolean,
+    onToggle: () -> Unit,
+    /** The tile behind is white: draw the switch in black. */
+    onLight: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val track = if (onLight) Color.Black else Color.White
+    val knobOn = if (onLight) Color.White else Color.Black
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(50)
     val alpha = if (enabled) 1f else 0.4f
@@ -324,10 +359,10 @@ private fun SidebarTabSwitch(checked: Boolean, enabled: Boolean, onToggle: () ->
             .size(width = 48.dp, height = 28.dp)
             .clip(shape)
             .background(
-                if (checked) Color.White.copy(alpha = alpha) else Color.White.copy(alpha = 0.18f * alpha),
+                if (checked) track.copy(alpha = alpha) else track.copy(alpha = 0.18f * alpha),
                 shape
             )
-            .border(2.dp, if (focused) Color.White else Color.Transparent, shape)
+            .border(3.dp, if (focused) NuvioTheme.colors.FocusRing else Color.Transparent, shape)
             .focusProperties { canFocus = true }
             .onFocusChanged { focused = it.isFocused }
             .tvKeyClick(enabled = enabled) { onToggle() }
@@ -343,7 +378,7 @@ private fun SidebarTabSwitch(checked: Boolean, enabled: Boolean, onToggle: () ->
             Modifier
                 .size(20.dp)
                 .clip(CircleShape)
-                .background(if (checked) Color.Black.copy(alpha = alpha) else Color.White.copy(alpha = 0.85f * alpha), CircleShape)
+                .background(if (checked) knobOn.copy(alpha = alpha) else track.copy(alpha = 0.85f * alpha), CircleShape)
         )
     }
 }

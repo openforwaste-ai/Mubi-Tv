@@ -364,6 +364,7 @@ data class PlayerSettings(
     val osdClockEnabled: Boolean = true,
     val skipIntroEnabled: Boolean = true,
     val skipButtonEnabled: Boolean = true,
+    val hiddenPlayerControls: Set<PlayerControl> = emptySet(),
     val skipButtonLengthSeconds: Int = 30,
     val priorityStreamSources: List<String> = listOf("PenguPlay"),
     val parentalGuideEnabled: Boolean = true,
@@ -751,6 +752,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val osdClockEnabledKey = booleanPreferencesKey("osd_clock_enabled")
     private val skipIntroEnabledKey = booleanPreferencesKey("skip_intro_enabled")
     private val skipButtonEnabledKey = booleanPreferencesKey("skip_button_enabled")
+    private val hiddenPlayerControlsKey = stringSetPreferencesKey("hidden_player_controls")
     private val skipButtonLengthSecondsKey = intPreferencesKey("skip_button_length_seconds")
     private val priorityStreamSourcesKey = stringPreferencesKey("priority_stream_sources")
     private val parentalGuideEnabledKey = booleanPreferencesKey("parental_guide_enabled")
@@ -1304,6 +1306,9 @@ class PlayerSettingsDataStore @Inject constructor(
                 osdClockEnabled = prefs[osdClockEnabledKey] ?: true,
                 skipIntroEnabled = prefs[skipIntroEnabledKey] ?: true,
                 skipButtonEnabled = prefs[skipButtonEnabledKey] ?: true,
+                hiddenPlayerControls = prefs[hiddenPlayerControlsKey].orEmpty()
+                    .mapNotNull { name -> PlayerControl.entries.firstOrNull { it.name == name } }
+                    .toSet(),
                 skipButtonLengthSeconds = prefs[skipButtonLengthSecondsKey] ?: 30,
                 priorityStreamSources = prefs[priorityStreamSourcesKey]
                     ?.split("\n")?.filter { it.isNotBlank() } ?: listOf("PenguPlay"),
@@ -1692,6 +1697,13 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setSkipButtonEnabled(enabled: Boolean) {
         store().edit { prefs ->
             prefs[skipButtonEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setPlayerControlVisible(control: PlayerControl, visible: Boolean) {
+        store().edit { prefs ->
+            val hidden = prefs[hiddenPlayerControlsKey].orEmpty()
+            prefs[hiddenPlayerControlsKey] = if (visible) hidden - control.name else hidden + control.name
         }
     }
 

@@ -160,30 +160,6 @@ private fun SeekCircleButton(
     }
 }
 
-/** Round icon button with a dark translucent fill (transport side buttons). */
-@Composable
-private fun RoundIconButton(
-    icon: ImageVector,
-    desc: String,
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val controlsScale = com.nuvio.tv.ui.mobile.LocalPlayerControlsScale.current.coerceIn(0.7f, 2.0f)
-    val iconScale = 1f + (controlsScale - 1f) * 0.45f
-    val tint = if (enabled) Color.White else Color.White.copy(alpha = 0.35f)
-    Box(
-        modifier
-            .size(56.dp * controlsScale)
-            .clip(CircleShape)
-            .background(Color(0xCC000000))
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, desc, tint = tint, modifier = Modifier.size(28.dp * iconScale))
-    }
-}
-
 /** Large outlined play/pause (the reference center button): white ring, dark fill. */
 @Composable
 private fun BigPlayPause(playing: Boolean, buttonSize: androidx.compose.ui.unit.Dp = 84.dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -304,6 +280,15 @@ private fun PlayerCastDetailsDialog(state: PlayerUiState, onDismiss: () -> Unit)
     }
 }
 
+/** Widest a bottom-row button may be so that every button fits the screen. */
+private val LocalBarSlot = androidx.compose.runtime.compositionLocalOf { androidx.compose.ui.unit.Dp.Unspecified }
+
+@Composable
+private fun barSlot(wanted: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp {
+    val slot = LocalBarSlot.current
+    return if (slot == androidx.compose.ui.unit.Dp.Unspecified) wanted else minOf(wanted, slot)
+}
+
 /** Small icon-only bottom-bar button (48dp slot, 24dp glyph). */
 @Composable
 private fun BarIcon(
@@ -315,16 +300,17 @@ private fun BarIcon(
 ) {
     val controlsScale = com.nuvio.tv.ui.mobile.LocalPlayerControlsScale.current.coerceIn(0.7f, 2.0f)
     val iconScale = 1f + (controlsScale - 1f) * 0.45f
+    val box = barSlot(48.dp * controlsScale)
     Box(
         modifier
-            .size(48.dp * controlsScale)
+            .size(box)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             icon, desc,
             tint = if (enabled) Color.White else Color.White.copy(alpha = 0.38f),
-            modifier = Modifier.size(24.dp * iconScale)
+            modifier = Modifier.size(minOf(24.dp * iconScale, box * 0.7f))
         )
     }
 }
@@ -788,6 +774,9 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val episodeLabel = if (episodeLabelRaw == seriesTitle) "" else episodeLabelRaw
     val hasPrevious = state.previousEpisode != null
     val hasNext = state.nextEpisode != null
+    fun shows(control: com.nuvio.tv.data.local.PlayerControl) = control !in state.hiddenPlayerControls
+    val showsPrevious = state.currentSeason != null && shows(com.nuvio.tv.data.local.PlayerControl.PREVIOUS_EPISODE)
+    val showsNext = state.currentSeason != null && shows(com.nuvio.tv.data.local.PlayerControl.NEXT_EPISODE)
 
     // ---- ClipBox popup support (touch fullscreen only) ----
     val mediaInfo = remember(state.currentStreamUrl, state.audioTracks.size, state.isPlaying) {
@@ -1140,35 +1129,33 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Box(
-                    Modifier.clip(RoundedCornerShape(50))
-                        .border(1.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(50))
-                        .clickable { send(PlayerEvent.OnShowSourcesPanel) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = serverNumber?.let { stringResource(R.string.server_n, it) }
-                            ?: stringResource(R.string.sources_title),
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        maxLines = 1
-                    )
+                if (shows(com.nuvio.tv.data.local.PlayerControl.SOURCES)) {
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50))
+                            .border(1.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(50))
+                            .clickable { send(PlayerEvent.OnShowSourcesPanel) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = serverNumber?.let { stringResource(R.string.server_n, it) }
+                                ?: stringResource(R.string.sources_title),
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            maxLines = 1
+                        )
+                    }
                 }
-                if (state.currentSeason != null && !windowed) {
+                if (state.currentSeason != null && !windowed && shows(com.nuvio.tv.data.local.PlayerControl.EPISODES)) {
                     BarIcon(Icons.AutoMirrored.Filled.List, "Episodes") {
                         send(PlayerEvent.OnShowEpisodesPanel)
                     }
                 }
-                BarIcon(
-                    if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                    if (locked) "Unlock controls" else "Lock controls",
-                ) {
-                    viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
+                if (shows(com.nuvio.tv.data.local.PlayerControl.ASPECT)) {
+                    BarIcon(Icons.Filled.AspectRatio, "Fit screen") {
+                        send(PlayerEvent.OnToggleAspectRatio)
+                    }
                 }
-                BarIcon(Icons.Filled.AspectRatio, "Fit screen") {
-                    send(PlayerEvent.OnToggleAspectRatio)
-                }
-                if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value) {
+                if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value && shows(com.nuvio.tv.data.local.PlayerControl.PICTURE_IN_PICTURE)) {
                     BarIcon(PipGlyph, "Picture-in-picture") {
                         when (activity?.let { enterPipMode(it) }) {
                             PipEntryResult.ENTERED, null -> Unit
@@ -1227,9 +1214,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 24.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RoundIconButton(Icons.Filled.SkipPrevious, "Previous episode", enabled = hasPrevious) {
-                send(PlayerEvent.OnPreviousEpisode)
-            }
             if (state.skipButtonEnabled) {
                 SeekCircleButton("-10s", compact) {
                     send(PlayerEvent.OnSeekBy(-10_000L))
@@ -1255,9 +1239,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 SeekCircleButton("+10s", compact) {
                     send(PlayerEvent.OnSeekBy(10_000L))
                 }
-            }
-            RoundIconButton(Icons.Filled.SkipNext, "Next episode", enabled = hasNext) {
-                send(PlayerEvent.OnNextEpisode)
             }
         }
 
@@ -1368,11 +1349,15 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ClipBarButton(Icons.Filled.Subtitles, stringResource(R.string.player_btn_subtitles), compact) {
-                        clipPopup = ClipPopup.Subtitles
+                    if (shows(com.nuvio.tv.data.local.PlayerControl.SUBTITLES)) {
+                        ClipBarButton(Icons.Filled.Subtitles, stringResource(R.string.player_btn_subtitles), compact) {
+                            clipPopup = ClipPopup.Subtitles
+                        }
                     }
-                    ClipBarButton(Icons.Filled.Audiotrack, stringResource(R.string.player_btn_audio), compact) {
-                        clipPopup = ClipPopup.Audio
+                    if (shows(com.nuvio.tv.data.local.PlayerControl.AUDIO)) {
+                        ClipBarButton(Icons.Filled.Audiotrack, stringResource(R.string.player_btn_audio), compact) {
+                            clipPopup = ClipPopup.Audio
+                        }
                     }
                     ClipBarButton(Icons.Filled.Tv, qualityButtonLabel, compact) {
                         clipPopup = ClipPopup.Quality
@@ -1381,30 +1366,51 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         clipPopup = ClipPopup.Brightness
                     }
                     Spacer(Modifier.weight(1f))
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable { send(PlayerEvent.OnShowSpeedDialog) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            formatSpeedLabel(state.playbackSpeed),
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                    if (shows(com.nuvio.tv.data.local.PlayerControl.SPEED)) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable { send(PlayerEvent.OnShowSpeedDialog) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                formatSpeedLabel(state.playbackSpeed),
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
+                seekBarRow()
+                // Bottom row: lock always holds the corner, previous / next
+                // episode sit beside it, times on the right.
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(clock(position), color = Color.White, fontSize = 13.sp)
-                    Text(clock(duration), color = Color.White, fontSize = 13.sp)
+                    if (shows(com.nuvio.tv.data.local.PlayerControl.LOCK)) {
+                        BarIcon(
+                            if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                            if (locked) "Unlock controls" else "Lock controls",
+                        ) {
+                            viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
+                        }
+                    }
+                    if (showsPrevious) {
+                        BarIcon(Icons.Filled.SkipPrevious, "Previous episode", enabled = hasPrevious) {
+                            send(PlayerEvent.OnPreviousEpisode)
+                        }
+                    }
+                    if (showsNext) {
+                        BarIcon(Icons.Filled.SkipNext, "Next episode", enabled = hasNext) {
+                            send(PlayerEvent.OnNextEpisode)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text("${clock(position)} / ${clock(duration)}", color = Color.White, fontSize = 13.sp)
                 }
-                Spacer(Modifier.height(6.dp))
-                seekBarRow()
             } else {
                 seekBarRow()
             Spacer(Modifier.height(4.dp))

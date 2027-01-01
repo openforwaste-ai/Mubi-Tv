@@ -148,6 +148,8 @@ private fun SeekCircleButton(
     label: String,
     compact: Boolean,
     tvBuild: Boolean = false,
+    /** TV: the arrow pointing off this end of the row presses the button again. */
+    outwardKey: Key? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -163,6 +165,14 @@ private fun SeekCircleButton(
             .background(if (hot) Color.White else Color(0xCC000000))
             .border(if (hot) 2.dp else 1.dp, if (hot) Color.Black else Color.White.copy(alpha = 0.22f), CircleShape)
             .onFocusChanged { focused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (!tvBuild || event.key != outwardKey) {
+                    false
+                } else {
+                    if (event.type == KeyEventType.KeyDown) onClick()
+                    true
+                }
+            }
             .then(if (tvBuild) Modifier.tvKeyClick(onClick = onClick) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -176,41 +186,6 @@ class TvChromeHandle {
     /** True while the TV controls are on screen. */
     var shown by mutableStateOf(false)
     var dismiss: () -> Boolean = { false }
-}
-
-/** Round icon button with a dark translucent fill (transport side buttons). */
-@Composable
-private fun RoundIconButton(
-    icon: ImageVector,
-    desc: String,
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier,
-    tvBuild: Boolean = false,
-    onClick: () -> Unit
-) {
-    var focused by remember { mutableStateOf(false) }
-    val hot = tvBuild && focused && enabled
-    val scale by animateFloatAsState(if (hot) 1.15f else 1f, tween(120), label = "roundIconScale")
-    val controlsScale = com.nuvio.tv.ui.mobile.LocalPlayerControlsScale.current.coerceIn(0.7f, 2.0f)
-    val iconScale = 1f + (controlsScale - 1f) * 0.45f
-    val tint = when {
-        hot -> Color.Black
-        enabled -> Color.White
-        else -> Color.White.copy(alpha = 0.35f)
-    }
-    Box(
-        modifier
-            .size(56.dp * controlsScale)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(CircleShape)
-            .background(if (hot) Color.White else Color(0xCC000000))
-            .onFocusChanged { focused = it.isFocused }
-            .then(if (tvBuild) Modifier.tvKeyClick(enabled = enabled, onClick = onClick) else Modifier)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, desc, tint = tint, modifier = Modifier.size(28.dp * iconScale))
-    }
 }
 
 /** Large outlined play/pause (the reference center button): white ring, dark fill. */
@@ -340,6 +315,15 @@ private fun PlayerCastDetailsDialog(state: PlayerUiState, onDismiss: () -> Unit)
     }
 }
 
+/** Widest a bottom-row button may be so that every button fits the screen. */
+private val LocalBarSlot = androidx.compose.runtime.compositionLocalOf { androidx.compose.ui.unit.Dp.Unspecified }
+
+@Composable
+private fun barSlot(wanted: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp {
+    val slot = LocalBarSlot.current
+    return if (slot == androidx.compose.ui.unit.Dp.Unspecified) wanted else minOf(wanted, slot)
+}
+
 /** Small icon-only bottom-bar button (48dp slot, 24dp glyph). */
 @Composable
 private fun BarIcon(
@@ -355,9 +339,10 @@ private fun BarIcon(
     val scale by animateFloatAsState(if (hot) 1.15f else 1f, tween(120), label = "barIconScale")
     val controlsScale = com.nuvio.tv.ui.mobile.LocalPlayerControlsScale.current.coerceIn(0.7f, 2.0f)
     val iconScale = 1f + (controlsScale - 1f) * 0.45f
+    val box = barSlot(48.dp * controlsScale)
     Box(
         modifier
-            .size(48.dp * controlsScale)
+            .size(box)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .then(if (tvBuild) Modifier.clip(RoundedCornerShape(50)) else Modifier)
             .background(if (hot) Color.White else Color.Transparent)
@@ -373,7 +358,7 @@ private fun BarIcon(
                 enabled -> Color.White
                 else -> Color.White.copy(alpha = 0.38f)
             },
-            modifier = Modifier.size(24.dp * iconScale)
+            modifier = Modifier.size(minOf(24.dp * iconScale, box * 0.7f))
         )
     }
 }
@@ -540,6 +525,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     var pipDialogResult by remember { mutableStateOf<PipEntryResult?>(null) }
     // TV builds drive this touch chrome with D-pad/mouse instead of taps.
     val tvBuild = isTvFlavorBuild
+    val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val rootFocusRequester = tvRootFocusRequester ?: remember { FocusRequester() }
     val playFocusRequester = remember { FocusRequester() }
     val tvLockFocusRequester = remember { FocusRequester() }
@@ -642,7 +628,13 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val tvEpisodesRequester = remember { FocusRequester() }
     val tvSeekRequester = remember { FocusRequester() }
     var tvOpener by remember { mutableStateOf<FocusRequester?>(null) }
-    var tvFocusSeekBar by remember { mutableStateOf(false) }
+    // Seconds skipped with the controls hidden, shown briefly so the press is visible.
+    var tvSeekHintSeconds by remember { mutableIntStateOf(0) }
+    var tvSeekHintTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tvSeekHintTick) {
+        delay(1_500)
+        tvSeekHintSeconds = 0
+    }
     var tvSwallowSelectUp by remember { mutableStateOf(false) }
     var tvSkipPillShown by remember { mutableStateOf(false) }
     var tvLockFocused by remember { mutableStateOf(false) }
@@ -805,9 +797,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     LaunchedEffect(visible) {
         if (tvBuild && visible && showControlsForRemote) {
             showControlsForRemote = false
-            if (tvFocusSeekBar) tvSeekRequester.requestFocusAfterFrames()
-            else playFocusRequester.requestFocusAfterFrames()
-            tvFocusSeekBar = false
+            playFocusRequester.requestFocusAfterFrames()
         }
     }
     LaunchedEffect(panelOpen) {
@@ -922,6 +912,9 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val episodeLabel = if (episodeLabelRaw == seriesTitle) "" else episodeLabelRaw
     val hasPrevious = state.previousEpisode != null
     val hasNext = state.nextEpisode != null
+    fun shows(control: com.nuvio.tv.data.local.PlayerControl) = control !in state.hiddenPlayerControls
+    val showsPrevious = state.currentSeason != null && shows(com.nuvio.tv.data.local.PlayerControl.PREVIOUS_EPISODE)
+    val showsNext = state.currentSeason != null && shows(com.nuvio.tv.data.local.PlayerControl.NEXT_EPISODE)
 
     Box(
         modifier
@@ -954,11 +947,11 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             event.type != KeyEventType.KeyDown -> false
                             event.key == Key.Back -> false
                             state.showSubtitleDelayOverlay -> false
-                            // Play/pause and wind keys bring the controls up so the
-                            // result can be seen; the player itself still acts on them.
+                            // Play/pause keys bring the controls up so the result can
+                            // be seen; the player itself still acts on them. Wind keys
+                            // only seek, like Left and Right.
                             !visible && !locked && (event.key == Key.MediaPlayPause || event.key == Key.MediaPlay ||
-                                event.key == Key.MediaPause || event.key == Key.MediaFastForward ||
-                                event.key == Key.MediaRewind) -> {
+                                event.key == Key.MediaPause) -> {
                                 visible = true
                                 showControlsForRemote = true
                                 touches++
@@ -984,14 +977,18 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                     } else if (isSelect && tvNextTabShown) {
                                         tvSwallowSelectUp = true
                                         send(PlayerEvent.OnPlayNextEpisode)
+                                    } else if (isSideways) {
+                                        // Seek only: the controls stay hidden.
+                                        if (duration > 0 && !timeline.isLive) {
+                                            val step = if (event.key == Key.DirectionLeft) -10 else 10
+                                            send(PlayerEvent.OnSeekBy(step * 1_000L))
+                                            tvSeekHintSeconds = if (tvSeekHintSeconds * step > 0) tvSeekHintSeconds + step else step
+                                            tvSeekHintTick++
+                                        }
                                     } else {
                                         if (isSelect) {
                                             tvSwallowSelectUp = true
                                             send(PlayerEvent.OnPlayPause)
-                                        } else if (isSideways && duration > 0 && !timeline.isLive) {
-                                            // Seek at once; further presses scrub the focused bar.
-                                            send(PlayerEvent.OnSeekBy(if (event.key == Key.DirectionLeft) -10_000L else 10_000L))
-                                            tvFocusSeekBar = true
                                         }
                                         visible = true
                                         showControlsForRemote = true
@@ -1000,8 +997,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                     true
                                 }
                             }
-                            // The seek bar is about to take the focus: keep held arrows off Play.
-                            tvFocusSeekBar && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight) -> true
                             // Focus fell back to the root itself (escaped past
                             // an edge control): arrows pull it back onto Play
                             // so the pointer never vanishes; OK toggles play.
@@ -1210,6 +1205,20 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     }
                 }
             }
+            if (tvBuild && tvSeekHintSeconds != 0) {
+                Text(
+                    (if (tvSeekHintSeconds > 0) "+${tvSeekHintSeconds}s" else "${tvSeekHintSeconds}s") +
+                        "   ${clock(position)} / ${clock(duration)}",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = 32.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xCC000000))
+                        .padding(horizontal = 18.dp, vertical = 9.dp)
+                )
+            }
             // TV: the intro/recap offer; OK takes it, Back closes it.
             if (tvSkipPill && tvSegment != null) {
                 Row(
@@ -1301,7 +1310,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             }
             // Episodes overlay button: hidden while windowed (the panel
             // below already lists episodes); shown in fullscreen touch/TV.
-            if (state.currentSeason != null && !windowed) {
+            if (state.currentSeason != null && !windowed && shows(com.nuvio.tv.data.local.PlayerControl.EPISODES)) {
                 Box(
                     Modifier.size(48.dp)
                         .clip(CircleShape)
@@ -1325,11 +1334,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 24.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RoundIconButton(Icons.Filled.SkipPrevious, "Previous episode", enabled = hasPrevious, tvBuild = tvBuild) {
-                send(PlayerEvent.OnPreviousEpisode)
-            }
             if (state.skipButtonEnabled) {
-                SeekCircleButton("-10s", compact, tvBuild = tvBuild) {
+                SeekCircleButton("-10s", compact, tvBuild = tvBuild, outwardKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft) {
                     send(PlayerEvent.OnSeekBy(-10_000L))
                 }
             }
@@ -1350,12 +1356,9 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             }
             BigPlayPause(displayedPlaying, buttonSize = (if (compact) 64.dp else 84.dp) * state.playerControlsScale.coerceIn(0.7f, 2.0f), modifier = Modifier.then(if (tvBuild) Modifier.focusRequester(playFocusRequester) else Modifier), tvBuild = tvBuild) { send(PlayerEvent.OnPlayPause) }
             if (state.skipButtonEnabled) {
-                SeekCircleButton("+10s", compact, tvBuild = tvBuild) {
+                SeekCircleButton("+10s", compact, tvBuild = tvBuild, outwardKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight) {
                     send(PlayerEvent.OnSeekBy(10_000L))
                 }
-            }
-            RoundIconButton(Icons.Filled.SkipNext, "Next episode", enabled = hasNext, tvBuild = tvBuild) {
-                send(PlayerEvent.OnNextEpisode)
             }
         }
 
@@ -1499,6 +1502,18 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 TimePill("-" + clock((duration - position).coerceAtLeast(0L)), emphasis = 0.68f)
             }
             Spacer(Modifier.height(6.dp))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val barButtons = listOf(
+                shows(com.nuvio.tv.data.local.PlayerControl.LOCK), showsPrevious, showsNext,
+                shows(com.nuvio.tv.data.local.PlayerControl.SUBTITLES), shows(com.nuvio.tv.data.local.PlayerControl.SPEED), shows(com.nuvio.tv.data.local.PlayerControl.AUDIO),
+                !windowed && shows(com.nuvio.tv.data.local.PlayerControl.SOURCES), shows(com.nuvio.tv.data.local.PlayerControl.ASPECT),
+                !tvBuild && isPipFlavorBuild && TouchUiBridge.pipEnabled.value && shows(com.nuvio.tv.data.local.PlayerControl.PICTURE_IN_PICTURE),
+                !tvBuild
+            ).count { it }.coerceAtLeast(1)
+            val barGap = if (isLandscape) 6.dp else 0.dp
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalBarSlot provides (maxWidth - barGap * barButtons) / barButtons
+            ) {
             Row(
                 Modifier.fillMaxWidth(),
                 // TV mirrors the phone layout on the left: lock + settings
@@ -1508,54 +1523,75 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             ) {
                 // Lock toggle (phone/tablet and TV alike). On TV the remote
                 // hold-to-unlock runs on the centre lock circle.
-                    BarIcon(
-                        if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                        if (locked) "Unlock controls" else "Lock controls",
-                        tvBuild = tvBuild
-                    ) {
-                        // Lock toggle: local state drives tap blocking; persisted flag mirrors it.
-                        viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
+                // Lock always holds the corner; previous / next episode sit beside it.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (shows(com.nuvio.tv.data.local.PlayerControl.LOCK)) {
+                        BarIcon(
+                            if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                            if (locked) "Unlock controls" else "Lock controls",
+                            tvBuild = tvBuild
+                        ) {
+                            // Lock toggle: local state drives tap blocking; persisted flag mirrors it.
+                            viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
+                        }
                     }
+                    if (showsPrevious) {
+                        BarIcon(Icons.Filled.SkipPrevious, "Previous episode", enabled = hasPrevious, tvBuild = tvBuild) {
+                            send(PlayerEvent.OnPreviousEpisode)
+                        }
+                    }
+                    if (showsNext) {
+                        BarIcon(Icons.Filled.SkipNext, "Next episode", enabled = hasNext, tvBuild = tvBuild) {
+                            send(PlayerEvent.OnNextEpisode)
+                        }
+                    }
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BarIcon(Icons.Filled.Subtitles, "Subtitles", modifier = Modifier.focusRequester(tvSubtitlesRequester), tvBuild = tvBuild) {
-                        tvOpener = tvSubtitlesRequester
-                        if (tvBuild) send(PlayerEvent.OnShowSubtitleOverlay) else { clipSubPage = ClipSubPage.Root; clipPopup = ClipPopup.Subtitles }
+                    if (shows(com.nuvio.tv.data.local.PlayerControl.SUBTITLES)) {
+                        BarIcon(Icons.Filled.Subtitles, "Subtitles", modifier = Modifier.focusRequester(tvSubtitlesRequester), tvBuild = tvBuild) {
+                            tvOpener = tvSubtitlesRequester
+                            if (tvBuild) send(PlayerEvent.OnShowSubtitleOverlay) else { clipSubPage = ClipSubPage.Root; clipPopup = ClipPopup.Subtitles }
+                        }
                     }
                     // Playback speed chip: shows the current rate, opens the
                     // speed picker (0.25x-2x) shared with the audio settings.
-                    Box(
-                        Modifier.size(48.dp)
-                            .clip(CircleShape)
-                            .background(if (tvBuild && speedChipFocused) Color.White else Color.Transparent)
-                            .then(if (tvBuild && speedChipFocused) Modifier.border(2.dp, Color.Black, CircleShape) else Modifier)
-                            .focusRequester(tvSpeedRequester)
-                            .onFocusChanged { speedChipFocused = it.isFocused }
-                            .then(if (tvBuild) Modifier.tvKeyClick { tvOpener = tvSpeedRequester; send(PlayerEvent.OnShowSpeedDialog) } else Modifier)
-                            .clickable { tvOpener = tvSpeedRequester; send(PlayerEvent.OnShowSpeedDialog) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            formatSpeedLabel(state.playbackSpeed),
-                            color = if (tvBuild && speedChipFocused) Color.Black else Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                    if (shows(com.nuvio.tv.data.local.PlayerControl.SPEED)) {
+                        Box(
+                            Modifier.size(barSlot(48.dp))
+                                .clip(CircleShape)
+                                .background(if (tvBuild && speedChipFocused) Color.White else Color.Transparent)
+                                .then(if (tvBuild && speedChipFocused) Modifier.border(2.dp, Color.Black, CircleShape) else Modifier)
+                                .focusRequester(tvSpeedRequester)
+                                .onFocusChanged { speedChipFocused = it.isFocused }
+                                .then(if (tvBuild) Modifier.tvKeyClick { tvOpener = tvSpeedRequester; send(PlayerEvent.OnShowSpeedDialog) } else Modifier)
+                                .clickable { tvOpener = tvSpeedRequester; send(PlayerEvent.OnShowSpeedDialog) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                formatSpeedLabel(state.playbackSpeed),
+                                color = if (tvBuild && speedChipFocused) Color.Black else Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                     // Audio-track symbol (not volume, not a gear): this
                     // button only opens the audio settings panel.
-                    BarIcon(Icons.Filled.Audiotrack, "Audio", modifier = Modifier.focusRequester(tvAudioRequester), tvBuild = tvBuild) {
-                        tvOpener = tvAudioRequester
-                        send(PlayerEvent.OnAudioPopupOpened)
-                        if (tvBuild) send(PlayerEvent.OnShowAudioOverlay) else clipPopup = ClipPopup.Audio
+                    if (shows(com.nuvio.tv.data.local.PlayerControl.AUDIO)) {
+                        BarIcon(Icons.Filled.Audiotrack, "Audio", modifier = Modifier.focusRequester(tvAudioRequester), tvBuild = tvBuild) {
+                            tvOpener = tvAudioRequester
+                            send(PlayerEvent.OnAudioPopupOpened)
+                            if (tvBuild) send(PlayerEvent.OnShowAudioOverlay) else clipPopup = ClipPopup.Audio
+                        }
                     }
                     // Sources/servers button: opens the same source panel
                     // as the portrait pill, so the source can be changed
                     // from fullscreen too. Hidden in the windowed portrait
                     // player, where the source chips sit below the video.
-                    if (!windowed) {
+                    if (!windowed && shows(com.nuvio.tv.data.local.PlayerControl.SOURCES)) {
                         BarIcon(Icons.Filled.Dns, "Sources", modifier = Modifier.focusRequester(tvSourcesRequester), tvBuild = tvBuild) {
                             tvOpener = tvSourcesRequester
                             send(PlayerEvent.OnShowSourcesPanel)
@@ -1563,13 +1599,15 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     }
                     // Fit button: cycles the video resize mode (Fit / Fit
                     // Height / Cinema Zoom...), kept separate from fullscreen.
-                    BarIcon(Icons.Filled.AspectRatio, "Fit screen", tvBuild = tvBuild) { send(PlayerEvent.OnToggleAspectRatio) }
+                    if (shows(com.nuvio.tv.data.local.PlayerControl.ASPECT)) {
+                        BarIcon(Icons.Filled.AspectRatio, "Fit screen", tvBuild = tvBuild) { send(PlayerEvent.OnToggleAspectRatio) }
+                    }
                     // Fullscreen button (far right, like the reference):
                     // expands the windowed box to fill the whole screen.
                     if (!tvBuild) {
                         // PiP button (mobiletest flavor, master switch on):
                         // floats the playing video in a resizable PiP window.
-                        if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value) {
+                        if (isPipFlavorBuild && TouchUiBridge.pipEnabled.value && shows(com.nuvio.tv.data.local.PlayerControl.PICTURE_IN_PICTURE)) {
                             BarIcon(PipGlyph, "Picture-in-picture", tvBuild = tvBuild) {
                                 when (activity?.let { enterPipMode(it) }) {
                                     PipEntryResult.ENTERED, null -> Unit
@@ -1587,6 +1625,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         ) { onToggleFullscreen() }
                     }
                 }
+            }
+            }
             }
         }
         if (clipPopup != ClipPopup.None) {

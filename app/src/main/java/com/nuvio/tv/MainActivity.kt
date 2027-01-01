@@ -2199,6 +2199,7 @@ private fun LegacySidebarScaffold(
             if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && currentRoute == Screen.Home.route) {
                 // TV navigation is the top bar; there is no sidebar.
                 TvTopNavBar(
+                    onExitDown = { runCatching { contentFocusRequester.requestFocus() } },
                     drawerItems = drawerItems,
                     selectedDrawerRoute = selectedDrawerRoute,
                     drawerItemFocusRequesters = drawerItemFocusRequesters,
@@ -2886,6 +2887,7 @@ private fun ModernSidebarScaffold(
                 // TV navigation is the top bar (phone bottom-bar analog);
                 // there is no sidebar on TV in any layout.
                 TvTopNavBar(
+                    onExitDown = { runCatching { contentFocusRequester.requestFocus() } },
                     drawerItems = drawerItems,
                     selectedDrawerRoute = selectedDrawerRoute,
                     drawerItemFocusRequesters = drawerItemFocusRequesters,
