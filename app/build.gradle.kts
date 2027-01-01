@@ -512,10 +512,14 @@ android {
     }
 }
 
-// Robolectric's Android image, resolved by Gradle: its own downloader fails on CI.
-val robolectricAndroidAll: Configuration by configurations.creating { isTransitive = false }
+// Robolectric's Android images, resolved by Gradle: its own downloader fails on CI.
+// One detached configuration each, or Gradle keeps only the newest version.
 val robolectricJars = tasks.register<Sync>("robolectricJars") {
-    from(robolectricAndroidAll)
+    listOf("14-robolectric-10818077-i7", "15-robolectric-12650502-i7").forEach { version ->
+        from(configurations.detachedConfiguration(
+            dependencies.create("org.robolectric:android-all-instrumented:$version")
+        ).apply { isTransitive = false })
+    }
     into(layout.buildDirectory.dir("robolectric-jars"))
 }
 tasks.withType<Test>().configureEach {
@@ -832,8 +836,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.espresso.core)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
-    robolectricAndroidAll("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
-    robolectricAndroidAll("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(kotlin("test"))
