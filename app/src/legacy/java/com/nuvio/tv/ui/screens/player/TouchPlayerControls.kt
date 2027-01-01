@@ -173,6 +173,8 @@ private fun SeekCircleButton(
 
 /** Lets the player screen's Back handling close the on-screen TV controls. */
 class TvChromeHandle {
+    /** True while the TV controls are on screen. */
+    var shown by mutableStateOf(false)
     var dismiss: () -> Boolean = { false }
 }
 
@@ -519,7 +521,7 @@ private fun TouchSeekBar(
 }
 
 @Composable
-fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed: Boolean = false, isFullscreen: Boolean = false, onToggleFullscreen: () -> Unit = {}, offlineStallVisible: Boolean = false, tvRootFocusRequester: FocusRequester? = null, tvChrome: TvChromeHandle? = null, modifier: Modifier = Modifier.fillMaxSize()) {
+fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed: Boolean = false, isFullscreen: Boolean = false, onToggleFullscreen: () -> Unit = {}, offlineStallVisible: Boolean = false, tvRootFocusRequester: FocusRequester? = null, tvChrome: TvChromeHandle? = null, tvOverlayUp: Boolean = false, modifier: Modifier = Modifier.fillMaxSize()) {
     val state by viewModel.uiState.collectAsState()
     val timeline by viewModel.playbackTimeline.collectAsState()
     val view = LocalView.current
@@ -660,6 +662,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // The system back gesture closes the player (or a settings panel first);
     // in true fullscreen it exits fullscreen first, like the reference.
     androidx.activity.compose.BackHandler(enabled = !panelOpen) {
+        // TV boxes that report Back here (not as a key) follow the same order.
+        if (tvBuild && tvChrome?.dismiss?.invoke() == true) return@BackHandler
         if (clipPopup != ClipPopup.None) {
             clipPopup = ClipPopup.None
             return@BackHandler
@@ -783,11 +787,19 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             visible = false
         }
     }
+    // TV: a prompt over the video, or the subtitle delay bar, owns the remote.
+    LaunchedEffect(tvOverlayUp, state.showSubtitleDelayOverlay) {
+        if (tvBuild && (tvOverlayUp || state.showSubtitleDelayOverlay)) {
+            if (state.showSubtitleDelayOverlay) runCatching { rootFocusRequester.requestFocus() }
+            tvOpener = null
+            visible = false
+        }
+    }
     // TV builds: anchor focus on the root so remote keys always land here,
     // and move focus to play whenever the controls are shown by remote or
     // a settings panel closes.
     LaunchedEffect(Unit) {
-        if (tvBuild) runCatching { rootFocusRequester.requestFocus() }
+        if (tvBuild && !tvOverlayUp) runCatching { rootFocusRequester.requestFocus() }
     }
     LaunchedEffect(visible) {
         if (tvBuild && visible && showControlsForRemote) {
@@ -840,8 +852,19 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val locked = state.controlsLocked
     // TV locked player: park remote focus on the centre lock circle so an
     // OK-hold can run the same 3-2-1 unlock countdown as the touch hold.
+    var tvWasLocked by remember { mutableStateOf(false) }
     LaunchedEffect(locked) {
-        if (tvBuild && locked) runCatching { tvLockFocusRequester.requestFocusAfterFrames() }
+        if (!tvBuild) return@LaunchedEffect
+        if (locked) {
+            // The lock takes effect at once, not when the controls time out.
+            tvWasLocked = true
+            visible = false
+            runCatching { tvLockFocusRequester.requestFocusAfterFrames() }
+        } else if (tvWasLocked) {
+            // The lock circle is gone: give the remote back to the player.
+            tvWasLocked = false
+            runCatching { rootFocusRequester.requestFocus() }
+        }
     }
     val skipMs = state.skipButtonSeconds.coerceIn(5, 300) * 1000L
     val duration = timeline.duration
@@ -859,10 +882,11 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         delay(8000)
         tvSkipPillShown = false
     }
-    val tvSkipPill = tvBuild && !visible && !locked && tvSegment != null && tvSkipPillShown
+    val tvSkipPill = tvBuild && !visible && !locked && !tvOverlayUp && tvSegment != null && tvSkipPillShown
     var tvNextTabShown by remember { mutableStateOf(false) }
     // TV: Back closes what is on screen before it leaves the player.
     if (tvBuild && tvChrome != null) {
+        androidx.compose.runtime.SideEffect { tvChrome.shown = visible }
         androidx.compose.runtime.DisposableEffect(tvChrome) {
             tvChrome.dismiss = {
                 when {
@@ -879,7 +903,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     else -> false
                 }
             }
-            onDispose { tvChrome.dismiss = { false } }
+            onDispose {
+                tvChrome.dismiss = { false }
+                tvChrome.shown = false
+            }
         }
     }
     val accent = Color(0xFFFFC107) // player accent (matches reference seekbar yellow)
@@ -913,7 +940,9 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         // The release of an OK that already acted must not click
                         // whichever button took the focus meanwhile.
                         val freshPress = event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0
-                        if (tvSwallowSelectUp && isSelect && !freshPress) {
+                        if (isSelect && freshPress) {
+                            tvSwallowSelectUp = false
+                        } else if (isSelect && tvSwallowSelectUp) {
                             if (event.type == KeyEventType.KeyUp) tvSwallowSelectUp = false
                             return@onPreviewKeyEvent true
                         }
@@ -925,6 +954,18 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             event.type != KeyEventType.KeyDown -> false
                             event.key == Key.Back -> false
                             state.showSubtitleDelayOverlay -> false
+                            // Play/pause and wind keys bring the controls up so the
+                            // result can be seen; the player itself still acts on them.
+                            !visible && !locked && (event.key == Key.MediaPlayPause || event.key == Key.MediaPlay ||
+                                event.key == Key.MediaPause || event.key == Key.MediaFastForward ||
+                                event.key == Key.MediaRewind) -> {
+                                visible = true
+                                showControlsForRemote = true
+                                touches++
+                                false
+                            }
+                            // A held OK (e.g. still down after unlocking) acts once only.
+                            !visible && isSelect && !freshPress -> true
                             !visible -> {
                                 val isSideways = event.key == Key.DirectionLeft || event.key == Key.DirectionRight
                                 val isArrow = isSideways || event.key == Key.DirectionUp || event.key == Key.DirectionDown
@@ -1215,8 +1256,9 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     .background(if (tvBuild && backBtnFocused) Color.White else Color.Transparent)
                     .then(if (tvBuild && backBtnFocused) Modifier.border(2.dp, Color.Black, CircleShape) else Modifier)
                     .onFocusChanged { backBtnFocused = it.isFocused }
-                    .then(if (tvBuild) Modifier.tvKeyClick { back?.onBackPressed() } else Modifier)
-                    .clickable { back?.onBackPressed() },
+                    // On TV the arrow always leaves; the remote's Back closes layers first.
+                    .then(if (tvBuild) Modifier.tvKeyClick { onExit() } else Modifier)
+                    .clickable { if (tvBuild) onExit() else back?.onBackPressed() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Filled.ArrowBack, "Back", tint = if (tvBuild && backBtnFocused) Color.Black else Color.White, modifier = Modifier.size(26.dp))

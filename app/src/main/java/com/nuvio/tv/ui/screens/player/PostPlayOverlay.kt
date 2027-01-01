@@ -107,6 +107,15 @@ fun PostPlayOverlay(
             fadeOut(animationSpec = tween(160)),
         modifier = modifier,
     ) {
+        // TV: the card is already placed when the controls go away, so ask again then.
+        if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+            androidx.compose.runtime.LaunchedEffect(isAutoPlay, controlsVisible) {
+                if (isAutoPlay && !controlsVisible) {
+                    kotlinx.coroutines.delay(100)
+                    runCatching { nextEpisodeFocusRequester.requestFocus() }
+                }
+            }
+        }
         val onCardClick: () -> Unit = when {
             isAutoPlay && isAutoPlayPlayable -> onPlayNext
             mode is PostPlayMode.StillWatching -> onContinueStillWatching

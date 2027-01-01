@@ -1693,6 +1693,8 @@ fun PlayerScreen(
                 offlineStallVisible = showOfflineStallDialog,
                 tvRootFocusRequester = tvControlsFocusRequester,
                 tvChrome = tvChrome,
+                tvOverlayUp = shouldConfirmNextEpisodeOnEnd || postPlayRecommendationState.isVisible ||
+                    uiState.postPlayMode is PostPlayMode.StillWatching || showOfflineStallDialog,
                 windowed = touchWindowed,
                 isFullscreen = touchFullscreen,
                 onToggleFullscreen = { touchFullscreen = !touchFullscreen },
@@ -1933,10 +1935,11 @@ fun PlayerScreen(
         )
         PostPlayOverlay(
             mode = postPlayOverlayMode,
-            controlsVisible = uiState.showControls,
+            // TV: the next-episode card takes the remote whenever the TV controls are away.
+            controlsVisible = if (tvBuild) tvChrome.shown else uiState.showControls,
             blurUnwatchedEpisodes = uiState.blurUnwatchedEpisodes,
             nextEpisodeFocusRequester = nextEpisodeFocusRequester,
-            progressBarFocusRequester = if (uiState.showControls) progressBarFocusRequester else null,
+            progressBarFocusRequester = if (uiState.showControls && !tvBuild) progressBarFocusRequester else null,
             leftFocusRequester = if (skipButtonActuallyVisible) skipIntroFocusRequester else null,
             onPlayNext = { viewModel.onEvent(PlayerEvent.OnPlayNextEpisode) },
             onContinueStillWatching = { viewModel.onEvent(PlayerEvent.OnStillWatchingContinue) },
