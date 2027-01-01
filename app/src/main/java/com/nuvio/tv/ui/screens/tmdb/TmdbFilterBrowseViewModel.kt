@@ -11,6 +11,9 @@ import com.nuvio.tv.data.remote.api.TmdbApi
 import com.nuvio.tv.data.remote.api.TmdbDiscoverResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +27,24 @@ import javax.inject.Inject
 enum class TmdbFilterTab { MOVIE, ANIME, TV }
 
 enum class TmdbFilterSort { HOTTEST, LATEST, TOP_RATED, MOST_VOTED }
+
+/** The "South Indian" language choice: Tamil, Telugu, Malayalam, Kannada and Tulu. */
+internal const val SOUTH_INDIAN_LANGUAGES = "ta|te|ml|kn|tcy"
+
+/** TMDB is asked once per language, so one page of each is put back into the chosen order. */
+internal fun mergeByLanguage(
+    pages: List<List<TmdbDiscoverResult>>,
+    sort: TmdbFilterSort
+): List<TmdbDiscoverResult> {
+    if (pages.size == 1) return pages.first()
+    val all = pages.flatten().distinctBy { it.id }
+    return when (sort) {
+        TmdbFilterSort.HOTTEST -> all.sortedByDescending { it.popularity ?: 0.0 }
+        TmdbFilterSort.LATEST -> all.sortedByDescending { it.releaseDate ?: it.firstAirDate ?: "" }
+        TmdbFilterSort.TOP_RATED -> all.sortedByDescending { it.voteAverage ?: 0.0 }
+        TmdbFilterSort.MOST_VOTED -> all.sortedByDescending { it.voteCount ?: 0 }
+    }
+}
 
 data class TmdbFilterItem(
     val id: Int,
@@ -346,8 +367,14 @@ class TmdbFilterBrowseViewModel @Inject constructor(
         }
         val ratingGte = state.ratingMin.takeIf { it > 0f }?.toDouble()
         val ratingLte = state.ratingMax.takeIf { it < 10f }?.toDouble()
-        val voteCountGte = if (state.sort == TmdbFilterSort.TOP_RATED) 300 else null
-        val response = if (isMovie) {
+        // Regional titles rarely collect hundreds of votes: the worldwide bar would leave a handful.
+        val narrowed = originalLanguage != null || state.countryCode != null || state.hasStudioFilter
+        val voteCountGte = when {
+            state.sort != TmdbFilterSort.TOP_RATED -> null
+            narrowed -> REGIONAL_MIN_VOTES
+            else -> WORLDWIDE_MIN_VOTES
+        }
+        suspend fun discover(forLanguage: String?) = if (isMovie) {
             tmdbApi.discoverMovies(
                 apiKey = BuildConfig.TMDB_API_KEY,
                 language = language,
@@ -358,7 +385,7 @@ class TmdbFilterBrowseViewModel @Inject constructor(
                 withGenres = genreIds,
                 voteAverageGte = ratingGte,
                 voteAverageLte = ratingLte,
-                withOriginalLanguage = originalLanguage,
+                withOriginalLanguage = forLanguage,
                 withOriginCountry = state.countryCode,
                 year = state.year
             ).body()
@@ -374,16 +401,20 @@ class TmdbFilterBrowseViewModel @Inject constructor(
                 withGenres = genreIds,
                 voteAverageGte = ratingGte,
                 voteAverageLte = ratingLte,
-                withOriginalLanguage = originalLanguage,
+                withOriginalLanguage = forLanguage,
                 withOriginCountry = state.countryCode,
                 firstAirDateYear = state.year
             ).body()
         } ?: error("Empty TMDB discover response")
+        val responses = coroutineScope {
+            (originalLanguage?.split("|") ?: listOf(null)).map { async { discover(it) } }.awaitAll()
+        }
         val genreMap = state.genres
-        val items = response.results.orEmpty().mapNotNull { result ->
+        val items = mergeByLanguage(responses.map { it.results.orEmpty() }, state.sort).mapNotNull { result ->
             result.toFilterItem(isMovieTab = isMovie, genreMap = genreMap)
         }
-        val hasMore = (response.page ?: page) < (response.totalPages ?: page) && items.isNotEmpty()
+        val hasMore = items.isNotEmpty() &&
+            responses.any { (it.page ?: page) < (it.totalPages ?: page) }
         return items to hasMore
     }
 
@@ -417,5 +448,7 @@ class TmdbFilterBrowseViewModel @Inject constructor(
 
     private companion object {
         const val ANIME_GENRE_ID = 16
+        const val WORLDWIDE_MIN_VOTES = 300
+        const val REGIONAL_MIN_VOTES = 10
     }
 }

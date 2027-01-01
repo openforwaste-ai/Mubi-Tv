@@ -637,6 +637,7 @@ private fun TmdbMoreFiltersSheet(
             TmdbLanguageOption("en", "English", "en"),
             TmdbLanguageOption("fr", "French", "fr"),
             TmdbLanguageOption("hi", "Hindi", "hi"),
+            TmdbLanguageOption(SOUTH_INDIAN_LANGUAGES, "South Indian", SOUTH_INDIAN_LANGUAGES),
             TmdbLanguageOption("bn", "Bengali", "bn"),
             TmdbLanguageOption("ur", "Urdu", "ur"),
             TmdbLanguageOption("pa", "Punjabi", "pa"),
