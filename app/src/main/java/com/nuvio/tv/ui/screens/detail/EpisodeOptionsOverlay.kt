@@ -440,7 +440,6 @@ internal fun EpisodeOptionsOverlay(
                                             }
                                         }
                                     }
-                                    .focusable()
                                     .onFocusChanged { descriptionFocused = it.isFocused }
                                     .semantics { contentDescription = title }
                                     .onPreviewKeyEvent { event ->
@@ -472,6 +471,7 @@ internal fun EpisodeOptionsOverlay(
                                             else -> false
                                         }
                                     }
+                                    .focusable()
                             }
                         ),
                     verticalArrangement = if (isNoneStyle) {

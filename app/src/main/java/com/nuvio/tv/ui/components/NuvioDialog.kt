@@ -174,6 +174,7 @@ internal fun NuvioDialogWindow(
         Box(
             modifier = windowedOverlayModifier
                 .background(Color.Black.copy(alpha = 0.5f))
+                .tvRemoteSkips()
                 .clickable { onDismissRequest() }
         ) {
             Box(

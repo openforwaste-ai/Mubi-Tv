@@ -376,6 +376,7 @@ internal fun CatalogRowSection(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(NuvioTheme.colors.SurfaceVariant)
+                        .tvFocusOutline()
                         .clickable { latestOnSeeAll() }
                         .padding(horizontal = 16.dp, vertical = 7.dp)
                 ) {

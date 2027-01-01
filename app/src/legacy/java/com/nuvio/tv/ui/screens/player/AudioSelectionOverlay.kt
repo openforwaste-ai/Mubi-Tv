@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.tvFocusOutline
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -223,6 +224,7 @@ internal fun AudioSelectionOverlay(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .tvFocusOutline()
                                     .clickable { onHideAllAudioLanguages?.invoke() }
                                     .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -238,6 +240,7 @@ internal fun AudioSelectionOverlay(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .tvFocusOutline()
                                     .clickable { desiredHandler(label) }
                                     .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -963,7 +966,6 @@ private fun StepCard(
                     )
                 }
             )
-            .clickable(interactionSource = interactionSource, enabled = enabled) { onClick() }
             .focusRequester(focusRequester)
             .focusProperties {
                 canFocus = enabled
@@ -973,6 +975,7 @@ private fun StepCard(
                 downFocusRequester?.let { down = it }
             }
             .onFocusChanged { isFocused = it.isFocused }
+            .clickable(interactionSource = interactionSource, enabled = enabled) { onClick() }
     ) {
         Row(
             modifier = Modifier

@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.tvFocusOutline
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -310,6 +311,7 @@ private fun CastDetailView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .tvFocusOutline()
                 .clickable(onClick = onBack)
                 .semantics { role = Role.Button }
                 .padding(bottom = 28.dp),

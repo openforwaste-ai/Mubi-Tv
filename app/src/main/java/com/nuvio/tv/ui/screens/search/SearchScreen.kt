@@ -1281,7 +1281,6 @@ private fun RecentSearchesSection(
                             Modifier.fillMaxWidth()
                                 .aspectRatio(2f / 3f)
                                 .clip(RoundedCornerShape(NuvioTheme.radii.md))
-                                .focusable()
                                 .onFocusChanged { posterFocused = it.isFocused }
                                 .focusProperties {
                                     up = recentSearches.lastOrNull()?.let { removeFocusRequesters[it] } ?: clearHistoryFocusRequester

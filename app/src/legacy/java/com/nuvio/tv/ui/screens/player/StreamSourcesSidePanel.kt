@@ -5,6 +5,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.tvFocusOutline
 import com.nuvio.tv.core.player.playingReference
 import com.nuvio.tv.core.player.indexOfPlayingSource
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
@@ -480,6 +481,7 @@ internal fun StreamSourcesSidePanel(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(NuvioTheme.radii.md))
                                 .background(Color.White.copy(alpha = 0.12f))
+                                .tvFocusOutline()
                                 .clickable { sourceFilters = SourceListFilters() }
                                 .padding(horizontal = NuvioTheme.spacing.lg, vertical = NuvioTheme.spacing.md)
                         ) {

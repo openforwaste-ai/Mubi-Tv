@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.tvFocusOutline
 import androidx.compose.ui.graphics.graphicsLayer
 
 import com.nuvio.tv.ui.mobile.isTvFlavorBuild
@@ -358,6 +359,7 @@ internal fun SubtitleStyleSidePanel(
                         modifier = Modifier
                             .clip(RoundedCornerShape(NuvioTheme.radii.md))
                             .background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(NuvioTheme.radii.md))
+                            .tvFocusOutline()
                             .clickable { dispatchStyleEvent(PlayerEvent.OnResetSubtitleDefaults) }
                     ) {
                         Text(
@@ -457,8 +459,8 @@ private fun SubtitleStyleStepperButton(
                 scaleX = s
                 scaleY = s
             }
-            .clickable { onClick() }
-            .onFocusChanged { isFocused = it.isFocused },
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -511,14 +513,14 @@ private fun SubtitleStyleColorChip(
         modifier = Modifier
             .size(30.dp)
             .background(color, CircleShape)
-            .clickable { onClick() }
             .then(borderModifier)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
             .clearAndSetSemantics {
                 contentDescription = swatchLabel
                 role = Role.RadioButton
                 this.selected = isSelected
-            }
-            .onFocusChanged { isFocused = it.isFocused },
+            },
         contentAlignment = Alignment.Center
     ) {
         if (isSelected) {
@@ -553,12 +555,12 @@ private fun SubtitleStyleToggleButton(
                 scaleX = s
                 scaleY = s
             }
-            .clickable { onClick() }
             .onFocusChanged { isFocused = it.isFocused }
             .semantics {
                 role = Role.Switch
                 toggleableState = if (isEnabled) ToggleableState.On else ToggleableState.Off
             }
+            .clickable { onClick() }
     ) {
         Text(
             text = if (isEnabled) stringResource(R.string.subtitle_style_on) else stringResource(R.string.subtitle_style_off),

@@ -876,13 +876,13 @@ fun CommentOverlay(
                     .width(168.dp)
                     .padding(top = 6.dp, end = NuvioTheme.spacing.xs)
                     .focusRequester(primaryFocusRequester)
-                    .focusable()
                     // The node itself has no text: it is the Trakt wordmark plus the
                     // "click back to close" hint, so merge those two children into its name.
                     .semantics(mergeDescendants = true) { }
                     .focusProperties {
                         down = mainContentFocusRequester
-                    },
+                    }
+                    .focusable(),
                 horizontalAlignment = Alignment.Start,
                 verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs)
             ) {
@@ -983,7 +983,6 @@ private fun CommentOverlayContent(
                     .weight(1f)
                     .verticalScroll(commentScrollState)
                     .focusRequester(mainContentFocusRequester)
-                    .focusable()
                     // The scrollable body captures D-pad scrolling, so it needs the comment text
                     // as its name rather than being an unnamed focus stop.
                     .semantics { contentDescription = commentText }
@@ -1019,7 +1018,8 @@ private fun CommentOverlayContent(
                             }
                             else -> false
                         }
-                    },
+                    }
+                    .focusable(),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Text(

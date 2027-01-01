@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.tvFocusOutline
 import kotlin.math.roundToInt
 import com.nuvio.tv.ui.navigation.Screen
 import androidx.compose.foundation.background
@@ -277,6 +278,7 @@ private fun SidebarTabTile(
                 .background(if (isMoving) NuvioTheme.colors.Secondary else Color.Transparent, CircleShape)
                 .focusProperties { canFocus = true }
                 .tvKeyClick { if (isMoving) onConfirmMove() else onStartMove() }
+                .tvFocusOutline()
                 .clickable { if (isMoving) onConfirmMove() else onStartMove() }
                 .semantics {
                     role = Role.Button

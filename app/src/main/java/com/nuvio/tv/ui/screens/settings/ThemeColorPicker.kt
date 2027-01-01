@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.tvFocusOutline
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
@@ -98,13 +99,14 @@ internal fun ThemeColorPicker(
                     modifier = Modifier
                         .size(30.dp)
                         .background(Color(swatch or 0xFF000000.toInt()), CircleShape)
-                        .clickable { onColorChanged(swatch) }
                         .then(if (index == 0) Modifier.focusRequester(firstSwatchFocusRequester) else Modifier)
                         .semantics {
                             role = Role.RadioButton
                             this.selected = color == swatch
                             contentDescription = swatchDescription
                         }
+                        .tvFocusOutline()
+                        .clickable { onColorChanged(swatch) }
                 )
             }
         }

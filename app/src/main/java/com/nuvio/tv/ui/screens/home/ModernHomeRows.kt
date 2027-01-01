@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.home
 
+import com.nuvio.tv.ui.components.tvFocusOutline
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.view.KeyEvent as AndroidKeyEvent
@@ -1113,6 +1114,7 @@ internal fun ModernRowSection(
                                 .clip(RoundedCornerShape(NuvioTheme.radii.md))
                                 .background(NuvioTheme.colors.SurfaceVariant)
                                 .focusRequester(seeAllRequester)
+                                .tvFocusOutline()
                                 .clickable {
                                     onNavigateToCatalogSeeAll(
                                         seeAllCatalogId!!, seeAllAddonId!!, seeAllApiType!!

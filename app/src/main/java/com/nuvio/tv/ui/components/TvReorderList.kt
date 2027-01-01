@@ -1169,6 +1169,7 @@ private fun ReorderTouchButton(icon: ImageVector, onClick: () -> Unit) {
             .size(44.dp)
             .clip(CircleShape)
             .background(NuvioTheme.colors.BackgroundElevated)
+            .tvFocusOutline()
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

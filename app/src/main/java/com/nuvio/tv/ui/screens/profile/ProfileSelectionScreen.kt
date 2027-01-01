@@ -2697,7 +2697,6 @@ private fun OverlayButton(
                 shape = RoundedCornerShape(NuvioTheme.radii.md)
             )
             .onFocusChanged { isFocused = it.isFocused }
-            .focusable(enabled = enabled, interactionSource = interactionSource)
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
                 if (enabled && native.action == AndroidKeyEvent.ACTION_UP && isProfileSelectKey(native.keyCode)) {

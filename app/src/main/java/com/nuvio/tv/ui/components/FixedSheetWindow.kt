@@ -97,6 +97,7 @@ fun FixedSheetWindow(
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.10f))
                                 .tvKeyClick { onDismiss() }
+                                .tvFocusOutline(CircleShape)
                                 .clickable { onDismiss() }
                                 .semantics { contentDescription = "Close" },
                             contentAlignment = Alignment.Center

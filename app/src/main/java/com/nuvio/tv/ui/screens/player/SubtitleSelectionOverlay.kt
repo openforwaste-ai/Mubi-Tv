@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.tvFocusOutline
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.util.isRtlLayout
@@ -1633,7 +1634,6 @@ private fun StepperButton(
             .size(40.dp)
             .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(NuvioTheme.radii.md))
             .clip(RoundedCornerShape(NuvioTheme.radii.md))
-            .clickable { onClick() }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onPreviewKeyEvent { event ->
                 when (event.nativeKeyEvent.keyCode) {
@@ -1668,7 +1668,8 @@ private fun StepperButton(
                 if (it.isFocused && focusKey != null) {
                     onFocused?.invoke(focusKey)
                 }
-            },
+            }
+            .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -1704,7 +1705,6 @@ internal fun ToggleChip(
                 RoundedCornerShape(NuvioTheme.radii.md)
             )
             .clip(RoundedCornerShape(NuvioTheme.radii.md))
-            .clickable { onClick() }
             .then(if (focusRequester != null) {
             Modifier
                 .focusRequester(focusRequester)
@@ -1755,6 +1755,9 @@ internal fun ToggleChip(
                 }
                 .then(switchSemantics)
         })
+            // Last, so the focus modifiers above belong to this focus target.
+            .tvFocusOutline()
+            .clickable { onClick() }
     ) {
         Text(
             text = label,
@@ -1814,12 +1817,6 @@ private fun ColorChip(
         modifier = Modifier
             .size(NuvioTheme.spacing.xxl)
             .background(color, CircleShape)
-            .clickable(enabled = enabled) { onClick() }
-            .clearAndSetSemantics {
-                contentDescription = swatchLabel
-                role = Role.RadioButton
-                this.selected = isSelected
-            }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onPreviewKeyEvent { event ->
                 when (event.nativeKeyEvent.keyCode) {
@@ -1851,6 +1848,12 @@ private fun ColorChip(
                 if (it.isFocused && focusKey != null) {
                     onFocused?.invoke(focusKey)
                 }
+            }
+            .clickable(enabled = enabled) { onClick() }
+            .clearAndSetSemantics {
+                contentDescription = swatchLabel
+                role = Role.RadioButton
+                this.selected = isSelected
             }
     ) {}
 }

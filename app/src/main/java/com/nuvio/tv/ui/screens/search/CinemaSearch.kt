@@ -837,7 +837,6 @@ private fun LazyListScope.browse(
                             .background(Color(0xFF26262B))
                             .focusRequester(requester("poster:${entry.source}:${entry.id}"))
                             .onFocusChanged { posterFocused = it.isFocused }
-                            .focusable()
                             .clickable { act().onOpenPoster(entry) }
                             .then(
                                 if (posterFocused) {

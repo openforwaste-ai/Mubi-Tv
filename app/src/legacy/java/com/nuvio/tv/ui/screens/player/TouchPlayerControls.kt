@@ -928,7 +928,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 if (tvBuild) Modifier
                     .focusGroup()
                     .focusRequester(rootFocusRequester)
-                    .focusable()
                     .onFocusChanged { focusState ->
                         rootHasFocus = focusState.hasFocus
                         rootSelfFocused = focusState.isFocused
@@ -1020,6 +1019,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             else -> false
                         }
                     }
+                    .focusable()
                 else Modifier
             )
             .onGloballyPositioned { playerTopPx = it.positionInWindow().y }
@@ -1127,7 +1127,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         .then(
                             if (tvBuild) Modifier
                                 .focusRequester(tvLockFocusRequester)
-                                .focusable()
                                 .onFocusChanged { tvLockFocused = it.isFocused }
                                 .onPreviewKeyEvent { event ->
                                     // Remote hold-to-unlock: same 3-2-1 countdown
@@ -1157,6 +1156,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                         true
                                     }
                                 }
+                                .focusable()
                             else Modifier
                         )
                         // Hold the centre lock: 3-2-1 counts down inside
@@ -1442,7 +1442,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         modifier = Modifier.then(
                             if (tvBuild) Modifier
                                 .focusRequester(tvSeekRequester)
-                                .focusable()
                                 .onFocusChanged { seekBarFocused = it.isFocused }
                                 .onPreviewKeyEvent { event ->
                                     if (event.type != KeyEventType.KeyDown) {
@@ -1464,6 +1463,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                         else -> false
                                     }
                                 }
+                                .focusable()
                             else Modifier
                         )
                     )

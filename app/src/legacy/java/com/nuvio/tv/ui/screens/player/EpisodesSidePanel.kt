@@ -5,6 +5,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.tvFocusOutline
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
@@ -657,6 +658,7 @@ private fun EpisodesListView(
                         Box(
                             Modifier.clip(RoundedCornerShape(10.dp))
                                 .background(NuvioTheme.colors.SurfaceVariant)
+                                .tvFocusOutline()
                                 .clickable { sortNewestFirst = !sortNewestFirst }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
@@ -672,6 +674,7 @@ private fun EpisodesListView(
                                     if (sideGridMode) NuvioTheme.colors.SurfaceVariant
                                     else NuvioTheme.colors.SurfaceVariant.copy(alpha = 0.55f)
                                 )
+                                .tvFocusOutline()
                                 .clickable { sideGridMode = !sideGridMode },
                             contentAlignment = Alignment.Center
                         ) {
@@ -703,6 +706,7 @@ private fun EpisodesListView(
                                         if (isCurrent) NuvioTheme.colors.SurfaceVariant
                                         else NuvioTheme.colors.SurfaceVariant.copy(alpha = 0.55f)
                                     )
+                                    .tvFocusOutline()
                                     .clickable(enabled = !isCurrent) { onEpisodeSelected(episode) }
                                     .padding(vertical = 12.dp),
                                 contentAlignment = Alignment.Center

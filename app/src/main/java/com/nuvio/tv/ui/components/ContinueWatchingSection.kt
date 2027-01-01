@@ -928,6 +928,7 @@ fun ContinueWatchingCard(
                             .size(28.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.55f))
+                            .tvRemoteSkips()
                             .clickable { onLongPress() },
                         contentAlignment = Alignment.Center
                     ) {

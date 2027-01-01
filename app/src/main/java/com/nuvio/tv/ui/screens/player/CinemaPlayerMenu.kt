@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.tvRemoteSkips
 import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 
 import android.view.KeyEvent
@@ -338,6 +339,7 @@ private fun MenuLine(
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()
                     .width(40.dp)
+                    .tvRemoteSkips()
                     .clickable { onSide(-1, 0) },
                 contentAlignment = Alignment.Center
             ) {
@@ -348,6 +350,7 @@ private fun MenuLine(
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
                     .width(40.dp)
+                    .tvRemoteSkips()
                     .clickable { onSide(1, 0) },
                 contentAlignment = Alignment.Center
             ) {

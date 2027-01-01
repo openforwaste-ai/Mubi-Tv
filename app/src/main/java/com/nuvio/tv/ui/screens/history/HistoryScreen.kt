@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.history
 
+import com.nuvio.tv.ui.components.tvFocusOutline
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -125,6 +126,7 @@ fun HistoryScreen(
                         .size(48.dp)
                         .clip(RoundedCornerShape(50))
                         .then(if (isTvFlavorBuild) Modifier.tvKeyClick(enabled = canClear) { showClearConfirm = true } else Modifier)
+                        .tvFocusOutline()
                         .clickable(enabled = canClear) { showClearConfirm = true },
                     contentAlignment = Alignment.Center
                 ) {
@@ -365,6 +367,7 @@ private fun HistoryFilterChip(
                 }
             )
             .tvKeyClick { onClick() }
+            .tvFocusOutline(color = androidx.compose.ui.graphics.Color(0xFF4B5363))
             .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically

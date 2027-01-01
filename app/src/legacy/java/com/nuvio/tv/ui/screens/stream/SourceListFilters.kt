@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.stream
 
+import com.nuvio.tv.ui.components.tvFocusOutline
 import android.content.Context
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.background
@@ -414,6 +415,7 @@ private fun SourceFilterPlayButton(onClick: () -> Unit) {
             .size(28.dp)
             .clip(CircleShape)
             .background(Color.White)
+            .tvFocusOutline(color = androidx.compose.ui.graphics.Color(0xFF4B5363))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -434,6 +436,7 @@ private fun SourceFilterArrow(descending: Boolean, onClick: () -> Unit) {
             .size(28.dp)
             .clip(CircleShape)
             .background(Color.White)
+            .tvFocusOutline(color = androidx.compose.ui.graphics.Color(0xFF4B5363))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
