@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import androidx.compose.ui.platform.testTag
 import com.nuvio.tv.ui.components.tvFocusOutline
 import kotlin.math.roundToInt
 import com.nuvio.tv.ui.navigation.Screen
@@ -248,6 +249,7 @@ internal fun LayoutHomeContentSection(
  */
 @Composable
 private fun SidebarTabTile(
+    route: String,
     label: String,
     visible: Boolean,
     isMoving: Boolean,
@@ -273,6 +275,7 @@ private fun SidebarTabTile(
         val gripLabel = stringResource(R.string.cd_reorder)
         Box(
             Modifier
+                .testTag("nav_tab_grip_$route")
                 .size(40.dp)
                 .clip(CircleShape)
                 .background(if (isMoving) NuvioTheme.colors.Secondary else Color.Transparent, CircleShape)
@@ -299,17 +302,22 @@ private fun SidebarTabTile(
             color = if (visible) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary,
             modifier = Modifier.weight(1f)
         )
-        SidebarTabSwitch(checked = visible, enabled = toggleEnabled, onToggle = onToggle)
+        SidebarTabSwitch(
+            checked = visible,
+            enabled = toggleEnabled,
+            onToggle = onToggle,
+            modifier = Modifier.testTag("nav_tab_switch_$route")
+        )
     }
 }
 
 @Composable
-private fun SidebarTabSwitch(checked: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+private fun SidebarTabSwitch(checked: Boolean, enabled: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(50)
     val alpha = if (enabled) 1f else 0.4f
     Box(
-        Modifier
+        modifier
             .size(width = 48.dp, height = 28.dp)
             .clip(shape)
             .background(
@@ -484,6 +492,7 @@ internal fun LayoutSidebarSection(
     ) { (route, label), isMoving, onStartMove, onConfirmMove ->
         val tabVisible = route !in hiddenTabs
         SidebarTabTile(
+            route = route,
             label = label,
             visible = tabVisible,
             isMoving = isMoving,
