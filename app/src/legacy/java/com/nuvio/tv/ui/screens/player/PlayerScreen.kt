@@ -300,6 +300,8 @@ fun PlayerScreen(
         }
     }
     val containerFocusRequester = remember { FocusRequester() }
+    val tvChrome = remember { TvChromeHandle() }
+    var tvPlayerHasFocus by remember { mutableStateOf(false) }
     val tvControlsFocusRequester = remember { FocusRequester() }
     val playPauseFocusRequester = remember { FocusRequester() }
     val progressBarFocusRequester = remember { FocusRequester() }
@@ -470,7 +472,7 @@ fun PlayerScreen(
                 if (!cinemaStyle) viewModel.onEvent(PlayerEvent.OnShowMoreDialog)
             }
             hideControlsAfterStreamInfo = false
-        } else if (uiState.showPauseOverlay) {
+        } else if (uiState.showPauseOverlay && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
             viewModel.onEvent(PlayerEvent.OnDismissPauseOverlay)
         } else if (uiState.showMoreDialog) {
             // The Cinema controls put focus back on the button the menu came from.
@@ -515,7 +517,9 @@ fun PlayerScreen(
             // Safety net (TouchPlayerControls' BackHandler normally claims
             // back first): leave fullscreen, never exit the player from here.
             touchFullscreen = false
-        } else if (uiState.showControls) {
+        } else if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && tvChrome.dismiss()) {
+            // TV: the controls (or the skip offer) closed; the next Back leaves.
+        } else if (uiState.showControls && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
             viewModel.hideControls()
         } else {
             exitPlayer()
@@ -700,6 +704,13 @@ fun PlayerScreen(
         trackMenuWasOpen[0] = trackMenuOpen
         if (shouldConfirmNextEpisodeOnEnd || postPlayRecommendationState.isVisible) return@LaunchedEffect
         if (uiState.error != null) return@LaunchedEffect
+        // TV: the touch controls own the remote focus; only recover it if a closed
+        // overlay left nothing focused, never pull it off the button in use.
+        if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+            kotlinx.coroutines.delay(250)
+            if (!tvPlayerHasFocus) runCatching { containerFocusRequester.requestFocus() }
+            return@LaunchedEffect
+        }
         if (uiState.showPartyPanel) return@LaunchedEffect
         // The menu's own button takes focus back.
         if (leavingTrackMenu && uiState.showControls) return@LaunchedEffect
@@ -787,6 +798,7 @@ fun PlayerScreen(
             .then(if (transparentLetterbox) Modifier else Modifier.background(Color.Black))
             .focusRequester(containerFocusRequester)
             .onFocusChanged {
+                tvPlayerHasFocus = it.hasFocus
                 // TV: the remote is handled by the player controls. Focus parked on
                 // this container would leave every button deaf, so pass it on.
                 if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && it.isFocused) {
@@ -1011,7 +1023,7 @@ fun PlayerScreen(
                 }
 
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    if (uiState.showPauseOverlay) {
+                    if (uiState.showPauseOverlay && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
                         when (keyEvent.nativeKeyEvent.keyCode) {
                             KeyEvent.KEYCODE_DPAD_CENTER,
                             KeyEvent.KEYCODE_ENTER,
@@ -1680,6 +1692,7 @@ fun PlayerScreen(
                 onExit = { exitPlayer() },
                 offlineStallVisible = showOfflineStallDialog,
                 tvRootFocusRequester = tvControlsFocusRequester,
+                tvChrome = tvChrome,
                 windowed = touchWindowed,
                 isFullscreen = touchFullscreen,
                 onToggleFullscreen = { touchFullscreen = !touchFullscreen },

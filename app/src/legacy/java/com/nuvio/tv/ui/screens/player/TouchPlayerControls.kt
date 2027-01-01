@@ -171,6 +171,11 @@ private fun SeekCircleButton(
     }
 }
 
+/** Lets the player screen's Back handling close the on-screen TV controls. */
+class TvChromeHandle {
+    var dismiss: () -> Boolean = { false }
+}
+
 /** Round icon button with a dark translucent fill (transport side buttons). */
 @Composable
 private fun RoundIconButton(
@@ -514,7 +519,7 @@ private fun TouchSeekBar(
 }
 
 @Composable
-fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed: Boolean = false, isFullscreen: Boolean = false, onToggleFullscreen: () -> Unit = {}, offlineStallVisible: Boolean = false, tvRootFocusRequester: FocusRequester? = null, modifier: Modifier = Modifier.fillMaxSize()) {
+fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed: Boolean = false, isFullscreen: Boolean = false, onToggleFullscreen: () -> Unit = {}, offlineStallVisible: Boolean = false, tvRootFocusRequester: FocusRequester? = null, tvChrome: TvChromeHandle? = null, modifier: Modifier = Modifier.fillMaxSize()) {
     val state by viewModel.uiState.collectAsState()
     val timeline by viewModel.playbackTimeline.collectAsState()
     val view = LocalView.current
@@ -627,6 +632,17 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // 0 = idle (lock icon), 3/2/1 while held, then controls unlock.
     // Releasing early cancels back to the lock icon.
     var unlockRemaining by remember { mutableIntStateOf(0) }
+    // TV: the button that opened the current menu, so closing it returns there.
+    val tvSubtitlesRequester = remember { FocusRequester() }
+    val tvSpeedRequester = remember { FocusRequester() }
+    val tvAudioRequester = remember { FocusRequester() }
+    val tvSourcesRequester = remember { FocusRequester() }
+    val tvEpisodesRequester = remember { FocusRequester() }
+    val tvSeekRequester = remember { FocusRequester() }
+    var tvOpener by remember { mutableStateOf<FocusRequester?>(null) }
+    var tvFocusSeekBar by remember { mutableStateOf(false) }
+    var tvSwallowSelectUp by remember { mutableStateOf(false) }
+    var tvSkipPillShown by remember { mutableStateOf(false) }
     var tvLockFocused by remember { mutableStateOf(false) }
     var tvUnlockJob: kotlinx.coroutines.Job? by remember { mutableStateOf(null) }
     val unlockScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -776,12 +792,20 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     LaunchedEffect(visible) {
         if (tvBuild && visible && showControlsForRemote) {
             showControlsForRemote = false
-            playFocusRequester.requestFocusAfterFrames()
+            if (tvFocusSeekBar) tvSeekRequester.requestFocusAfterFrames()
+            else playFocusRequester.requestFocusAfterFrames()
+            tvFocusSeekBar = false
         }
     }
     LaunchedEffect(panelOpen) {
-        if (tvBuild && !panelOpen && visible && !rootChildFocused) {
-            playFocusRequester.requestFocusAfterFrames()
+        if (tvBuild && !panelOpen && visible) {
+            val opener = tvOpener
+            if (opener != null) {
+                tvOpener = null
+                opener.requestFocusAfterFrames()
+            } else if (!rootChildFocused) {
+                playFocusRequester.requestFocusAfterFrames()
+            }
         }
     }
     // TV focus containment: if focus ever leaves the player chrome while
@@ -827,6 +851,37 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
         timeline.currentPosition
     }
     val shownFraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    // TV: with the controls hidden, an intro/recap segment offers itself on screen.
+    val tvSegment = state.activeSkipInterval?.takeIf { !state.skipIntervalDismissed }
+    LaunchedEffect(tvSegment) {
+        if (!tvBuild || tvSegment == null) return@LaunchedEffect
+        tvSkipPillShown = true
+        delay(8000)
+        tvSkipPillShown = false
+    }
+    val tvSkipPill = tvBuild && !visible && !locked && tvSegment != null && tvSkipPillShown
+    var tvNextTabShown by remember { mutableStateOf(false) }
+    // TV: Back closes what is on screen before it leaves the player.
+    if (tvBuild && tvChrome != null) {
+        androidx.compose.runtime.DisposableEffect(tvChrome) {
+            tvChrome.dismiss = {
+                when {
+                    state.controlsLocked -> false
+                    visible -> {
+                        runCatching { rootFocusRequester.requestFocus() }
+                        visible = false
+                        true
+                    }
+                    tvSkipPillShown && state.activeSkipInterval != null && !state.skipIntervalDismissed -> {
+                        tvSkipPillShown = false
+                        true
+                    }
+                    else -> false
+                }
+            }
+            onDispose { tvChrome.dismiss = { false } }
+        }
+    }
     val accent = Color(0xFFFFC107) // player accent (matches reference seekbar yellow)
     val seriesTitle = state.contentName?.takeIf { it.isNotBlank() } ?: state.title
     val episodeLabelRaw = when {
@@ -854,6 +909,14 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         if (focusState.hasFocus) touches++
                     }
                     .onPreviewKeyEvent { event ->
+                        val isSelect = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
+                        // The release of an OK that already acted must not click
+                        // whichever button took the focus meanwhile.
+                        val freshPress = event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0
+                        if (tvSwallowSelectUp && isSelect && !freshPress) {
+                            if (event.type == KeyEventType.KeyUp) tvSwallowSelectUp = false
+                            return@onPreviewKeyEvent true
+                        }
                         // Any remote press while the chrome is up resets the
                         // auto-hide timer (arrow navigation alone must not
                         // let the controls vanish mid-browse).
@@ -863,18 +926,41 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             event.key == Key.Back -> false
                             state.showSubtitleDelayOverlay -> false
                             !visible -> {
-                                if (locked) {
-                                    // Locked on TV: stay locked and park focus
-                                    // on the centre lock circle (hold OK to
-                                    // run the unlock countdown).
-                                    runCatching { tvLockFocusRequester.requestFocus() }
+                                val isSideways = event.key == Key.DirectionLeft || event.key == Key.DirectionRight
+                                val isArrow = isSideways || event.key == Key.DirectionUp || event.key == Key.DirectionDown
+                                // Media, volume and other keys are not ours.
+                                if (!isSelect && !isArrow) {
+                                    false
                                 } else {
-                                    visible = true
-                                    showControlsForRemote = true
+                                    if (locked) {
+                                        // Locked on TV: stay locked and park focus
+                                        // on the centre lock circle (hold OK to
+                                        // run the unlock countdown).
+                                        runCatching { tvLockFocusRequester.requestFocus() }
+                                    } else if (isSelect && tvSkipPill) {
+                                        tvSwallowSelectUp = true
+                                        send(PlayerEvent.OnSkipIntro)
+                                    } else if (isSelect && tvNextTabShown) {
+                                        tvSwallowSelectUp = true
+                                        send(PlayerEvent.OnPlayNextEpisode)
+                                    } else {
+                                        if (isSelect) {
+                                            tvSwallowSelectUp = true
+                                            send(PlayerEvent.OnPlayPause)
+                                        } else if (isSideways && duration > 0) {
+                                            // Seek at once; further presses scrub the focused bar.
+                                            send(PlayerEvent.OnSeekBy(if (event.key == Key.DirectionLeft) -10_000L else 10_000L))
+                                            tvFocusSeekBar = true
+                                        }
+                                        visible = true
+                                        showControlsForRemote = true
+                                    }
+                                    touches++
+                                    true
                                 }
-                                touches++
-                                true
                             }
+                            // The seek bar is about to take the focus: keep held arrows off Play.
+                            tvFocusSeekBar && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight) -> true
                             // Focus fell back to the root itself (escaped past
                             // an edge control): arrows pull it back onto Play
                             // so the pointer never vanishes; OK toggles play.
@@ -985,6 +1071,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             controlsVisible = visible,
             episodeKey = state.nextEpisode?.videoId ?: state.currentVideoId,
             onClick = { send(PlayerEvent.OnPlayNextEpisode) },
+            onShownChange = { tvNextTabShown = it },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .displayCutoutPadding()
@@ -1081,6 +1168,24 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     }
                 }
             }
+            // TV: the intro/recap offer; OK takes it, Back closes it.
+            if (tvSkipPill && tvSegment != null) {
+                Row(
+                    Modifier.align(Alignment.BottomStart)
+                        .padding(start = 32.dp, bottom = 32.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Filled.SkipNext, null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                    Text(
+                        touchSkipLabel(tvSegment.type, state.activeSkipTargetsPostCredits),
+                        color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold
+                    )
+                }
+            }
             return@Box
         }
 
@@ -1159,9 +1264,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         .clip(CircleShape)
                         .background(if (tvBuild && episodesBtnFocused) Color.White else Color.Transparent)
                         .then(if (tvBuild && episodesBtnFocused) Modifier.border(2.dp, Color.Black, CircleShape) else Modifier)
+                        .focusRequester(tvEpisodesRequester)
                         .onFocusChanged { episodesBtnFocused = it.isFocused }
-                        .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnShowEpisodesPanel) } else Modifier)
-                        .clickable { send(PlayerEvent.OnShowEpisodesPanel) },
+                        .then(if (tvBuild) Modifier.tvKeyClick { tvOpener = tvEpisodesRequester; send(PlayerEvent.OnShowEpisodesPanel) } else Modifier)
+                        .clickable { tvOpener = tvEpisodesRequester; send(PlayerEvent.OnShowEpisodesPanel) },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.AutoMirrored.Filled.List, "Episodes", tint = if (tvBuild && episodesBtnFocused) Color.Black else Color.White, modifier = Modifier.size(26.dp))
@@ -1293,6 +1399,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         },
                         modifier = Modifier.then(
                             if (tvBuild) Modifier
+                                .focusRequester(tvSeekRequester)
                                 .focusable()
                                 .onFocusChanged { seekBarFocused = it.isFocused }
                                 .onPreviewKeyEvent { event ->
@@ -1370,7 +1477,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BarIcon(Icons.Filled.Subtitles, "Subtitles", tvBuild = tvBuild) {
+                    BarIcon(Icons.Filled.Subtitles, "Subtitles", modifier = Modifier.focusRequester(tvSubtitlesRequester), tvBuild = tvBuild) {
+                        tvOpener = tvSubtitlesRequester
                         if (tvBuild) send(PlayerEvent.OnShowSubtitleOverlay) else { clipSubPage = ClipSubPage.Root; clipPopup = ClipPopup.Subtitles }
                     }
                     // Playback speed chip: shows the current rate, opens the
@@ -1380,9 +1488,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             .clip(CircleShape)
                             .background(if (tvBuild && speedChipFocused) Color.White else Color.Transparent)
                             .then(if (tvBuild && speedChipFocused) Modifier.border(2.dp, Color.Black, CircleShape) else Modifier)
+                            .focusRequester(tvSpeedRequester)
                             .onFocusChanged { speedChipFocused = it.isFocused }
-                            .then(if (tvBuild) Modifier.tvKeyClick { send(PlayerEvent.OnShowSpeedDialog) } else Modifier)
-                            .clickable { send(PlayerEvent.OnShowSpeedDialog) },
+                            .then(if (tvBuild) Modifier.tvKeyClick { tvOpener = tvSpeedRequester; send(PlayerEvent.OnShowSpeedDialog) } else Modifier)
+                            .clickable { tvOpener = tvSpeedRequester; send(PlayerEvent.OnShowSpeedDialog) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -1394,7 +1503,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     }
                     // Audio-track symbol (not volume, not a gear): this
                     // button only opens the audio settings panel.
-                    BarIcon(Icons.Filled.Audiotrack, "Audio", tvBuild = tvBuild) {
+                    BarIcon(Icons.Filled.Audiotrack, "Audio", modifier = Modifier.focusRequester(tvAudioRequester), tvBuild = tvBuild) {
+                        tvOpener = tvAudioRequester
                         send(PlayerEvent.OnAudioPopupOpened)
                         if (tvBuild) send(PlayerEvent.OnShowAudioOverlay) else clipPopup = ClipPopup.Audio
                     }
@@ -1403,7 +1513,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     // from fullscreen too. Hidden in the windowed portrait
                     // player, where the source chips sit below the video.
                     if (!windowed) {
-                        BarIcon(Icons.Filled.Dns, "Sources", tvBuild = tvBuild) { send(PlayerEvent.OnShowSourcesPanel) }
+                        BarIcon(Icons.Filled.Dns, "Sources", modifier = Modifier.focusRequester(tvSourcesRequester), tvBuild = tvBuild) {
+                            tvOpener = tvSourcesRequester
+                            send(PlayerEvent.OnShowSourcesPanel)
+                        }
                     }
                     // Fit button: cycles the video resize mode (Fit / Fit
                     // Height / Cinema Zoom...), kept separate from fullscreen.

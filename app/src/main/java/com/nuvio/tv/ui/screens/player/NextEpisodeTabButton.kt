@@ -2,6 +2,8 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.tvKeyClick
+import androidx.compose.foundation.border
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.CinemaTokens
@@ -139,14 +141,25 @@ internal fun NextEpisodeTouchTab(
     controlsVisible: Boolean,
     episodeKey: String?,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onShownChange: (Boolean) -> Unit = {}
 ) {
     val shown = rememberNextEpisodeTabVisible(visible, controlsVisible, episodeKey)
+    androidx.compose.runtime.SideEffect { onShownChange(shown) }
     if (!shown) return
+    var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val tv = com.nuvio.tv.ui.mobile.isTvFlavorBuild
     Box(
         modifier
             .clip(RoundedCornerShape(10.dp))
             .background(Color.White.copy(alpha = 0.92f))
+            .then(
+                // With the controls hidden OK takes the offer, so it is outlined.
+                if (tv && (focused || !controlsVisible)) Modifier.border(3.dp, Color.Black, RoundedCornerShape(10.dp))
+                else Modifier
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .then(if (tv) Modifier.tvKeyClick(onClick = onClick) else Modifier)
             .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {

@@ -1898,7 +1898,14 @@ private fun LegacySidebarScaffold(
     // TV: the drawer never opens, so Back on a root route asks before exiting.
     BackHandler(enabled = com.nuvio.tv.ui.mobile.isTvFlavorBuild && currentRoute in rootRoutes && !showExitConfirmDialog) {
         if (currentRoute == Screen.Home.route) {
-            showExitConfirmDialog = true
+            // As on other TV apps: Back from the page goes to the menu first,
+            // and Back on the menu asks to exit.
+            val menu = TvNavFocusHub.topHomeRequester
+            if (TvNavFocusHub.topBarHasFocus || menu == null ||
+                !runCatching { menu.requestFocus() }.isSuccess
+            ) {
+                showExitConfirmDialog = true
+            }
         } else {
             navigateToDrawerRoute(navController, currentRoute, Screen.Home.route)
         }
