@@ -469,7 +469,7 @@ fun PlayerScreen(
                 viewModel.hideControls()
             } else if (uiState.showControls) {
                 restoreStreamInfoFocus = true
-                if (!cinemaStyle) viewModel.onEvent(PlayerEvent.OnShowMoreDialog)
+                if (!cinemaStyle && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) viewModel.onEvent(PlayerEvent.OnShowMoreDialog)
             }
             hideControlsAfterStreamInfo = false
         } else if (uiState.showPauseOverlay && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
@@ -739,6 +739,22 @@ fun PlayerScreen(
                 }
             }
             // If skip or next episode card is visible, their own LaunchedEffect will request focus
+        }
+    }
+
+    // TV: whatever layer just closed, never leave the remote with nothing focused.
+    if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+        val tvLayerOpen = uiState.showEpisodesPanel || uiState.showSourcesPanel || uiState.showPartyPanel ||
+            uiState.showChaptersPanel || uiState.showAudioOverlay || uiState.showSubtitleOverlay ||
+            uiState.showSubtitleStylePanel || uiState.showSpeedDialog || uiState.showDiscTitlesDialog ||
+            uiState.showSubtitleTimingDialog || uiState.showStreamInfoOverlay || uiState.showMoreDialog ||
+            shouldConfirmNextEpisodeOnEnd || postPlayRecommendationState.isVisible ||
+            uiState.postPlayMode is PostPlayMode.StillWatching || uiState.error != null
+        LaunchedEffect(tvPlayerHasFocus, tvLayerOpen) {
+            if (!tvPlayerHasFocus && !tvLayerOpen) {
+                kotlinx.coroutines.delay(400)
+                runCatching { containerFocusRequester.requestFocus() }
+            }
         }
     }
 
@@ -1161,7 +1177,7 @@ fun PlayerScreen(
                                 viewModel.onEvent(PlayerEvent.OnDismissStreamInfo)
                                 if (hideControlsAfterStreamInfo) {
                                     viewModel.hideControls()
-                                } else if (uiState.showControls) {
+                                } else if (uiState.showControls && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
                                     restoreStreamInfoFocus = true
                                     viewModel.onEvent(PlayerEvent.OnShowMoreDialog)
                                 }
@@ -1694,7 +1710,8 @@ fun PlayerScreen(
                 tvRootFocusRequester = tvControlsFocusRequester,
                 tvChrome = tvChrome,
                 tvOverlayUp = shouldConfirmNextEpisodeOnEnd || postPlayRecommendationState.isVisible ||
-                    uiState.postPlayMode is PostPlayMode.StillWatching || showOfflineStallDialog,
+                    uiState.postPlayMode is PostPlayMode.StillWatching || showOfflineStallDialog ||
+                    uiState.showStreamInfoOverlay,
                 windowed = touchWindowed,
                 isFullscreen = touchFullscreen,
                 onToggleFullscreen = { touchFullscreen = !touchFullscreen },
