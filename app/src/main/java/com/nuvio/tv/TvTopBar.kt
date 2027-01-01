@@ -79,8 +79,9 @@ private val TvTopBarHighlight = Color(0xFF4B5363).copy(alpha = 0.86f)
 
 /**
  * The TV main navigation, shown on Home only: a glossy frosted-white pill at
- * the top right with one symbol per destination. Nothing is highlighted until the
- * remote is on the bar; then the focused symbol is, and it opens out to its name. Left/Right loop round the ends and Down enters the page. Tabs
+ * the top right with one symbol per destination. As on the phone bottom bar, one
+ * item is highlighted and named: the current page, or the focused item while the
+ * remote is on the bar. Left/Right loop round the ends and Down enters the page. Tabs
  * follow the app's own order and the reorder/hide settings.
  */
 @Composable
@@ -128,6 +129,8 @@ internal fun TvTopNavBar(
     // Left on the first tab goes to the last, Right on the last to the first.
     // Up is swallowed (nothing above the bar) — Down is the only way out.
     val focusedIndex = remember { mutableIntStateOf(-1) }
+    // While the remote is on the bar, only the item it points at is highlighted.
+    var barHasFocus by remember { mutableStateOf(false) }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val backwardKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
     val forwardKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
@@ -159,6 +162,7 @@ internal fun TvTopNavBar(
                 pillShape
             )
             .border(1.dp, Color.White, pillShape)
+            .onFocusChanged { barHasFocus = it.hasFocus }
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) {
                     false
@@ -203,6 +207,7 @@ internal fun TvTopNavBar(
             TvTopNavItem(
                 item = item,
                 selected = selectedDrawerRoute == item.route,
+                barHasFocus = barHasFocus,
                 focusRequester = drawerItemFocusRequesters.getValue(item.route),
                 onFocused = {
                     focusedIndex.intValue = index
@@ -220,6 +225,7 @@ internal fun TvTopNavBar(
 private fun TvTopNavItem(
     item: DrawerItem,
     selected: Boolean,
+    barHasFocus: Boolean,
     focusRequester: FocusRequester,
     onFocused: () -> Unit = {},
     onClick: () -> Unit,
@@ -232,15 +238,17 @@ private fun TvTopNavItem(
         animationSpec = tween(durationMillis = 160),
         label = "tvTopNavItemScale"
     )
+    // Like the phone bottom bar, the current page stays highlighted and named.
+    val highlighted = focused || (selected && !barHasFocus)
     val pillColor by animateColorAsState(
-        targetValue = if (focused) TvTopBarHighlight else Color.Transparent,
+        targetValue = if (highlighted) TvTopBarHighlight else Color.Transparent,
         animationSpec = tween(durationMillis = 160),
         label = "tvTopNavPill"
     )
-    val contentColor = if (focused) Color.White else TvTopBarInk
+    val contentColor = if (highlighted) Color.White else TvTopBarInk
     val pillShape = RoundedCornerShape(50)
 
-    // Only the symbol is shown; the focused one opens out to its name.
+    // Only the symbol is shown; the highlighted one opens out to its name.
     Row(
         modifier = Modifier
             .graphicsLayer {
@@ -249,7 +257,7 @@ private fun TvTopNavItem(
             }
             .clip(pillShape)
             .background(pillColor, pillShape)
-            .then(if (focused) Modifier.border(1.dp, Color.White.copy(alpha = 0.55f), pillShape) else Modifier)
+            .then(if (highlighted) Modifier.border(1.dp, Color.White.copy(alpha = 0.55f), pillShape) else Modifier)
             .focusRequester(focusRequester)
             .focusProperties { canFocus = true }
             .onFocusChanged {
@@ -265,7 +273,7 @@ private fun TvTopNavItem(
                 this.selected = selected
             }
             .animateContentSize(tween(durationMillis = 160))
-            .padding(horizontal = (if (focused) 14.dp else 10.dp) * widthScale, vertical = 8.dp * heightScale),
+            .padding(horizontal = (if (highlighted) 14.dp else 10.dp) * widthScale, vertical = 8.dp * heightScale),
         verticalAlignment = Alignment.CenterVertically
     ) {
         DrawerItemIcon(
@@ -274,7 +282,7 @@ private fun TvTopNavItem(
             tint = contentColor,
             modifier = Modifier.size(20.dp * (1f + (widthScale.coerceIn(0.7f, 2.0f) - 1f) * 0.35f))
         )
-        if (focused) {
+        if (highlighted) {
             Spacer(Modifier.width(7.dp))
             Text(
                 text = item.label,
