@@ -74,11 +74,14 @@ internal object TvNavFocusHub {
 }
 
 private val TvTopBarInk = Color(0xFF16181C)
+/** The one highlight on the bar: smoked glass, cool like the frosted white under it. */
+private val TvTopBarHighlight = Color(0xFF4B5363).copy(alpha = 0.86f)
 
 /**
  * The TV main navigation, shown on Home only: a glossy frosted-white pill at
- * the top right with one symbol per destination. The focused symbol opens out
- * to its name, Left/Right loop round the ends and Down enters the page. Tabs
+ * the top right with one symbol per destination. The current page is highlighted
+ * until the remote moves onto the bar; then only the focused symbol is, and it
+ * opens out to its name. Left/Right loop round the ends and Down enters the page. Tabs
  * follow the app's own order and the reorder/hide settings.
  */
 @Composable
@@ -126,6 +129,8 @@ internal fun TvTopNavBar(
     // Left on the first tab goes to the last, Right on the last to the first.
     // Up is swallowed (nothing above the bar) — Down is the only way out.
     val focusedIndex = remember { mutableIntStateOf(-1) }
+    // While the remote is on the bar, only the item it points at is highlighted.
+    var barHasFocus by remember { mutableStateOf(false) }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val backwardKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
     val forwardKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
@@ -157,6 +162,7 @@ internal fun TvTopNavBar(
                 pillShape
             )
             .border(1.dp, Color.White, pillShape)
+            .onFocusChanged { barHasFocus = it.hasFocus }
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) {
                     false
@@ -201,6 +207,7 @@ internal fun TvTopNavBar(
             TvTopNavItem(
                 item = item,
                 selected = selectedDrawerRoute == item.route,
+                barHasFocus = barHasFocus,
                 focusRequester = drawerItemFocusRequesters.getValue(item.route),
                 onFocused = {
                     focusedIndex.intValue = index
@@ -218,6 +225,7 @@ internal fun TvTopNavBar(
 private fun TvTopNavItem(
     item: DrawerItem,
     selected: Boolean,
+    barHasFocus: Boolean,
     focusRequester: FocusRequester,
     onFocused: () -> Unit = {},
     onClick: () -> Unit,
@@ -230,16 +238,13 @@ private fun TvTopNavItem(
         animationSpec = tween(durationMillis = 160),
         label = "tvTopNavItemScale"
     )
+    val highlighted = focused || (selected && !barHasFocus)
     val pillColor by animateColorAsState(
-        targetValue = when {
-            focused -> TvTopBarInk
-            selected -> TvTopBarInk.copy(alpha = 0.14f)
-            else -> Color.Transparent
-        },
+        targetValue = if (highlighted) TvTopBarHighlight else Color.Transparent,
         animationSpec = tween(durationMillis = 160),
         label = "tvTopNavPill"
     )
-    val contentColor = if (focused) Color.White else TvTopBarInk
+    val contentColor = if (highlighted) Color.White else TvTopBarInk
     val pillShape = RoundedCornerShape(50)
 
     // Only the symbol is shown; the focused one opens out to its name.
@@ -251,6 +256,7 @@ private fun TvTopNavItem(
             }
             .clip(pillShape)
             .background(pillColor, pillShape)
+            .then(if (highlighted) Modifier.border(1.dp, Color.White.copy(alpha = 0.55f), pillShape) else Modifier)
             .focusRequester(focusRequester)
             .focusProperties { canFocus = true }
             .onFocusChanged {
