@@ -658,6 +658,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val panelOpen = state.showSubtitleOverlay || state.showAudioOverlay || state.showSourcesPanel ||
         state.showEpisodesPanel || state.showSubtitleStylePanel || state.showMoreDialog ||
         state.showSpeedDialog || state.showChaptersPanel || state.showPartyPanel ||
+        state.showDiscTitlesDialog ||
         state.showSubtitleTimingDialog
     // The system back gesture closes the player (or a settings panel first);
     // in true fullscreen it exits fullscreen first, like the reference.
@@ -987,7 +988,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                                         if (isSelect) {
                                             tvSwallowSelectUp = true
                                             send(PlayerEvent.OnPlayPause)
-                                        } else if (isSideways && duration > 0) {
+                                        } else if (isSideways && duration > 0 && !timeline.isLive) {
                                             // Seek at once; further presses scrub the focused bar.
                                             send(PlayerEvent.OnSeekBy(if (event.key == Key.DirectionLeft) -10_000L else 10_000L))
                                             tvFocusSeekBar = true
