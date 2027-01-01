@@ -47,6 +47,6 @@ class StreamRulesTest {
         assertEquals(1, indexOfPlayingSource(listOf(first, second), second))
         // The same name with another link is not marked as playing.
         assertEquals(-1, indexOfPlayingSource(listOf(first), second))
-        assertEquals(-1, indexOfPlayingSource(listOf(first), stream("720p")))
+        assertEquals(-1, indexOfPlayingSource(listOf(first), stream("720p", url = "https://host/c")))
     }
 }
