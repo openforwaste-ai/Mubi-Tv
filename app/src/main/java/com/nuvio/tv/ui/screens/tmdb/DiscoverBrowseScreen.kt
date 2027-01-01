@@ -77,8 +77,6 @@ import androidx.compose.material3.Text
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -131,16 +129,6 @@ fun DiscoverBrowseScreen(
     var liveTv by remember { mutableStateOf(false) }
     var studioMode by remember { mutableStateOf(false) }
     val typePillFocusRequester = remember { FocusRequester() }
-
-    // Opening a title keeps the sort, so coming back lands on the same list.
-    var openingTitle by remember { mutableStateOf(false) }
-    val activity = LocalContext.current as? android.app.Activity
-    DisposableEffect(Unit) {
-        onDispose {
-            // A rotation also disposes the page without leaving it.
-            if (!openingTitle && activity?.isChangingConfigurations != true) viewModel.resetSort()
-        }
-    }
 
     // See All presets (handed over by NavHost) + initial TV focus on the Type pill.
     LaunchedEffect(Unit) {
@@ -310,7 +298,6 @@ fun DiscoverBrowseScreen(
                     ) {
                         items(state.items, key = { it.detailId }) { item ->
                             TmdbFilterGridItem(item) { clicked ->
-                                openingTitle = true
                                 onNavigateToDetail(clicked.detailId, clicked.mediaType, "")
                             }
                         }
