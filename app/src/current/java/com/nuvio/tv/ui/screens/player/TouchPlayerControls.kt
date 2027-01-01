@@ -1384,20 +1384,14 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 }
                 Spacer(Modifier.height(10.dp))
                 seekBarRow()
-                // Bottom row: lock always holds the corner, previous / next
-                // episode sit beside it, times on the right.
+                // Bottom row: times on the left; previous / next episode, then
+                // the lock holding the right corner.
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (shows(com.nuvio.tv.data.local.PlayerControl.LOCK)) {
-                        BarIcon(
-                            if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                            if (locked) "Unlock controls" else "Lock controls",
-                        ) {
-                            viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
-                        }
-                    }
+                    Text("${clock(position)} / ${clock(duration)}", color = Color.White, fontSize = 13.sp)
+                    Spacer(Modifier.weight(1f))
                     if (showsPrevious) {
                         BarIcon(Icons.Filled.SkipPrevious, "Previous episode", enabled = hasPrevious) {
                             send(PlayerEvent.OnPreviousEpisode)
@@ -1408,8 +1402,14 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             send(PlayerEvent.OnNextEpisode)
                         }
                     }
-                    Spacer(Modifier.weight(1f))
-                    Text("${clock(position)} / ${clock(duration)}", color = Color.White, fontSize = 13.sp)
+                    if (shows(com.nuvio.tv.data.local.PlayerControl.LOCK)) {
+                        BarIcon(
+                            if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                            if (locked) "Unlock controls" else "Lock controls",
+                        ) {
+                            viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
+                        }
+                    }
                 }
             } else {
                 seekBarRow()

@@ -1516,36 +1516,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             ) {
             Row(
                 Modifier.fillMaxWidth(),
-                // TV mirrors the phone layout on the left: lock + settings
-                // cluster together instead of splitting to the far right.
-                horizontalArrangement = if (tvBuild) Arrangement.Start else Arrangement.SpaceBetween,
+                // Settings on the left; previous, next and lock on the right.
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Lock toggle (phone/tablet and TV alike). On TV the remote
-                // hold-to-unlock runs on the centre lock circle.
-                // Lock always holds the corner; previous / next episode sit beside it.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (shows(com.nuvio.tv.data.local.PlayerControl.LOCK)) {
-                        BarIcon(
-                            if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                            if (locked) "Unlock controls" else "Lock controls",
-                            tvBuild = tvBuild
-                        ) {
-                            // Lock toggle: local state drives tap blocking; persisted flag mirrors it.
-                            viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
-                        }
-                    }
-                    if (showsPrevious) {
-                        BarIcon(Icons.Filled.SkipPrevious, "Previous episode", enabled = hasPrevious, tvBuild = tvBuild) {
-                            send(PlayerEvent.OnPreviousEpisode)
-                        }
-                    }
-                    if (showsNext) {
-                        BarIcon(Icons.Filled.SkipNext, "Next episode", enabled = hasNext, tvBuild = tvBuild) {
-                            send(PlayerEvent.OnNextEpisode)
-                        }
-                    }
-                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1623,6 +1597,29 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             if (isFullscreen) "Exit fullscreen" else "Fullscreen",
                             tvBuild = tvBuild
                         ) { onToggleFullscreen() }
+                    }
+                }
+                // Previous / next episode, then the lock holding the corner.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (showsPrevious) {
+                        BarIcon(Icons.Filled.SkipPrevious, "Previous episode", enabled = hasPrevious, tvBuild = tvBuild) {
+                            send(PlayerEvent.OnPreviousEpisode)
+                        }
+                    }
+                    if (showsNext) {
+                        BarIcon(Icons.Filled.SkipNext, "Next episode", enabled = hasNext, tvBuild = tvBuild) {
+                            send(PlayerEvent.OnNextEpisode)
+                        }
+                    }
+                    if (shows(com.nuvio.tv.data.local.PlayerControl.LOCK)) {
+                        BarIcon(
+                            if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                            if (locked) "Unlock controls" else "Lock controls",
+                            tvBuild = tvBuild
+                        ) {
+                            // Lock toggle: local state drives tap blocking; persisted flag mirrors it.
+                            viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
+                        }
                     }
                 }
             }
