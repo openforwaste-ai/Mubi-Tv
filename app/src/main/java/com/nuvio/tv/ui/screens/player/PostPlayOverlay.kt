@@ -126,7 +126,7 @@ fun PostPlayOverlay(
             shape = CardDefaults.shape(shape = RoundedCornerShape(14.dp)),
             colors = CardDefaults.colors(
                 containerColor = Color(0xE3191919),
-                focusedContainerColor = Color(0xE3191919),
+                focusedContainerColor = PlayerFocusStyle.Fill,
             ),
             border = CardDefaults.border(
                 border = Border(
@@ -134,7 +134,7 @@ fun PostPlayOverlay(
                     shape = RoundedCornerShape(14.dp),
                 ),
                 focusedBorder = Border(
-                    border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                    border = PlayerFocusStyle.Stroke,
                     shape = RoundedCornerShape(14.dp),
                 ),
             ),
@@ -371,19 +371,19 @@ private fun PostPlayPillButton(
         shape = CardDefaults.shape(shape = CircleShape),
         colors = CardDefaults.colors(
             containerColor = Color.Transparent,
-            focusedContainerColor = if (tvBuild) Color.White else Color.White.copy(alpha = 0.15f),
+            focusedContainerColor = PlayerFocusStyle.Fill,
         ),
         border = CardDefaults.border(
             border = Border(
-                border = BorderStroke(NuvioTheme.spacing.hairline, Color.White.copy(alpha = 0.2f)),
+                border = BorderStroke(NuvioTheme.spacing.hairline, Color.Transparent),
                 shape = CircleShape,
             ),
             focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                border = PlayerFocusStyle.Stroke,
                 shape = CircleShape,
             ),
         ),
-        scale = CardDefaults.scale(focusedScale = if (tvBuild) 1.12f else 1f),
+        scale = CardDefaults.scale(focusedScale = 1f),
         modifier = modifier.focusRequester(focusRequester).onFocusChanged { pillFocused = it.isFocused },
     ) {
         Row(

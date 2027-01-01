@@ -72,7 +72,7 @@ internal enum class ClipPopup { None, Audio, Subtitles }
 
 internal enum class ClipSubPage { Root, Language, Appearance, Timing }
 
-private val ClipCardBg = Color(0xFF232327)
+private val ClipCardBg = PlayerFocusStyle.Panel
 private val ClipMuted = Color.White.copy(alpha = 0.55f)
 
 @Composable
@@ -94,6 +94,7 @@ internal fun ClipPopupScrim(
                 .heightIn(max = 560.dp)
                 .clip(RoundedCornerShape(24.dp))
                 .background(ClipCardBg)
+                .border(PlayerFocusStyle.EdgeWidth, PlayerFocusStyle.Edge, RoundedCornerShape(24.dp))
                 .clickable { /* absorb taps so the card never dismisses itself */ }
                 .padding(24.dp)
         ) {

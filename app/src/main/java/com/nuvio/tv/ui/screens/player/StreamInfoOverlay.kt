@@ -365,10 +365,10 @@ private fun StreamInfoHudButton(
             },
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
         colors = ButtonDefaults.colors(
-            containerColor = if (enabled) NuvioTheme.colors.Secondary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+            containerColor = if (enabled) PlayerFocusStyle.Selected else Color.Transparent,
             contentColor = if (enabled) Color.White else Color.White.copy(alpha = 0.7f),
-            focusedContainerColor = if (enabled) NuvioTheme.colors.Secondary else Color.White,
-            focusedContentColor = if (enabled) NuvioTheme.colors.OnSecondary else Color.Black
+            focusedContainerColor = PlayerFocusStyle.Fill,
+            focusedContentColor = Color.White
         ),
         shape = ButtonDefaults.shape(shape = RoundedCornerShape(NuvioTheme.radii.sm)),
         scale = ButtonDefaults.scale(focusedScale = 1.05f),
@@ -376,13 +376,13 @@ private fun StreamInfoHudButton(
             border = Border(
                 border = BorderStroke(
                     1.dp,
-                    if (enabled) NuvioTheme.colors.Secondary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f)
+                    Color.Transparent
                 ),
-                shape = RoundedCornerShape(NuvioTheme.radii.sm)
+                shape = PlayerFocusStyle.Pill
             ),
             focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                shape = RoundedCornerShape(NuvioTheme.radii.sm)
+                border = PlayerFocusStyle.Stroke,
+                shape = PlayerFocusStyle.Pill
             )
         )
     ) {
@@ -399,9 +399,9 @@ private fun StreamInfoHudButton(
                 .clip(CircleShape)
                 .background(
                     if (enabled) {
-                        if (isFocused) NuvioTheme.colors.OnSecondary else NuvioTheme.colors.FocusRing
+                        Color.White
                     } else {
-                        if (isFocused) Color.Black.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.4f)
+                        Color.White.copy(alpha = 0.4f)
                     }
                 )
         )

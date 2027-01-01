@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.screens.player.PlayerFocusStyle
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import androidx.compose.ui.graphics.Color
 import com.nuvio.tv.ui.theme.CinemaTokens
@@ -42,7 +43,10 @@ fun RefreshFilterChip(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val cinema = LocalCinemaStyle.current
-    val contentColor = if (isFocused) {
+    val player = LocalPlayerChrome.current
+    val contentColor = if (player) {
+        Color.White
+    } else if (isFocused) {
         NuvioTheme.colors.OnSecondary
     } else {
         NuvioTheme.colors.TextSecondary
@@ -92,12 +96,14 @@ fun RefreshFilterChip(
             onFocusChanged(it.isFocused)
         },
         colors = FilterChipDefaults.colors(
-            containerColor = (if (cinema) CinemaTokens.GlassFill else NuvioTheme.colors.BackgroundCard),
-            focusedContainerColor = NuvioTheme.colors.Secondary,
+            containerColor = if (player) Color.Transparent else if (cinema) CinemaTokens.GlassFill else NuvioTheme.colors.BackgroundCard,
+            focusedContainerColor = if (player) PlayerFocusStyle.Fill else NuvioTheme.colors.Secondary,
             contentColor = contentColor,
             focusedContentColor = contentColor
         ),
-        border = FilterChipDefaults.border(
+        border = if (player) FilterChipDefaults.border(
+            focusedBorder = Border(PlayerFocusStyle.Stroke, shape = PlayerFocusStyle.Pill)
+        ) else FilterChipDefaults.border(
             border = Border(
                 border = if (cinema) cinemaGlassBorder(RoundedCornerShape(20.dp)).border else BorderStroke(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border),
                 shape = RoundedCornerShape(20.dp)
@@ -107,7 +113,7 @@ fun RefreshFilterChip(
                 shape = RoundedCornerShape(20.dp)
             )
         ),
-        scale = FilterChipDefaults.scale(focusedScale = if (cinema) CinemaTokens.BUTTON_FOCUS_SCALE else 1.1f),
+        scale = FilterChipDefaults.scale(focusedScale = if (player) 1f else if (cinema) CinemaTokens.BUTTON_FOCUS_SCALE else 1.1f),
         shape = FilterChipDefaults.shape(shape = RoundedCornerShape(20.dp))
     ) {
         Icon(

@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.screens.player.PlayerFocusStyle
 import androidx.compose.ui.graphics.Color
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
@@ -80,8 +81,10 @@ fun SourceStatusFilterChip(
         shakeOffsetPx.animateTo(0f, tween(140, easing = FastOutSlowInEasing))
     }
 
+    val player = LocalPlayerChrome.current
     val textColor = when {
         isError -> NuvioTheme.colors.Error
+        player -> Color.White
         cinema && isFocused -> CinemaTokens.TextOnLight
         cinema && isSelected -> Color.White
         isFocused || isSelected -> NuvioTheme.colors.OnSecondary
@@ -103,47 +106,67 @@ fun SourceStatusFilterChip(
                     onFocusSelect?.invoke()
                 }
             },
-        colors = FilterChipDefaults.colors(
-            containerColor = if (shouldUseNormalColors) (if (cinema) CinemaTokens.GlassFill else NuvioTheme.colors.BackgroundCard) else NuvioTheme.colors.Error.copy(alpha = 0.05f),
-            focusedContainerColor = if (shouldUseNormalColors) (if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary) else NuvioTheme.colors.Error.copy(alpha = 0.08f),
-            selectedContainerColor = if (shouldUseNormalColors) (if (cinema) CinemaTokens.GlassFillStrong else NuvioTheme.colors.Secondary) else NuvioTheme.colors.Error.copy(alpha = 0.07f),
-            focusedSelectedContainerColor = if (shouldUseNormalColors) (if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary) else NuvioTheme.colors.Error.copy(alpha = 0.09f),
-            contentColor = textColor,
-            focusedContentColor = textColor,
-            selectedContentColor = textColor,
-            focusedSelectedContentColor = textColor
-        ),
-        border = FilterChipDefaults.border(
-            border = Border(
-                border = if (cinema && !isError) cinemaGlassBorder(RoundedCornerShape(20.dp)).border else BorderStroke(NuvioTheme.spacing.hairline, if (isError) NuvioTheme.colors.Error.copy(alpha = 0.7f) else NuvioTheme.colors.Border),
-                shape = RoundedCornerShape(20.dp)
-            ),
-            focusedBorder = Border(
-                border = if (isError) {
-                    BorderStroke(NuvioTheme.spacing.xxs, NuvioTheme.colors.Error.copy(alpha = 0.8f))
-                } else if (cinema) {
-                    BorderStroke(0.dp, Color.Transparent)
-                } else {
-                    NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
-                },
-                shape = RoundedCornerShape(20.dp)
-            ),
-            selectedBorder = Border(
-                border = BorderStroke(NuvioTheme.spacing.hairline, if (isError) NuvioTheme.colors.Error.copy(alpha = 0.75f) else if (cinema) Color.Transparent else NuvioTheme.colors.Primary),
-                shape = RoundedCornerShape(20.dp)
-            ),
-            focusedSelectedBorder = Border(
-                border = if (isError) {
-                    BorderStroke(NuvioTheme.spacing.xxs, NuvioTheme.colors.Error.copy(alpha = 0.8f))
-                } else if (cinema) {
-                    BorderStroke(0.dp, Color.Transparent)
-                } else {
-                    NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
-                },
-                shape = RoundedCornerShape(20.dp)
+        colors = if (player) {
+            FilterChipDefaults.colors(
+                containerColor = Color.Transparent,
+                focusedContainerColor = PlayerFocusStyle.Fill,
+                selectedContainerColor = PlayerFocusStyle.Selected,
+                focusedSelectedContainerColor = PlayerFocusStyle.Fill,
+                contentColor = textColor,
+                focusedContentColor = textColor,
+                selectedContentColor = textColor,
+                focusedSelectedContentColor = textColor
             )
-        ),
-        scale = FilterChipDefaults.scale(focusedScale = if (cinema) CinemaTokens.BUTTON_FOCUS_SCALE else 1.1f),
+        } else {
+            FilterChipDefaults.colors(
+                containerColor = if (shouldUseNormalColors) (if (cinema) CinemaTokens.GlassFill else NuvioTheme.colors.BackgroundCard) else NuvioTheme.colors.Error.copy(alpha = 0.05f),
+                focusedContainerColor = if (shouldUseNormalColors) (if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary) else NuvioTheme.colors.Error.copy(alpha = 0.08f),
+                selectedContainerColor = if (shouldUseNormalColors) (if (cinema) CinemaTokens.GlassFillStrong else NuvioTheme.colors.Secondary) else NuvioTheme.colors.Error.copy(alpha = 0.07f),
+                focusedSelectedContainerColor = if (shouldUseNormalColors) (if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary) else NuvioTheme.colors.Error.copy(alpha = 0.09f),
+                contentColor = textColor,
+                focusedContentColor = textColor,
+                selectedContentColor = textColor,
+                focusedSelectedContentColor = textColor
+            )
+        },
+        border = if (player) {
+            FilterChipDefaults.border(
+                focusedBorder = Border(PlayerFocusStyle.Stroke, shape = PlayerFocusStyle.Pill),
+                focusedSelectedBorder = Border(PlayerFocusStyle.Stroke, shape = PlayerFocusStyle.Pill)
+            )
+        } else {
+            FilterChipDefaults.border(
+                border = Border(
+                    border = if (cinema && !isError) cinemaGlassBorder(RoundedCornerShape(20.dp)).border else BorderStroke(NuvioTheme.spacing.hairline, if (isError) NuvioTheme.colors.Error.copy(alpha = 0.7f) else NuvioTheme.colors.Border),
+                    shape = RoundedCornerShape(20.dp)
+                ),
+                focusedBorder = Border(
+                    border = if (isError) {
+                        BorderStroke(NuvioTheme.spacing.xxs, NuvioTheme.colors.Error.copy(alpha = 0.8f))
+                    } else if (cinema) {
+                        BorderStroke(0.dp, Color.Transparent)
+                    } else {
+                        NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
+                    },
+                    shape = RoundedCornerShape(20.dp)
+                ),
+                selectedBorder = Border(
+                    border = BorderStroke(NuvioTheme.spacing.hairline, if (isError) NuvioTheme.colors.Error.copy(alpha = 0.75f) else if (cinema) Color.Transparent else NuvioTheme.colors.Primary),
+                    shape = RoundedCornerShape(20.dp)
+                ),
+                focusedSelectedBorder = Border(
+                    border = if (isError) {
+                        BorderStroke(NuvioTheme.spacing.xxs, NuvioTheme.colors.Error.copy(alpha = 0.8f))
+                    } else if (cinema) {
+                        BorderStroke(0.dp, Color.Transparent)
+                    } else {
+                        NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
+                    },
+                    shape = RoundedCornerShape(20.dp)
+                )
+            )
+        },
+        scale = FilterChipDefaults.scale(focusedScale = if (player) 1f else if (cinema) CinemaTokens.BUTTON_FOCUS_SCALE else 1.1f),
         shape = FilterChipDefaults.shape(shape = RoundedCornerShape(20.dp))
     ) {
         Text(

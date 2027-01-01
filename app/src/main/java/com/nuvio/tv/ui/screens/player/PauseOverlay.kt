@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import androidx.tv.material3.Border
 import com.nuvio.tv.ui.components.tvFocusOutline
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
@@ -282,11 +283,12 @@ private fun CastChip(
 ) {
     Card(
         onClick = onClick,
+        border = CardDefaults.border(focusedBorder = Border(PlayerFocusStyle.Stroke)),
         colors = CardDefaults.colors(
-            containerColor = Color.White.copy(alpha = 0.1f),
-            focusedContainerColor = Color.White.copy(alpha = 0.18f)
+            containerColor = Color.Transparent,
+            focusedContainerColor = PlayerFocusStyle.Fill
         ),
-        shape = CardDefaults.shape(shape = RoundedCornerShape(NuvioTheme.radii.md))
+        shape = CardDefaults.shape(shape = PlayerFocusStyle.Pill)
     ) {
         Text(
             text = member.name,

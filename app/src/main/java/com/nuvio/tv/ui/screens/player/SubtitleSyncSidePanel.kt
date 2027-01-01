@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import androidx.compose.ui.graphics.Color
 import com.nuvio.tv.ui.components.overVideoPanel
 import android.view.KeyEvent
 import androidx.compose.foundation.background
@@ -163,12 +164,12 @@ private fun SubtitleSyncActionItem(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.colors(
-            containerColor = NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = NuvioTheme.colors.FocusBackground
+            containerColor = Color.Transparent,
+            focusedContainerColor = PlayerFocusStyle.Fill
         ),
         border = CardDefaults.border(
             focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                border = PlayerFocusStyle.Stroke,
                 shape = RoundedCornerShape(NuvioTheme.radii.xl)
             )
         ),

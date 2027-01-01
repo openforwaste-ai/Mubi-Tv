@@ -495,10 +495,10 @@ data class PlayerSettings(
         const val MIN_SOURCE_FALLBACK_MAX_SOURCES = 1
         const val MAX_SOURCE_FALLBACK_MAX_SOURCES = 10
         /** How long a source may take to start before falling back treats it as failed, in seconds. */
-        const val DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS = 20
-        const val MIN_SOURCE_STARTUP_TIMEOUT_SECONDS = 5
-        const val MAX_SOURCE_STARTUP_TIMEOUT_SECONDS = 45
-        const val SOURCE_STARTUP_TIMEOUT_SECONDS_STEP = 5
+        const val DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS = 60
+        const val MIN_SOURCE_STARTUP_TIMEOUT_SECONDS = 45
+        const val MAX_SOURCE_STARTUP_TIMEOUT_SECONDS = 180
+        const val SOURCE_STARTUP_TIMEOUT_SECONDS_STEP = 15
         const val DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD = 3
         const val MIN_STILL_WATCHING_EPISODE_THRESHOLD = 2
         const val MAX_STILL_WATCHING_EPISODE_THRESHOLD = 6

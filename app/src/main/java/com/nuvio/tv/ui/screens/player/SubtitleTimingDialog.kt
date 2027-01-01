@@ -170,10 +170,11 @@ private fun SyncPromptPanel(
             modifier = Modifier
                 .focusRequester(focusRequester),
             colors = CardDefaults.colors(
-                containerColor = Color.White.copy(alpha = 0.14f),
-                focusedContainerColor = Color.White.copy(alpha = 0.26f)
+                containerColor = Color.Transparent,
+                focusedContainerColor = PlayerFocusStyle.Fill
             ),
-            shape = CardDefaults.shape(RoundedCornerShape(14.dp))
+            border = CardDefaults.border(focusedBorder = Border(PlayerFocusStyle.Stroke)),
+            shape = CardDefaults.shape(PlayerFocusStyle.Pill)
         ) {
             Text(
                 text = stringResource(R.string.subtitle_timing_sync_button),
@@ -338,8 +339,8 @@ private fun CueRow(
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val focusedContainer = MaterialTheme.colorScheme.secondary.copy(alpha = 0.9f)
-    val focusedTextColor = MaterialTheme.colorScheme.onSecondary
+    val focusedContainer = PlayerFocusStyle.Fill
+    val focusedTextColor = Color.White
 
     Card(
         onClick = onClick,
@@ -355,15 +356,15 @@ private fun CueRow(
             },
             focusedContainerColor = focusedContainer
         ),
-        shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
+        shape = CardDefaults.shape(PlayerFocusStyle.Pill),
         border = CardDefaults.border(
             border = Border(
                 border = BorderStroke(NuvioTheme.spacing.hairline, Color.Transparent),
-                shape = RoundedCornerShape(NuvioTheme.radii.md)
+                shape = PlayerFocusStyle.Pill
             ),
             focusedBorder = Border(
-                border = BorderStroke(NuvioTheme.spacing.hairline, Color.Transparent),
-                shape = RoundedCornerShape(NuvioTheme.radii.md)
+                border = PlayerFocusStyle.Stroke,
+                shape = PlayerFocusStyle.Pill
             )
         ),
         scale = CardDefaults.scale(focusedScale = 1.015f, pressedScale = 1f)

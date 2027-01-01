@@ -119,11 +119,11 @@ internal fun StreamItem(
         colors = CardDefaults.colors(
             containerColor = if (cinema) {
                 if (isCurrentStream) CinemaTokens.GlassFillStrong else Color.Transparent
-            } else NuvioTheme.colors.BackgroundElevated,
-            focusedContainerColor = if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.BackgroundElevated
+            } else Color.Transparent,
+            focusedContainerColor = PlayerFocusStyle.Fill
         ),
         shape = CardDefaults.shape(shape = RoundedCornerShape(if (cinema) 18.dp else NuvioTheme.radii.md)),
-        border = if (cinema) CardDefaults.border(border = Border.None, focusedBorder = Border.None) else CardDefaults.border(
+        border = CardDefaults.border(
             border = Border(
                 border = BorderStroke(
                     NuvioTheme.spacing.hairline,
@@ -132,7 +132,7 @@ internal fun StreamItem(
                 shape = RoundedCornerShape(NuvioTheme.radii.md)
             ),
             focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                border = PlayerFocusStyle.Stroke,
                 shape = RoundedCornerShape(NuvioTheme.radii.md)
             )
         ),
@@ -170,7 +170,7 @@ internal fun StreamItem(
                                 textDirection = streamName.contentTextDirection()
                             ),
                             modifier = Modifier.weight(1f, fill = false),
-                            color = if (darkInk) CinemaTokens.TextOnLight else NuvioTheme.colors.TextPrimary
+                            color = if (darkInk) Color.White else NuvioTheme.colors.TextPrimary
                         )
 
                         if (isCurrentStream) {
@@ -183,7 +183,7 @@ internal fun StreamItem(
                                 Text(
                                     text = stringResource(R.string.sources_playing),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (darkInk) CinemaTokens.TextOnLight else NuvioTheme.colors.Primary
+                                    color = if (darkInk) Color.White else NuvioTheme.colors.Primary
                                 )
                             }
                         }
@@ -198,7 +198,7 @@ internal fun StreamItem(
                             style = MaterialTheme.typography.bodySmall.copy(
                                 textDirection = description.contentTextDirection()
                             ),
-                            color = if (darkInk) CinemaTokens.TextOnLight.copy(alpha = 0.78f) else NuvioTheme.extendedColors.textSecondary
+                            color = if (darkInk) Color.White.copy(alpha = 0.78f) else NuvioTheme.extendedColors.textSecondary
                         )
                     }
                 }
@@ -237,7 +237,7 @@ internal fun StreamItem(
                         style = MaterialTheme.typography.labelSmall.copy(
                             textDirection = stream.addonName.contentTextDirection()
                         ),
-                        color = if (darkInk) CinemaTokens.TextOnLight.copy(alpha = 0.65f) else NuvioTheme.extendedColors.textTertiary,
+                        color = if (darkInk) Color.White.copy(alpha = 0.65f) else NuvioTheme.extendedColors.textTertiary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

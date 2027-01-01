@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Forward10
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -135,13 +137,10 @@ private fun wallClockEndsIn(remainingMs: Long, speed: Float): String {
     return "Ends at " + SimpleDateFormat("h:mm a", Locale.US).format(cal.time)
 }
 
-/**
- * Circular seek button flanking play/pause (AniLife placement): jumps by the
- * configured skip length, label shows the current value (e.g. "-30s").
- */
+/** The 10-second jump either side of play/pause: just the glyph; on TV, ringed while focused. */
 @Composable
 private fun SeekCircleButton(
-    label: String,
+    forward: Boolean,
     compact: Boolean,
     onClick: () -> Unit
 ) {
@@ -151,23 +150,24 @@ private fun SeekCircleButton(
         Modifier
             .size((if (compact) 48.dp else 56.dp) * controlsScale)
             .clip(CircleShape)
-            .background(Color(0xCC000000))
-            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White, fontSize = (if (compact) 11.sp else 13.sp) * iconScale, fontWeight = FontWeight.SemiBold)
+        Icon(
+            if (forward) Icons.Filled.Forward10 else Icons.Filled.Replay10,
+            if (forward) "Forward 10 seconds" else "Back 10 seconds",
+            tint = Color.White,
+            modifier = Modifier.size((if (compact) 28.dp else 34.dp) * iconScale)
+        )
     }
 }
 
-/** Large outlined play/pause (the reference center button): white ring, dark fill. */
+/** Play / pause: just the glyph; on TV, ringed while focused. */
 @Composable
 private fun BigPlayPause(playing: Boolean, buttonSize: androidx.compose.ui.unit.Dp = 84.dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier.size(buttonSize)
             .clip(CircleShape)
-            .background(Color(0x99000000))
-            .border(2.dp, Color.White, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -195,7 +195,8 @@ private fun PlayerCastDetailsDialog(state: PlayerUiState, onDismiss: () -> Unit)
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFF17171B))
+                .background(PlayerFocusStyle.Panel)
+                .border(PlayerFocusStyle.EdgeWidth, PlayerFocusStyle.Edge, RoundedCornerShape(20.dp))
                 .padding(20.dp)
                 .verticalScroll(rememberScrollState())
         ) {
@@ -234,7 +235,7 @@ private fun PlayerCastDetailsDialog(state: PlayerUiState, onDismiss: () -> Unit)
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            Modifier.size(52.dp).clip(CircleShape).background(Color(0xFF2A2A2E)),
+                            Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)),
                             contentAlignment = Alignment.Center
                         ) {
                             val photo = member.photo?.takeIf { it.isNotBlank() }
@@ -345,9 +346,7 @@ private fun ClipBarButton(
 private fun TimePill(text: String, emphasis: Float = 1f) {
     Box(
         Modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color(0xB3000000))
-            .padding(horizontal = 12.dp, vertical = 5.dp)
+            .padding(horizontal = 4.dp, vertical = 5.dp)
     ) {
         Text(
             text,
@@ -659,7 +658,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             Column(
                 Modifier
                     .clip(RoundedCornerShape(16.dp))
-                    .background(NuvioTheme.colors.BackgroundElevated)
+                    .background(PlayerFocusStyle.Panel)
+                    .border(PlayerFocusStyle.EdgeWidth, PlayerFocusStyle.Edge, RoundedCornerShape(16.dp))
                     .padding(20.dp)
             ) {
                 Text(
@@ -708,7 +708,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     Spacer(Modifier.width(12.dp))
                     Text(
                         stringResource(R.string.pip_open_settings),
-                        color = NuvioTheme.colors.Primary,
+                        color = Color.White,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable {
@@ -1215,7 +1215,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (state.skipButtonEnabled) {
-                SeekCircleButton("-10s", compact) {
+                SeekCircleButton(forward = false, compact = compact) {
                     send(PlayerEvent.OnSeekBy(-10_000L))
                 }
             }
@@ -1236,7 +1236,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             }
             BigPlayPause(displayedPlaying, buttonSize = (if (compact) 64.dp else 84.dp) * state.playerControlsScale.coerceIn(0.7f, 2.0f), ) { send(PlayerEvent.OnPlayPause) }
             if (state.skipButtonEnabled) {
-                SeekCircleButton("+10s", compact) {
+                SeekCircleButton(forward = true, compact = compact) {
                     send(PlayerEvent.OnSeekBy(10_000L))
                 }
             }
@@ -1349,6 +1349,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Spacer(Modifier.weight(1f))
                     if (shows(com.nuvio.tv.data.local.PlayerControl.SUBTITLES)) {
                         ClipBarButton(Icons.Filled.Subtitles, stringResource(R.string.player_btn_subtitles), compact) {
                             clipPopup = ClipPopup.Subtitles
@@ -1365,7 +1366,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     ClipBarButton(Icons.Filled.BrightnessHigh, stringResource(R.string.player_btn_brightness), compact) {
                         clipPopup = ClipPopup.Brightness
                     }
-                    Spacer(Modifier.weight(1f))
                     if (shows(com.nuvio.tv.data.local.PlayerControl.SPEED)) {
                         Box(
                             Modifier
@@ -1384,14 +1384,19 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 }
                 Spacer(Modifier.height(10.dp))
                 seekBarRow()
-                // Bottom row: times on the left; previous / next episode, then
-                // the lock holding the right corner.
+                // Bottom row: lock, previous and next on the left; times on the right.
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("${clock(position)} / ${clock(duration)}", color = Color.White, fontSize = 13.sp)
-                    Spacer(Modifier.weight(1f))
+                    if (shows(com.nuvio.tv.data.local.PlayerControl.LOCK)) {
+                        BarIcon(
+                            if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                            if (locked) "Unlock controls" else "Lock controls",
+                        ) {
+                            viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
+                        }
+                    }
                     if (showsPrevious) {
                         BarIcon(Icons.Filled.SkipPrevious, "Previous episode", enabled = hasPrevious) {
                             send(PlayerEvent.OnPreviousEpisode)
@@ -1402,14 +1407,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                             send(PlayerEvent.OnNextEpisode)
                         }
                     }
-                    if (shows(com.nuvio.tv.data.local.PlayerControl.LOCK)) {
-                        BarIcon(
-                            if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                            if (locked) "Unlock controls" else "Lock controls",
-                        ) {
-                            viewModel.onEvent(PlayerEvent.OnSetControlsLocked(!locked))
-                        }
-                    }
+                    Spacer(Modifier.weight(1f))
+                    Text("${clock(position)} / ${clock(duration)}", color = Color.White, fontSize = 13.sp)
                 }
             } else {
                 seekBarRow()
@@ -1627,7 +1626,7 @@ private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Uni
         if (label != null) {
             Row(
                 Modifier.clip(RoundedCornerShape(50))
-                    .background(Color(0xFF2A2A2E))
+                    .background(Color.White.copy(alpha = 0.08f))
                     .clickable { send(PlayerEvent.OnShowSourcesPanel) }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1649,7 +1648,7 @@ private fun PortraitSourceChips(state: PlayerUiState, send: (PlayerEvent) -> Uni
             Box(
                 Modifier.size(28.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF2A2A2E))
+                    .background(Color.White.copy(alpha = 0.08f))
                     .clickable { send(PlayerEvent.OnForgetRememberedStream) },
                 contentAlignment = Alignment.Center
             ) {
@@ -1729,7 +1728,7 @@ fun PortraitPlayerPanel(
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF3A3A3E)),
+                    Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)),
                     contentAlignment = Alignment.Center
                 ) {
                     val backdropUrl = state.backdrop?.takeIf { it.isNotBlank() }
@@ -1789,7 +1788,7 @@ fun PortraitPlayerPanel(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Box(
-                                Modifier.size(72.dp).clip(CircleShape).background(Color(0xFF2A2A2E)),
+                                Modifier.size(72.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 val photo = member.photo?.takeIf { it.isNotBlank() }
@@ -1849,7 +1848,7 @@ fun PortraitPlayerPanel(
                         Box(
                             Modifier.width(110.dp).height(165.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF2A2A2E))
+                                .background(Color.White.copy(alpha = 0.08f))
                         ) {
                             val poster = rec.poster?.takeIf { it.isNotBlank() }
                             if (poster != null) {
@@ -1910,7 +1909,7 @@ fun PortraitPlayerPanel(
                             Box(
                                 Modifier.width(200.dp).height(112.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF2A2A2E))
+                                    .background(Color.White.copy(alpha = 0.08f))
                             ) {
                                 AsyncImage(
                                     model = rec.backdrop,
@@ -1954,14 +1953,14 @@ fun PortraitPlayerPanel(
             ) {
                 val seasonLabel = (state.episodesSelectedSeason ?: state.currentSeason)?.let { "Season $it \u25BE" } ?: "All \u25BE"
                 Box(
-                    Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2A2E))
+                    Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.08f))
                         .clickable { send(PlayerEvent.OnShowEpisodesPanel) }
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     Text(seasonLabel, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 }
                 Box(
-                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2A2E))
+                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.08f))
                         .padding(horizontal = 16.dp, vertical = 6.dp)
                 ) {
                     androidx.compose.foundation.text.BasicTextField(
@@ -1980,7 +1979,7 @@ fun PortraitPlayerPanel(
                     )
                 }
                 Box(
-                    Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2A2E))
+                    Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.08f))
                         .clickable { sortNewestFirst = !sortNewestFirst }
                         .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
@@ -1991,7 +1990,7 @@ fun PortraitPlayerPanel(
                 }
                 Box(
                     Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
-                        .background(if (playerGridMode) Color(0xFF3A3320) else Color(0xFF2A2A2E))
+                        .background(if (playerGridMode) PlayerFocusStyle.Selected else Color.White.copy(alpha = 0.08f))
                         .clickable { playerGridMode = !playerGridMode },
                     contentAlignment = Alignment.Center
                 ) {
@@ -2018,7 +2017,7 @@ fun PortraitPlayerPanel(
                         val isCurrent = ep.id == state.currentVideoId
                         Box(
                             Modifier.clip(RoundedCornerShape(10.dp))
-                                .background(if (isCurrent) Color(0xFF3A3320) else Color(0xFF1C1C1F))
+                                .background(if (isCurrent) PlayerFocusStyle.Selected else Color.Transparent)
                                 .clickable(enabled = !isCurrent) { onEpisodeClick(ep) }
                                 .padding(vertical = 12.dp),
                             contentAlignment = Alignment.Center
@@ -2040,7 +2039,7 @@ fun PortraitPlayerPanel(
                     Row(
                         Modifier.fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (isCurrent) Color(0xFF3A3320) else Color(0xFF1C1C1F))
+                            .background(if (isCurrent) PlayerFocusStyle.Selected else Color.Transparent)
                             .clickable(enabled = !isCurrent) { onEpisodeClick(ep) }
                             .padding(10.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -2049,7 +2048,7 @@ fun PortraitPlayerPanel(
                         Box(
                             Modifier.width(130.dp).height(90.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF2A2A2E))
+                                .background(Color.White.copy(alpha = 0.08f))
                         ) {
                             val thumb = ep.thumbnail?.takeIf { it.isNotBlank() }
                             if (thumb != null) {

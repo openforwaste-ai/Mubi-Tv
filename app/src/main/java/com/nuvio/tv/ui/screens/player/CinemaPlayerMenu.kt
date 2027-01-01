@@ -264,13 +264,7 @@ private fun MenuLine(
                 scaleX = 1f + (if (tvZoom) 0.09f else 0.025f) * lift.value
                 scaleY = scaleX
             }
-            .then(
-                if (tvZoom) Modifier.border(
-                    2.5.dp,
-                    Color.White.copy(alpha = if (focused) 1f else 0f),
-                    RoundedCornerShape(22.5.dp)
-                ) else Modifier
-            )
+            .then(if (focused) Modifier.border(PlayerFocusStyle.Stroke, PlayerFocusStyle.Pill) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
@@ -286,10 +280,10 @@ private fun MenuLine(
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
             contentColor = Color.White,
-            focusedContainerColor = if (tvZoom) Color.White else CinemaTokens.GlassFocused,
-            focusedContentColor = CinemaTokens.TextOnLight,
-            pressedContainerColor = CinemaTokens.GlassFocused,
-            pressedContentColor = CinemaTokens.TextOnLight
+            focusedContainerColor = PlayerFocusStyle.Fill,
+            focusedContentColor = Color.White,
+            pressedContainerColor = PlayerFocusStyle.Fill,
+            pressedContentColor = Color.White
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f, pressedScale = 1f)
     ) {
@@ -327,7 +321,7 @@ private fun MenuLine(
                 Text(
                     text = small.orEmpty(),
                     style = TextStyle(fontSize = 11.sp, lineHeight = 15.sp),
-                    color = if (focused) Color(0xFF5E605F) else MenuMuted,
+                    color = if (focused) Color.White else MenuMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

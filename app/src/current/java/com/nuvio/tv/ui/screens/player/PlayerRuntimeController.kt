@@ -135,10 +135,10 @@ class PlayerRuntimeController(
         internal const val TRACK_FRAME_RATE_GRACE_MS = 1500L
         internal const val FIRST_FRAME_TIMEOUT_MS = 12_000L
         // Stall watchdog: re-seeks past the buffered edge if bufferedPosition stops
-        // advancing during STATE_BUFFERING. Fires before OkHttp's readTimeout.
-        internal const val STALL_WATCHDOG_THRESHOLD_MS = 15_000L
+        // advancing during STATE_BUFFERING. Long: a far seek can take a while to deliver.
+        internal const val STALL_WATCHDOG_THRESHOLD_MS = 60_000L
         internal const val STALL_WATCHDOG_POLL_INTERVAL_MS = 1_000L
-        internal const val MAX_TIMEOUT_RECOVERY_ATTEMPTS = 2
+        internal const val MAX_TIMEOUT_RECOVERY_ATTEMPTS = 4
         internal const val ADDON_SUBTITLE_TRACK_ID_PREFIX = "nuvio-addon-sub:"
     }
 
@@ -610,7 +610,16 @@ class PlayerRuntimeController(
     internal var lastKnownDuration: Long = 0L
 
     internal var playbackStartedForParentalGuide = false
+    /**
+     * Streams that have shown a picture. A later rebuffer, seek or error on one of them is waited
+     * out or retried on the same stream; only the user moves away from it.
+     */
+    internal val playedStreamUrls = mutableSetOf<String>()
     internal var hasRenderedFirstFrame = false
+        set(value) {
+            field = value
+            if (value && currentStreamUrl.isNotBlank()) playedStreamUrls.add(currentStreamUrl)
+        }
     // Tunneled playback sets hasRenderedFirstFrame on READY before any frame is decoded.
     internal var tunneledFirstFrameAssumed = false
     internal val streamHealth = StreamHealth()

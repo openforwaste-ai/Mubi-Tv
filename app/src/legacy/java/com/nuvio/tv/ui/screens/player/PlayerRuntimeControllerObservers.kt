@@ -873,21 +873,6 @@ internal fun PlayerRuntimeController.cancelStallWatchdog() {
 /** Tiny skip past the buffered edge to force Media3 to cancel the in-flight Range request. */
 private val STALL_WATCHDOG_SKIP_PAST_BUFFERED_MS = PlayerStallWatchdogPolicy.SKIP_PAST_BUFFERED_MS
 
-/**
-     * After-playback failover (ClipBox-style): a source that stalls
-     * after its first frame hands over to the next source at the
-     * same position instead of buffering forever.
-     */
-private fun PlayerRuntimeController.tryStallSourceFallback(): Boolean {
-    if (!hasRenderedFirstFrame || userPausedManually || isInBackground) {
-        return false
-    }
-    return tryFallbackToNextSourceAfterError(
-        context.getString(com.nuvio.tv.R.string.player_error_source_stalled),
-        force = true
-    )
-}
-
 /** Re-seeks past the buffered edge when bufferedPosition stops advancing during buffering. */
 internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
     if (stallWatchdogJob?.isActive == true) return
@@ -924,7 +909,6 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                         durationMs = livePlayer.duration,
                         stalledForMs = stalledForMs,
                         isInBackground = isInBackground,
-                        thresholdMs = 8_000L,
                     )
                 )
             ) {
@@ -942,7 +926,6 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                             "during STATE_BUFFERING (playhead=${livePlayer.currentPosition.coerceAtLeast(0L)}); " +
                             "skipping self-seek because duration is unknown"
                     )
-                    if (tryStallSourceFallback()) return@launch
                     return@launch
                 }
                 PlayerStallWatchdogPolicy.Decision.SkipBufferedNotAhead -> {
@@ -969,7 +952,6 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                         _uiState.update { it.copy(pendingSeekPosition = seekTarget) }
                         reinitializeCurrentStream(startPaused = startPaused)
                     }
-                    if (!seekRestarted && tryStallSourceFallback()) return@launch
                     return@launch
                 }
                 PlayerStallWatchdogPolicy.Decision.SkipTargetNotForward -> {
@@ -979,7 +961,6 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                             "during STATE_BUFFERING (playhead=${livePlayer.currentPosition.coerceAtLeast(0L)}); " +
                             "skipping self-seek because target is not forward"
                     )
-                    if (tryStallSourceFallback()) return@launch
                     return@launch
                 }
                 is PlayerStallWatchdogPolicy.Decision.SeekPastBufferedEdge -> {

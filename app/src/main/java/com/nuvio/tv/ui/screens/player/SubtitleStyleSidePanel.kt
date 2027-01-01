@@ -451,14 +451,8 @@ private fun SubtitleStyleStepperButton(
     Box(
         modifier = modifier
             .size(40.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (tvFocused) Color.White else Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
-            .then(if (tvFocused) Modifier.border(2.5.dp, Color.White, RoundedCornerShape(10.dp)) else Modifier)
-            .graphicsLayer {
-                val s = if (tvFocused) 1.18f else 1f
-                scaleX = s
-                scaleY = s
-            }
+            .clip(CircleShape)
+            .playerFocus(tvFocused)
             .onFocusChanged { isFocused = it.isFocused }
             .clickable { onClick() },
         contentAlignment = Alignment.Center
@@ -466,7 +460,7 @@ private fun SubtitleStyleStepperButton(
         Icon(
             icon,
             contentDescription = contentDescription,
-            tint = if (tvFocused) Color.Black else Color.White,
+            tint = Color.White,
             modifier = Modifier.size(NuvioTheme.spacing.lg)
         )
     }
@@ -503,7 +497,7 @@ private fun SubtitleStyleColorChip(
     val swatchLabel = stringResource(R.string.cd_color_swatch, panelSwatchColorLabel(color))
 
     val borderModifier = when {
-        isFocused -> Modifier.border(NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs), CircleShape)
+        isFocused -> Modifier.border(PlayerFocusStyle.Stroke, CircleShape)
         isSelected -> Modifier.border(NuvioTheme.spacing.xxs, Color.White, CircleShape)
         else -> Modifier
     }
@@ -544,17 +538,9 @@ private fun SubtitleStyleToggleButton(
     // Foundation clickable so touch taps register without D-pad focus.
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (tvFocused) Color.White
-                else if (isEnabled) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f),
-                RoundedCornerShape(10.dp)
-            )
-            .graphicsLayer {
-                val s = if (tvFocused) 1.12f else 1f
-                scaleX = s
-                scaleY = s
-            }
+            .clip(PlayerFocusStyle.Pill)
+            .background(if (isEnabled) PlayerFocusStyle.Selected else Color.Transparent, PlayerFocusStyle.Pill)
+            .playerFocus(tvFocused, PlayerFocusStyle.Pill)
             .onFocusChanged { isFocused = it.isFocused }
             .semantics {
                 role = Role.Switch
@@ -565,7 +551,7 @@ private fun SubtitleStyleToggleButton(
         Text(
             text = if (isEnabled) stringResource(R.string.subtitle_style_on) else stringResource(R.string.subtitle_style_off),
             style = MaterialTheme.typography.bodySmall,
-            color = if (tvFocused) Color.Black else if (isEnabled) Color.White else Color.White.copy(alpha = 0.55f),
+            color = if (isEnabled || tvFocused) Color.White else Color.White.copy(alpha = 0.55f),
             modifier = Modifier.padding(horizontal = NuvioTheme.spacing.md, vertical = 9.dp)
         )
     }

@@ -46,6 +46,7 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
     sourceStartupTimeoutJob?.cancel()
     ensureBackupLoader()
     val url = currentStreamUrl
+    if (!tunneledFirstFrameAssumed && url in playedStreamUrls) return
     sourceStartupTimeoutJob = scope.launch {
         val configuredMs = streamAutoPlayFallbackStartupTimeoutSeconds * 1_000L
         var startedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -228,9 +229,12 @@ internal fun PlayerRuntimeController.sessionExcludedKeysForCurrentVideo(): Set<S
 internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
     errorMessage: String,
     force: Boolean = false,
-    onExhausted: (() -> Unit)? = null
+    onExhausted: (() -> Unit)? = null,
+    userRequested: Boolean = false
 ): Boolean {
     if (sourceFallbackJob?.isActive == true) return true
+    // Never swap away from a stream that has been playing unless the user asks for it.
+    if (!userRequested && !tunneledFirstFrameAssumed && currentStreamUrl in playedStreamUrls) return false
     if (isDesiredAudioHuntDrivingSwitches()) return false
     if (!force && (!streamAutoPlayFallbackActive || autoSwitchInternalPlayerOnErrorEnabled)) return false
     if (!force && hasRenderedFirstFrame && !tunneledFirstFrameAssumed) return false

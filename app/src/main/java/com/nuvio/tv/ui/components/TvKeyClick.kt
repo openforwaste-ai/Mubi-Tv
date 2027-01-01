@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.screens.player.PlayerFocusStyle
+import com.nuvio.tv.ui.screens.player.playerFocus
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.onKeyEvent
@@ -56,13 +58,20 @@ fun Modifier.tvFocusOutline(
     color: Color = Color.White
 ): Modifier = if (!isTvFlavorBuild) this else composed {
     var focused by remember { mutableStateOf(false) }
+    val player = LocalPlayerChrome.current
     onFocusChanged { focused = it.isFocused }
         .graphicsLayer {
-            val scale = if (focused) 1.06f else 1f
+            val scale = if (focused && !player) 1.06f else 1f
             scaleX = scale
             scaleY = scale
         }
-        .then(if (focused) Modifier.border(3.dp, color, shape) else Modifier)
+        .then(
+            when {
+                !focused -> Modifier
+                player -> Modifier.playerFocus(true, PlayerFocusStyle.Pill)
+                else -> Modifier.border(3.dp, color, shape)
+            }
+        )
 }
 
 /** TV: a touch-only click area the remote must not land on. Place it before the `.clickable`. */

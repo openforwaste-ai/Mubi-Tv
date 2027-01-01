@@ -83,6 +83,7 @@ internal fun PlayerRuntimeController.tryNextStream(detailedError: String): Boole
     if (isInBackground || isReleasingPlayer || contentType.equals("cloud", ignoreCase = true)) return false
     val session = streamFallbackSession ?: return false
     val failedUrl = currentStreamUrl
+    if (!tunneledFirstFrameAssumed && failedUrl in playedStreamUrls) return false
     if (!session.canFallbackFrom(failedUrl)) return false
     if (streamFallbackJob?.isActive == true) return true
     // A deliberate source/episode selection owns recovery until its preparation finishes.

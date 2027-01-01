@@ -4,8 +4,8 @@ internal object MpvStartupWatchdogPolicy {
     const val POLL_INTERVAL_MS = 500L
     const val SURFACE_WAIT_MS = 8_000L
     const val IDLE_AFTER_LOAD_MS = 4_000L
-    const val STALL_TIMEOUT_MS = 20_000L
-    const val ABSOLUTE_TIMEOUT_MS = 30_000L
+    const val STALL_TIMEOUT_MS = 60_000L
+    const val ABSOLUTE_TIMEOUT_MS = 120_000L
     const val MIN_CACHE_GROWTH_SEC = 0.25
 
     val surfaceWaitTicks: Int = (SURFACE_WAIT_MS / POLL_INTERVAL_MS).toInt()
@@ -17,8 +17,8 @@ internal object MpvStartupWatchdogPolicy {
     // until every stream, Blu-ray PGS subtitles included, has parameters, then reads the last
     // timestamps at the end of the file for the duration. A 76 GB disc clip took 16 s with
     // part of it already fetched.
-    const val SLOW_PROBE_STALL_TIMEOUT_MS = 60_000L
-    const val SLOW_PROBE_ABSOLUTE_TIMEOUT_MS = 90_000L
+    const val SLOW_PROBE_STALL_TIMEOUT_MS = 90_000L
+    const val SLOW_PROBE_ABSOLUTE_TIMEOUT_MS = 180_000L
 
     data class Limits(val stallTicks: Int, val absoluteTicks: Int)
 

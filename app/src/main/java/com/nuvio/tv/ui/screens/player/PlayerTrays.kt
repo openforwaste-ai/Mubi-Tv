@@ -231,7 +231,7 @@ private fun TrayCard(photo: String?, name: String, detail: String?, progress: Fl
     val shape = if (progress == null) CircleShape else RoundedCornerShape(8.dp)
     Column(Modifier.width(if (progress == null) 109.dp else 150.dp)
         .graphicsLayer { scaleX = scale; scaleY = scale }
-        .clip(RoundedCornerShape(10.dp)).background(if (focused) Color.White.copy(alpha = .22f) else Color.Transparent)
+        .clip(RoundedCornerShape(16.dp)).playerFocus(focused, RoundedCornerShape(16.dp))
         .clickable(interactionSource = interaction, indication = null, onClick = click).padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(if (progress == null) 61.dp else 142.dp, if (progress == null) 61.dp else 78.dp)

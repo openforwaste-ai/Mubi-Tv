@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import androidx.tv.material3.Border
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.CinemaTokens
@@ -215,12 +216,13 @@ fun SkipIntroButton(
                     isFocused = it.isFocused
                     if (it.isFocused) onFocused?.invoke()
                 },
+            border = CardDefaults.border(focusedBorder = Border(PlayerFocusStyle.Stroke)),
             colors = CardDefaults.colors(
-                containerColor = if (cinema) Color(0xD1202121) else NuvioPrimitives.neutral875.copy(alpha = 0.85f),
-                focusedContainerColor = if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary
+                containerColor = Color.Black.copy(alpha = 0.55f),
+                focusedContainerColor = PlayerFocusStyle.Fill
             ),
             scale = if (cinema) CardDefaults.scale(focusedScale = 1.04f) else CardDefaults.scale(),
-            shape = CardDefaults.shape(shape = RoundedCornerShape(if (cinema) 16.5.dp else NuvioTheme.radii.md))
+            shape = CardDefaults.shape(shape = PlayerFocusStyle.Pill)
         ) {
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier.width(IntrinsicSize.Max)
@@ -232,12 +234,12 @@ fun SkipIntroButton(
                     if (!cinema) Icon(
                         imageVector = CinemaGlyphs.SkipNext,
                         contentDescription = null,
-                        tint = if (isFocused) NuvioTheme.colors.OnSecondary else Color.White,
+                        tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = getSkipLabel(lastType, targetsPostCredits),
-                        color = if (isFocused) NuvioTheme.colors.OnSecondary else Color.White,
+                        color = Color.White,
                         fontSize = if (cinema) 13.sp else 14.sp,
                         fontWeight = if (cinema) FontWeight.SemiBold else null,
                         modifier = if (cinema) {

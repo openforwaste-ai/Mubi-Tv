@@ -27,6 +27,7 @@ fun PlayManualOverrideDialog(
     onStartFromBeginning: () -> Unit = {}
 ) {
     val primaryFocusRequester = remember { FocusRequester() }
+    val player = LocalPlayerChrome.current
 
     LaunchedEffect(Unit) {
         primaryFocusRequester.requestFocus()
@@ -43,10 +44,15 @@ fun PlayManualOverrideDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(primaryFocusRequester),
-                colors = ButtonDefaults.colors(
-                    containerColor = NuvioTheme.colors.BackgroundCard,
-                    contentColor = NuvioTheme.colors.TextPrimary
-                )
+                colors = if (player) {
+                    playerDialogButtonColors()
+                } else {
+                    ButtonDefaults.colors(
+                        containerColor = NuvioTheme.colors.BackgroundCard,
+                        contentColor = NuvioTheme.colors.TextPrimary
+                    )
+                },
+                border = if (player) playerDialogButtonBorder() else ButtonDefaults.border()
             ) {
                 Text(stringResource(R.string.play_manually))
             }
@@ -58,10 +64,15 @@ fun PlayManualOverrideDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (!showPlayManually) Modifier.focusRequester(primaryFocusRequester) else Modifier),
-                colors = ButtonDefaults.colors(
-                    containerColor = NuvioTheme.colors.BackgroundCard,
-                    contentColor = NuvioTheme.colors.TextPrimary
-                )
+                colors = if (player) {
+                    playerDialogButtonColors()
+                } else {
+                    ButtonDefaults.colors(
+                        containerColor = NuvioTheme.colors.BackgroundCard,
+                        contentColor = NuvioTheme.colors.TextPrimary
+                    )
+                },
+                border = if (player) playerDialogButtonBorder() else ButtonDefaults.border()
             ) {
                 Text(stringResource(R.string.cw_action_start_from_beginning))
             }

@@ -2,6 +2,8 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.playerDialogButtonBorder
+import com.nuvio.tv.ui.components.playerDialogButtonColors
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.mobile.LocalPhoneUiScale
 
@@ -1246,14 +1248,20 @@ internal fun SettingsDialogActionButton(
     enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val player = com.nuvio.tv.ui.components.LocalPlayerChrome.current
     Button(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier,
-        colors = ButtonDefaults.colors(
-            containerColor = if (primary) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
-            contentColor = NuvioTheme.colors.TextPrimary
-        )
+        colors = if (player) {
+            playerDialogButtonColors(primary)
+        } else {
+            ButtonDefaults.colors(
+                containerColor = if (primary) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
+                contentColor = NuvioTheme.colors.TextPrimary
+            )
+        },
+        border = if (player) playerDialogButtonBorder() else ButtonDefaults.border()
     ) {
         Text(
             text = text,

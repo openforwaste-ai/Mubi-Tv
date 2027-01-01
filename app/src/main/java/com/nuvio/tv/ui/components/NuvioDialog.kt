@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.screens.player.PlayerFocusStyle
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.util.contentTextDirection
 
@@ -71,7 +72,12 @@ fun NuvioDialog(
     )
     val cinema = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
     val glass = rememberGlassSnapshot(active = cinema)
-    val backgroundModifier = if (cinema) {
+    // Popups opened from the player take its flat dark panel and thin edge.
+    val player = LocalPlayerChrome.current
+    val backgroundModifier = if (player) {
+        Modifier.background(PlayerFocusStyle.Panel, containerShape)
+            .border(PlayerFocusStyle.EdgeWidth, PlayerFocusStyle.Selected, containerShape)
+    } else if (cinema) {
         Modifier.glassPanel(glass, containerShape)
     } else if (containerBrush == null) {
         Modifier.background(NuvioTheme.colors.BackgroundElevated, containerShape)
@@ -100,7 +106,7 @@ fun NuvioDialog(
                 .then(if (cinema) Modifier else Modifier.clip(containerShape))
                 .then(backgroundModifier)
                 .then(
-                    if (cinema) Modifier else Modifier.border(
+                    if (cinema || player) Modifier else Modifier.border(
                         containerBorderWidth,
                         containerBorderColor ?: NuvioTheme.colors.Border,
                         containerShape

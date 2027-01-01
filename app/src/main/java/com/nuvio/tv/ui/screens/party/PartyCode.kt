@@ -262,19 +262,25 @@ private fun KeypadButton(
     primary: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val player = com.nuvio.tv.ui.components.LocalPlayerChrome.current
     Button(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier
             .height(44.dp)
             .focusProperties { canFocus = enabled },
-        colors = ButtonDefaults.colors(
-            containerColor = if (primary) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
-            contentColor = NuvioTheme.colors.TextPrimary,
-            focusedContainerColor = Color.White,
-            focusedContentColor = Color.Black,
-        ),
-        scale = ButtonDefaults.scale(focusedScale = 1.04f),
+        colors = if (player) {
+            com.nuvio.tv.ui.components.playerDialogButtonColors(primary)
+        } else {
+            ButtonDefaults.colors(
+                containerColor = if (primary) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
+                contentColor = NuvioTheme.colors.TextPrimary,
+                focusedContainerColor = Color.White,
+                focusedContentColor = Color.Black,
+            )
+        },
+        border = if (player) com.nuvio.tv.ui.components.playerDialogButtonBorder() else ButtonDefaults.border(),
+        scale = ButtonDefaults.scale(focusedScale = if (player) 1f else 1.04f),
         contentPadding = PaddingValues(0.dp),
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import androidx.tv.material3.Border
 import com.nuvio.tv.ui.components.tvKeyClick
 import androidx.compose.foundation.border
 import com.nuvio.tv.R
@@ -105,12 +106,13 @@ internal fun NextEpisodeTabButton(
             modifier = Modifier
                 .focusRequester(focusRequester)
                 .onFocusChanged { isFocused = it.isFocused },
+            border = CardDefaults.border(focusedBorder = Border(PlayerFocusStyle.Stroke)),
             colors = CardDefaults.colors(
-                containerColor = if (cinema) Color(0xD1202121) else NuvioPrimitives.neutral875.copy(alpha = 0.85f),
-                focusedContainerColor = if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary
+                containerColor = Color.Black.copy(alpha = 0.55f),
+                focusedContainerColor = PlayerFocusStyle.Fill
             ),
             scale = if (cinema) CardDefaults.scale(focusedScale = 1.04f) else CardDefaults.scale(),
-            shape = CardDefaults.shape(shape = RoundedCornerShape(if (cinema) 16.5.dp else NuvioTheme.radii.md))
+            shape = CardDefaults.shape(shape = PlayerFocusStyle.Pill)
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = if (cinema) 8.dp else NuvioTheme.spacing.md),
@@ -119,12 +121,12 @@ internal fun NextEpisodeTabButton(
                 if (!cinema) Icon(
                     imageVector = CinemaGlyphs.SkipNext,
                     contentDescription = null,
-                    tint = if (isFocused) NuvioTheme.colors.OnSecondary else Color.White,
+                    tint = Color.White,
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
                     text = stringResource(R.string.player_next_episode_tab),
-                    color = if (isFocused) NuvioTheme.colors.OnSecondary else Color.White,
+                    color = Color.White,
                     fontSize = if (cinema) 13.sp else 14.sp,
                     fontWeight = if (cinema) FontWeight.SemiBold else null,
                     modifier = if (cinema) Modifier.padding(horizontal = 4.dp) else Modifier.padding(start = NuvioTheme.spacing.sm)
@@ -151,13 +153,10 @@ internal fun NextEpisodeTouchTab(
     val tv = com.nuvio.tv.ui.mobile.isTvFlavorBuild
     Box(
         modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color.White.copy(alpha = 0.92f))
-            .then(
-                // With the controls hidden OK takes the offer, so it is outlined.
-                if (tv && (focused || !controlsVisible)) Modifier.border(3.dp, Color.Black, RoundedCornerShape(10.dp))
-                else Modifier
-            )
+            .clip(PlayerFocusStyle.Pill)
+            .background(Color.Black.copy(alpha = 0.55f))
+            // With the controls hidden OK takes the offer, so it is ringed.
+            .playerFocus(tv && (focused || !controlsVisible), PlayerFocusStyle.Pill)
             .onFocusChanged { focused = it.isFocused }
             .then(if (tv) Modifier.tvKeyClick(onClick = onClick) else Modifier)
             .clickable { onClick() }
@@ -167,10 +166,10 @@ internal fun NextEpisodeTouchTab(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(Icons.Filled.SkipNext, null, tint = Color.Black, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.SkipNext, null, tint = Color.White, modifier = Modifier.size(18.dp))
             Text(
                 stringResource(R.string.player_next_episode_tab),
-                color = Color.Black,
+                color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
             )

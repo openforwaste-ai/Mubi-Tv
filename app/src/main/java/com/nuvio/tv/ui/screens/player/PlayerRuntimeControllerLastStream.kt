@@ -44,6 +44,7 @@ internal fun PlayerRuntimeController.skipCurrentSourceForSession() {
     val started = tryFallbackToNextSourceAfterError(
         errorMessage = context.getString(R.string.player_loading_buffering),
         force = true,
+        userRequested = true,
         onExhausted = {
             _uiState.update {
                 it.copy(error = null, showLoadingOverlay = false, showPauseOverlay = false)

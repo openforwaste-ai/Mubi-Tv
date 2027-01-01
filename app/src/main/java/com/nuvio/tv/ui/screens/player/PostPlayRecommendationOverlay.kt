@@ -725,14 +725,14 @@ private fun PostPlayRecommendationNavigationButton(
             .size(NuvioTheme.spacing.xxxl)
             .focusRequester(focusRequester),
         colors = IconButtonDefaults.colors(
-            containerColor = NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = NuvioTheme.colors.Secondary,
+            containerColor = Color.Transparent,
+            focusedContainerColor = PlayerFocusStyle.Fill,
             contentColor = NuvioTheme.colors.TextPrimary,
-            focusedContentColor = NuvioTheme.colors.OnSecondary
+            focusedContentColor = Color.White
         ),
         border = IconButtonDefaults.border(
             focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                border = PlayerFocusStyle.Stroke,
                 shape = CircleShape
             )
         ),
@@ -800,15 +800,15 @@ private fun PostPlayRecommendationButton(
                 false
             },
         colors = ButtonDefaults.colors(
-            containerColor = if (primary) Color.White else NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = if (primary) Color.White else NuvioTheme.colors.Secondary,
-            contentColor = if (primary) Color.Black else NuvioTheme.colors.TextPrimary,
-            focusedContentColor = if (primary) Color.Black else NuvioTheme.colors.OnSecondary
+            containerColor = if (primary) PlayerFocusStyle.Selected else Color.Transparent,
+            focusedContainerColor = PlayerFocusStyle.Fill,
+            contentColor = Color.White,
+            focusedContentColor = Color.White
         ),
         shape = ButtonDefaults.shape(shape = shape),
         border = ButtonDefaults.border(
             focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                border = PlayerFocusStyle.Stroke,
                 shape = shape
             )
         ),

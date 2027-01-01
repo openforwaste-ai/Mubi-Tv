@@ -710,15 +710,15 @@ private fun RoundButton(
             .height(33.dp * effHeight).widthIn(min = 33.dp * effHeight, max = 140.dp * iconScale)
             .onFocusChanged { focused = it.isFocused }
             .graphicsLayer { scaleX = lift.value; scaleY = lift.value }
-            .then(if (open) Modifier else Modifier.border(0.75.dp, Color.White.copy(alpha = 0.07f), CircleShape)),
+            .then(if (focused) Modifier.border(PlayerFocusStyle.Stroke, CircleShape) else Modifier),
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (open) ControlOpen else ControlFill,
+            containerColor = if (open) PlayerFocusStyle.Selected else Color.Transparent,
             contentColor = Color.White,
-            focusedContainerColor = CinemaTokens.GlassFocused,
-            focusedContentColor = CinemaTokens.TextOnLight,
-            pressedContainerColor = CinemaTokens.GlassFocused,
-            pressedContentColor = CinemaTokens.TextOnLight
+            focusedContainerColor = PlayerFocusStyle.Fill,
+            focusedContentColor = Color.White,
+            pressedContainerColor = PlayerFocusStyle.Fill,
+            pressedContentColor = Color.White
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f, pressedScale = 1f)
     ) {

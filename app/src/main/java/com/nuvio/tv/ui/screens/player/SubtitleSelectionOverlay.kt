@@ -903,8 +903,9 @@ private fun SubtitleStyleRail(
             item {
                 Card(
                     onClick = { onEvent(PlayerEvent.OnShowSubtitleDelayOverlay) },
+                    border = CardDefaults.border(focusedBorder = Border(PlayerFocusStyle.Stroke)),
                     colors = overlayCardColors(selected = false),
-                    shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
+                    shape = CardDefaults.shape(PlayerFocusStyle.Pill),
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(requireNotNull(focusRequesters[StyleFocusKey.DelaySet]))
@@ -1156,8 +1157,9 @@ private fun SubtitleStyleRail(
             item {
                 Card(
                     onClick = { dispatchStyleEvent(PlayerEvent.OnResetSubtitleDefaults) },
+                    border = CardDefaults.border(focusedBorder = Border(PlayerFocusStyle.Stroke)),
                     colors = overlayCardColors(selected = false),
-                    shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
+                    shape = CardDefaults.shape(PlayerFocusStyle.Pill),
                     modifier = Modifier
                         .then(styleCardModifier)
                         .focusRequester(requireNotNull(focusRequesters[StyleFocusKey.Reset]))
@@ -1222,7 +1224,7 @@ private fun SubtitleLanguageCard(
     onMoveRight: (() -> Unit)?,
     onFocused: () -> Unit
 ) {
-    val textColor = if (isSelected) NuvioTheme.colors.OnSecondary else Color.White
+    val textColor = if (isSelected) Color.White else Color.White
     val isRtl = isRtlLayout()
     val moveToOptionsKey = if (isRtl) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
 
@@ -1263,7 +1265,7 @@ private fun SubtitleLanguageCard(
                 }
             },
         colors = overlayCardColors(selected = isSelected),
-        shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
+        shape = CardDefaults.shape(PlayerFocusStyle.Pill),
         border = overlayCardBorder(),
         scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
     ) {
@@ -1300,9 +1302,9 @@ private fun SubtitleOptionCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val titleColor = if (item.isSelected) NuvioTheme.colors.OnSecondary else Color.White
+    val titleColor = if (item.isSelected) Color.White else Color.White
     val metaColor = if (item.isSelected) {
-        NuvioTheme.colors.OnSecondary.copy(alpha = 0.72f)
+        Color.White.copy(alpha = 0.72f)
     } else {
         NuvioTheme.colors.TextTertiary
     }
@@ -1359,7 +1361,7 @@ private fun SubtitleOptionCard(
                 }
             },
         colors = overlayCardColors(selected = item.isSelected),
-        shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
+        shape = CardDefaults.shape(PlayerFocusStyle.Pill),
         border = overlayCardBorder(),
         scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
     ) {
@@ -1415,7 +1417,7 @@ private fun SubtitleOptionCard(
                 Icon(
                     imageVector = CinemaGlyphs.Tick,
                     contentDescription = null,
-                    tint = NuvioTheme.colors.OnSecondary
+                    tint = Color.White
                 )
             }
         }
@@ -1433,7 +1435,7 @@ private fun CountBadge(
                 color = if (selected) {
                     Color.White.copy(alpha = 0.18f)
                 } else {
-                    NuvioTheme.colors.Secondary.copy(alpha = 0.85f)
+                    Color.White.copy(alpha = 0.18f)
                 },
                 shape = RoundedCornerShape(999.dp)
             )
@@ -1442,7 +1444,7 @@ private fun CountBadge(
         Text(
             text = count.toString(),
             style = MaterialTheme.typography.labelSmall,
-            color = if (selected) NuvioTheme.colors.OnSecondary else NuvioTheme.colors.OnSecondary
+            color = Color.White
         )
     }
 }
@@ -1453,7 +1455,7 @@ private fun SourceChip(label: String, selected: Boolean = false, modifier: Modif
         modifier = modifier
             .background(
                 if (selected) {
-                    NuvioTheme.colors.OnSecondary.copy(alpha = 0.14f)
+                    Color.White.copy(alpha = 0.14f)
                 } else {
                     Color.White.copy(alpha = 0.08f)
                 },
@@ -1463,7 +1465,7 @@ private fun SourceChip(label: String, selected: Boolean = false, modifier: Modif
                 if (selected) {
                     Modifier.border(
                         width = NuvioTheme.spacing.hairline,
-                        color = NuvioTheme.colors.OnSecondary.copy(alpha = 0.22f),
+                        color = Color.White.copy(alpha = 0.22f),
                         shape = RoundedCornerShape(999.dp)
                     )
                 } else {
@@ -1476,7 +1478,7 @@ private fun SourceChip(label: String, selected: Boolean = false, modifier: Modif
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = if (selected) {
-                NuvioTheme.colors.OnSecondary.copy(alpha = 0.9f)
+                Color.White.copy(alpha = 0.9f)
             } else {
                 Color.White.copy(alpha = 0.78f)
             },
@@ -1492,7 +1494,7 @@ private fun SubtitleFormatBadge(label: String, selected: Boolean) {
         modifier = Modifier
             .background(
                 if (selected) {
-                    NuvioTheme.colors.OnSecondary.copy(alpha = 0.14f)
+                    Color.White.copy(alpha = 0.14f)
                 } else {
                     Color.White.copy(alpha = 0.08f)
                 },
@@ -1504,7 +1506,7 @@ private fun SubtitleFormatBadge(label: String, selected: Boolean) {
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = if (selected) {
-                NuvioTheme.colors.OnSecondary.copy(alpha = 0.9f)
+                Color.White.copy(alpha = 0.9f)
             } else {
                 Color.White.copy(alpha = 0.78f)
             },
@@ -1590,7 +1592,7 @@ internal fun StepperRow(
         Box(
             modifier = Modifier
                 .width(valueWidth)
-                .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(NuvioTheme.radii.md))
+                .background(Color.White.copy(alpha = 0.06f), PlayerFocusStyle.Pill)
                 .padding(horizontal = NuvioTheme.spacing.md, vertical = NuvioTheme.spacing.sm),
             contentAlignment = Alignment.Center
         ) {
@@ -1632,8 +1634,8 @@ private fun StepperButton(
     Box(
         modifier = Modifier
             .size(40.dp)
-            .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(NuvioTheme.radii.md))
-            .clip(RoundedCornerShape(NuvioTheme.radii.md))
+            .background(Color.White.copy(alpha = 0.08f), PlayerFocusStyle.Pill)
+            .clip(PlayerFocusStyle.Pill)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onPreviewKeyEvent { event ->
                 when (event.nativeKeyEvent.keyCode) {
@@ -1656,8 +1658,8 @@ private fun StepperButton(
             .then(
                 if (isFocused) {
                     Modifier.border(
-                        NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                        RoundedCornerShape(NuvioTheme.radii.md)
+                        PlayerFocusStyle.Stroke,
+                        PlayerFocusStyle.Pill
                     )
                 } else {
                     Modifier
@@ -1701,10 +1703,10 @@ internal fun ToggleChip(
     Box(
         modifier = Modifier
             .background(
-                if (isEnabled) NuvioTheme.colors.Secondary else Color.Transparent,
-                RoundedCornerShape(NuvioTheme.radii.md)
+                if (isEnabled) PlayerFocusStyle.Selected else Color.Transparent,
+                PlayerFocusStyle.Pill
             )
-            .clip(RoundedCornerShape(NuvioTheme.radii.md))
+            .clip(PlayerFocusStyle.Pill)
             .then(if (focusRequester != null) {
             Modifier
                 .focusRequester(focusRequester)
@@ -1762,7 +1764,7 @@ internal fun ToggleChip(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = if (isEnabled) NuvioTheme.colors.OnSecondary else Color.White,
+            color = if (isEnabled) Color.White else Color.White,
             modifier = Modifier.padding(horizontal = NuvioTheme.spacing.md, vertical = NuvioTheme.spacing.sm)
         )
     }
@@ -1839,7 +1841,7 @@ private fun ColorChip(
             .then(
                 when {
                     isSelected -> Modifier.border(NuvioTheme.spacing.xxs, Color.White, CircleShape)
-                    isFocused -> Modifier.border(NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs), CircleShape)
+                    isFocused -> Modifier.border(PlayerFocusStyle.Stroke, CircleShape)
                     else -> Modifier
                 }
             )
@@ -1860,19 +1862,19 @@ private fun ColorChip(
 
 @Composable
 private fun overlayCardColors(selected: Boolean) = CardDefaults.colors(
-    containerColor = if (selected) NuvioTheme.colors.Secondary else Color.Transparent,
-    focusedContainerColor = if (selected) NuvioTheme.colors.Secondary else Color.Transparent
+    containerColor = if (selected) PlayerFocusStyle.Selected else Color.Transparent,
+    focusedContainerColor = PlayerFocusStyle.Fill
 )
 
 @Composable
 private fun overlayCardBorder() = CardDefaults.border(
     border = Border(
         border = BorderStroke(NuvioTheme.spacing.xxs, Color.Transparent),
-        shape = RoundedCornerShape(NuvioTheme.radii.md)
+        shape = PlayerFocusStyle.Pill
     ),
     focusedBorder = Border(
-        border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-        shape = RoundedCornerShape(NuvioTheme.radii.md)
+        border = PlayerFocusStyle.Stroke,
+        shape = PlayerFocusStyle.Pill
     )
 )
 

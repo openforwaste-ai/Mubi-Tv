@@ -243,6 +243,41 @@ fun PlayerScreen(
     onResumeTitle: (com.nuvio.tv.domain.model.WatchProgress) -> Unit,
     onOpenPartyMedia: (PartyMedia) -> Unit = {}
 ) {
+    // Everything the player draws, popups included, shares one look. Touch gets no ripple or
+    // tint; TV keeps the default as a fallback so no focused row can become invisible.
+    val indication = if (com.nuvio.tv.BuildConfig.IS_TV_BUILD) {
+        androidx.compose.foundation.LocalIndication.current
+    } else {
+        NoPlayerIndication
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.nuvio.tv.ui.components.LocalPlayerChrome provides true,
+        androidx.compose.foundation.LocalIndication provides indication
+    ) {
+        PlayerScreenContent(
+            viewModel = viewModel,
+            onBackPress = onBackPress,
+            onPlaybackErrorBack = onPlaybackErrorBack,
+            onPlaybackEnded = onPlaybackEnded,
+            onPlayRecommendation = onPlayRecommendation,
+            onOpenRecommendationDetails = onOpenRecommendationDetails,
+            onResumeTitle = onResumeTitle,
+            onOpenPartyMedia = onOpenPartyMedia
+        )
+    }
+}
+
+@Composable
+private fun PlayerScreenContent(
+    viewModel: PlayerViewModel,
+    onBackPress: (currentVideoId: String?, currentSeason: Int?, currentEpisode: Int?, autoPlayEnabled: Boolean, playbackCompleted: Boolean) -> Unit,
+    onPlaybackErrorBack: () -> Unit = { onBackPress(null, null, null, false, false) },
+    onPlaybackEnded: ((nextVideoId: String?, nextSeason: Int?, nextEpisode: Int?, exitReason: PlayerExitReason?) -> Unit)? = null,
+    onPlayRecommendation: (PostPlayRecommendation, manualSelection: Boolean) -> Unit = { _, _ -> },
+    onOpenRecommendationDetails: (PostPlayRecommendation) -> Unit = {},
+    onResumeTitle: (com.nuvio.tv.domain.model.WatchProgress) -> Unit,
+    onOpenPartyMedia: (PartyMedia) -> Unit = {}
+) {
     val uiState by viewModel.uiState.collectAsState()
     val playerBadges = rememberPlayerBadges(viewModel, uiState)
     val partyState by viewModel.party.state.collectAsState()
@@ -3977,9 +4012,12 @@ private fun ControlButton(
             },
         colors = IconButtonDefaults.colors(
             containerColor = Color.Transparent,
-            focusedContainerColor = Color.White,
+            focusedContainerColor = PlayerFocusStyle.Fill,
             contentColor = contentColor,
-            focusedContentColor = Color.Black
+            focusedContentColor = Color.White
+        ),
+        border = IconButtonDefaults.border(
+            focusedBorder = Border(border = PlayerFocusStyle.Stroke, shape = CircleShape)
         ),
         shape = IconButtonDefaults.shape(shape = CircleShape)
     ) {
@@ -4625,14 +4663,11 @@ private fun SubtitleDelayOverlay(
                         }
                     },
                 colors = CardDefaults.colors(
-                    containerColor = if (isResetButtonFocused) {
-                        Color.White.copy(alpha = 0.22f)
-                    } else {
-                        Color.White.copy(alpha = 0.11f)
-                    },
-                    focusedContainerColor = Color.White.copy(alpha = 0.22f)
+                    containerColor = if (isResetButtonFocused) PlayerFocusStyle.Fill else Color.Transparent,
+                    focusedContainerColor = PlayerFocusStyle.Fill
                 ),
-                shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md))
+                border = CardDefaults.border(focusedBorder = Border(PlayerFocusStyle.Stroke)),
+            shape = CardDefaults.shape(PlayerFocusStyle.Pill)
             ) {
                 Box(
                     modifier = Modifier
@@ -4661,14 +4696,11 @@ private fun SubtitleDelayOverlay(
                         }
                     },
                 colors = CardDefaults.colors(
-                    containerColor = if (isSyncLineButtonFocused) {
-                        Color.White.copy(alpha = 0.22f)
-                    } else {
-                        Color.White.copy(alpha = 0.11f)
-                    },
-                    focusedContainerColor = Color.White.copy(alpha = 0.22f)
+                    containerColor = if (isSyncLineButtonFocused) PlayerFocusStyle.Fill else Color.Transparent,
+                    focusedContainerColor = PlayerFocusStyle.Fill
                 ),
-                shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md))
+                border = CardDefaults.border(focusedBorder = Border(PlayerFocusStyle.Stroke)),
+            shape = CardDefaults.shape(PlayerFocusStyle.Pill)
             ) {
                 Box(
                     modifier = Modifier
@@ -4957,31 +4989,19 @@ internal fun PlayerOverlayButton(
     val shape = RoundedCornerShape(NuvioTheme.spacing.xxl)
     var focused by remember { mutableStateOf(false) }
     val containerColor = when {
-        !enabled -> if (primary) Color.White.copy(alpha = 0.38f)
-            else cinemaFill(NuvioTheme.colors.BackgroundCard).copy(alpha = 0.38f)
-        primary -> Color.White
-        focused -> NuvioTheme.colors.Secondary
-        else -> cinemaFill(NuvioTheme.colors.BackgroundCard)
+        !enabled -> Color.Transparent
+        focused -> PlayerFocusStyle.Fill
+        primary -> PlayerFocusStyle.Selected
+        else -> Color.Transparent
     }
-    val contentColor = when {
-        !enabled -> if (primary) Color.Black.copy(alpha = 0.38f)
-            else NuvioTheme.colors.TextPrimary.copy(alpha = 0.38f)
-        primary -> Color.Black
-        focused -> NuvioTheme.colors.OnSecondary
-        else -> NuvioTheme.colors.TextPrimary
-    }
+    val contentColor = if (enabled) Color.White else Color.White.copy(alpha = 0.38f)
     Box(
         modifier = modifier
             .onFocusChanged { focused = it.isFocused }
-            .graphicsLayer {
-                val scale = if (focused) 1.06f else 1f
-                scaleX = scale
-                scaleY = scale
-            }
             .clip(shape)
             .background(containerColor, shape)
             .border(
-                if (focused) NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
+                if (focused) PlayerFocusStyle.Stroke
                 else BorderStroke(0.dp, Color.Transparent),
                 shape
             )
@@ -5145,9 +5165,10 @@ private fun DiscTitleItem(
     Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
+        border = CardDefaults.border(focusedBorder = Border(PlayerFocusStyle.Stroke)),
         colors = CardDefaults.colors(
-            containerColor = if (isSelected) NuvioTheme.colors.Secondary.copy(alpha = 0.2f) else cinemaFill(NuvioTheme.colors.BackgroundCard),
-            focusedContainerColor = NuvioTheme.colors.FocusBackground
+            containerColor = if (isSelected) PlayerFocusStyle.Selected else Color.Transparent,
+            focusedContainerColor = PlayerFocusStyle.Fill
         ),
         shape = CardDefaults.shape(shape = RoundedCornerShape(NuvioTheme.radii.sm))
     ) {
@@ -5262,9 +5283,10 @@ private fun MoreActionItem(
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused },
+        border = CardDefaults.border(focusedBorder = Border(PlayerFocusStyle.Stroke)),
         colors = CardDefaults.colors(
-            containerColor = cinemaFill(NuvioTheme.colors.BackgroundCard),
-            focusedContainerColor = NuvioTheme.colors.FocusBackground
+            containerColor = Color.Transparent,
+            focusedContainerColor = PlayerFocusStyle.Fill
         ),
         shape = CardDefaults.shape(shape = RoundedCornerShape(10.dp))
     ) {
@@ -5291,9 +5313,10 @@ private fun SpeedItem(
         modifier = modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused },
+        border = CardDefaults.border(focusedBorder = Border(PlayerFocusStyle.Stroke)),
         colors = CardDefaults.colors(
-            containerColor = if (isSelected) NuvioTheme.colors.Secondary.copy(alpha = 0.2f) else cinemaFill(NuvioTheme.colors.BackgroundCard),
-            focusedContainerColor = NuvioTheme.colors.FocusBackground
+            containerColor = if (isSelected) PlayerFocusStyle.Selected else Color.Transparent,
+            focusedContainerColor = PlayerFocusStyle.Fill
         ),
         shape = CardDefaults.shape(shape = RoundedCornerShape(NuvioTheme.radii.sm))
     ) {
@@ -5335,22 +5358,18 @@ internal fun DialogButton(
         enabled = enabled,
         modifier = modifier,
         colors = ButtonDefaults.colors(
-            containerColor = if (isPrimary) NuvioTheme.colors.Secondary else cinemaFill(NuvioTheme.colors.BackgroundCard),
-            contentColor = if (isPrimary) NuvioTheme.colors.OnSecondary else NuvioTheme.colors.TextSecondary,
-            focusedContainerColor = if (isPrimary) NuvioTheme.colors.SecondaryVariant else NuvioTheme.colors.FocusBackground,
-            focusedContentColor = if (isPrimary) NuvioTheme.colors.OnSecondaryVariant else NuvioTheme.colors.Primary
+            containerColor = if (isPrimary) PlayerFocusStyle.Selected else Color.Transparent,
+            contentColor = Color.White,
+            focusedContainerColor = PlayerFocusStyle.Fill,
+            focusedContentColor = Color.White
         ),
         border = ButtonDefaults.border(
             focusedBorder = Border(
-                border = if (isPrimary) {
-                    BorderStroke(NuvioTheme.spacing.xxs, NuvioTheme.colors.SecondaryVariant)
-                } else {
-                    NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
-                },
-                shape = RoundedCornerShape(NuvioTheme.radii.md)
+                border = PlayerFocusStyle.Stroke,
+                shape = PlayerFocusStyle.Pill
             )
         ),
-        shape = ButtonDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
+        shape = ButtonDefaults.shape(PlayerFocusStyle.Pill),
         scale = ButtonDefaults.scale(focusedScale = 1f)
     ) {
         Text(
