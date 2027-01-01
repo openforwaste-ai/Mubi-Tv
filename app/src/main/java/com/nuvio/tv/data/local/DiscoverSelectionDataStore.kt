@@ -1,36 +1,30 @@
 package com.nuvio.tv.data.local
 
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
 import com.nuvio.tv.core.profile.ProfileManager
-import kotlinx.coroutines.flow.first
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * The Discover choice of each profile, held only while the app is open:
+ * after a complete close, Discover starts from its default again.
+ */
 @Singleton
 class DiscoverSelectionDataStore @Inject constructor(
-    private val factory: ProfileDataStoreFactory,
     private val profileManager: ProfileManager
 ) {
     private companion object {
-        const val FEATURE = "discover_selection"
         const val DEFAULT_CATALOG_KEY = "com.linvo.cinemeta_movie_top"
-        val selectedCatalogKey = stringPreferencesKey("selected_catalog_key")
     }
 
-    private fun store() = factory.get(profileManager.activeProfileId.value, FEATURE)
+    private val selectedCatalogKeys = ConcurrentHashMap<Int, String>()
 
-    suspend fun getSelectedCatalogKey(): String? =
-        store().data.first()[selectedCatalogKey]
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?: DEFAULT_CATALOG_KEY
+    fun getSelectedCatalogKey(): String =
+        selectedCatalogKeys[profileManager.activeProfileId.value] ?: DEFAULT_CATALOG_KEY
 
-    suspend fun setSelectedCatalogKey(catalogKey: String) {
+    fun setSelectedCatalogKey(catalogKey: String) {
         val normalized = catalogKey.trim()
         if (normalized.isEmpty()) return
-        store().edit { preferences ->
-            preferences[selectedCatalogKey] = normalized
-        }
+        selectedCatalogKeys[profileManager.activeProfileId.value] = normalized
     }
 }
