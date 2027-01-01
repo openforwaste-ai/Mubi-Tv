@@ -2,6 +2,8 @@
 
 package com.nuvio.tv.ui.components
 
+import kotlin.math.abs
+import androidx.compose.runtime.compositionLocalOf
 import android.os.Looper
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
@@ -51,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -92,6 +95,12 @@ private val ReorderTravelSpec = tween<Float>(
     durationMillis = NuvioMotion.tokens.durations.medium,
     easing = NuvioMotion.tokens.easings.emphasized,
 )
+
+/**
+ * Touch: a row puts this on its drag handle (grip). Dragging the handle moves
+ * the row straight away; anywhere else on the row needs a long press first.
+ */
+val LocalTvReorderDragHandle = compositionLocalOf<Modifier> { Modifier }
 
 @Composable
 fun <T> TvReorderList(
@@ -176,6 +185,8 @@ fun <T> TvReorderList(
     // slot animations and the finger offset compose instead of fighting.
     val touchDragOffsets = remember { mutableStateMapOf<String, Float>() }
     var touchDragKey by remember { mutableStateOf<String?>(null) }
+    val handlePressed = remember { mutableSetOf<String>() }
+    val latestOnConfirmMove by rememberUpdatedState(onConfirmMove)
     val offsetJobs = remember { mutableMapOf<String, Job>() }
     val rowContentCache = remember(movingKey) {
         TvReorderRowCache<T, @Composable () -> Unit>()
@@ -266,7 +277,7 @@ fun <T> TvReorderList(
     }
 
     fun pinScroll() {
-        val movingIndex = movingKey?.let { animatedIndices[it] }
+        val movingIndex = runtime.latestMovingKey?.let { animatedIndices[it] }
         pinnedScrollPx = if (scrollToTopOnEdgeItem && movingIndex == 0) {
             0
         } else {
@@ -462,20 +473,23 @@ fun <T> TvReorderList(
         }
     }
 
-    fun confirmFromUi(fromOkKey: Boolean) {
-        val activeKey = movingKey ?: return
+    // Reads the latest state: gestures and cached rows can hold an old closure.
+    fun confirmFromUi(fromOkKey: Boolean, draggedKey: String? = null) {
+        val activeKey = runtime.latestMovingKey ?: draggedKey ?: return
         stopRepeat()
         pinScroll()
         runtime.suppressCenteringForSameRow = true
         suppressStartMove = fromOkKey
-        onConfirmMove(activeKey)
+        latestOnConfirmMove(activeKey)
     }
 
     val currentMovingKey by rememberUpdatedState(movingKey)
     val currentOnMoveBy by rememberUpdatedState(onMoveBy)
     val currentOnStartMove by rememberUpdatedState(onStartMove)
     val currentCanMove by rememberUpdatedState(canMove)
-    val currentConfirmFromUi by rememberUpdatedState({ confirmFromUi(fromOkKey = false) })
+    val currentConfirmDrag by rememberUpdatedState({ draggedKey: String ->
+        confirmFromUi(fromOkKey = false, draggedKey = draggedKey)
+    })
 
     fun handleMoveKey(nativeKeyCode: Int, action: Int, repeatCount: Int): Boolean {
         if (movingKey == null) return false
@@ -783,40 +797,60 @@ fun <T> TvReorderList(
                                                         awaitPointerEventScope {
                                                             while (true) {
                                                                 val down = awaitPointerEvent(PointerEventPass.Main)
-                                                                    .changes.firstOrNull { it.changedToDown() }
+                                                                    .changes.firstOrNull { it.changedToDownIgnoreConsumed() }
                                                                     ?: continue
+                                                                val fromHandle = handlePressed.remove(itemKey)
+                                                                // A press a button on the row took is not ours, except on the handle.
+                                                                if (!fromHandle && down.isConsumed) continue
                                                                 val downId = down.id
                                                                 var lastPosition = down.position
-                                                                // Long press picks the row up; a plain drag
-                                                                // scrolls the list, a tap uses the row's
-                                                                // own controls.
-                                                                val completedEarly: Unit? = withTimeoutOrNull(
-                                                                    viewConfiguration.longPressTimeoutMillis
-                                                                ) {
+                                                                if (fromHandle) {
+                                                                    // Handle: drags at once; a tap still picks up / drops.
+                                                                    var dragging = false
                                                                     while (true) {
                                                                         val event = awaitPointerEvent(PointerEventPass.Main)
                                                                         val change = event.changes.firstOrNull { it.id == downId }
                                                                         if (change == null || !change.pressed) break
-                                                                        lastPosition = change.position
-                                                                        if ((change.position - down.position).getDistance() >
-                                                                            viewConfiguration.touchSlop
+                                                                        if (abs(change.position.y - down.position.y) >
+                                                                            viewConfiguration.touchSlop * 0.8f
                                                                         ) {
+                                                                            change.consume()
+                                                                            dragging = true
                                                                             break
                                                                         }
                                                                     }
+                                                                    if (!dragging) continue
+                                                                } else {
+                                                                    // Long press picks the row up; a plain drag
+                                                                    // scrolls the list, a tap uses the row's
+                                                                    // own controls.
+                                                                    val completedEarly: Unit? = withTimeoutOrNull(
+                                                                        viewConfiguration.longPressTimeoutMillis
+                                                                    ) {
+                                                                        while (true) {
+                                                                            val event = awaitPointerEvent(PointerEventPass.Main)
+                                                                            val change = event.changes.firstOrNull { it.id == downId }
+                                                                            if (change == null || !change.pressed) break
+                                                                            lastPosition = change.position
+                                                                            if ((change.position - down.position).getDistance() >
+                                                                                viewConfiguration.touchSlop
+                                                                            ) {
+                                                                                break
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    if (completedEarly != null) continue
                                                                 }
-                                                                if (completedEarly != null) continue
                                                                 val activeMovingKey = currentMovingKey
                                                                 if (activeMovingKey != null && activeMovingKey != itemKey) continue
-                                                                if (!currentCanMove(item)) continue
-                                                                if (activeMovingKey != itemKey) {
-                                                                    if (suppressStartMove) continue
+                                                                // canMove only gates picking up a new row.
+                                                                if (activeMovingKey == null) {
+                                                                    if (!currentCanMove(item) || suppressStartMove) continue
                                                                     currentOnStartMove(itemKey)
                                                                 }
                                                                 touchDragKey = itemKey
                                                                 var totalDragPx = 0f
                                                                 var stepsApplied = 0
-                                                                var moved = false
                                                                 down.consume()
                                                                 while (true) {
                                                                     val event = awaitPointerEvent(PointerEventPass.Main)
@@ -838,12 +872,10 @@ fun <T> TvReorderList(
                                                                         while (totalDragPx >= (stepsApplied + 0.5f) * stepPx) {
                                                                             if (currentOnMoveBy(itemKey, 1) == null) break
                                                                             stepsApplied++
-                                                                            moved = true
                                                                         }
                                                                         while (totalDragPx <= (stepsApplied - 0.5f) * stepPx) {
                                                                             if (currentOnMoveBy(itemKey, -1) == null) break
                                                                             stepsApplied--
-                                                                            moved = true
                                                                         }
                                                                         touchDragOffsets[itemKey] =
                                                                             totalDragPx - stepsApplied * stepPx
@@ -867,7 +899,9 @@ fun <T> TvReorderList(
                                                                 }
                                                                 touchDragOffsets.remove(itemKey)
                                                                 touchDragKey = null
-                                                                if (moved) currentConfirmFromUi()
+                                                                // Always drop on release, moved or not: a row left
+                                                                // picked up locks the rest of the list.
+                                                                currentConfirmDrag(itemKey)
                                                             }
                                                         }
                                                     }
@@ -876,17 +910,33 @@ fun <T> TvReorderList(
                                                 }
                                             ),
                                     ) {
-                                        itemContent(
-                                            item,
-                                            isMoving,
-                                            {
-                                                if (!suppressStartMove && canMove(item)) {
-                                                    onStartMove(itemKey)
+                                        val dragHandle = if (touchDragEnabled) {
+                                            Modifier.pointerInput(itemKey) {
+                                                awaitPointerEventScope {
+                                                    while (true) {
+                                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                        if (event.changes.any { it.changedToDown() }) {
+                                                            handlePressed.add(itemKey)
+                                                        }
+                                                    }
                                                 }
-                                            },
-                                            { confirmFromUi(fromOkKey = false) },
-                                        )
-                                        if (isMoving && canMove(item) && isTouchDevice()) {
+                                            }
+                                        } else {
+                                            Modifier
+                                        }
+                                        CompositionLocalProvider(LocalTvReorderDragHandle provides dragHandle) {
+                                            itemContent(
+                                                item,
+                                                isMoving,
+                                                {
+                                                    if (!suppressStartMove && canMove(item)) {
+                                                        onStartMove(itemKey)
+                                                    }
+                                                },
+                                                { confirmFromUi(fromOkKey = false) },
+                                            )
+                                        }
+                                        if (isMoving && isTouchDevice()) {
                                             Row(
                                                 modifier = Modifier
                                                     .align(Alignment.CenterEnd)

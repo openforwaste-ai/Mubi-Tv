@@ -2,6 +2,8 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.LocalTvReorderDragHandle
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import com.nuvio.tv.ui.components.tvFocusOutline
 import kotlin.math.roundToInt
@@ -276,6 +278,7 @@ private fun SidebarTabTile(
         Box(
             Modifier
                 .testTag("nav_tab_grip_$route")
+                .then(LocalTvReorderDragHandle.current)
                 .size(40.dp)
                 .clip(CircleShape)
                 .background(if (isMoving) NuvioTheme.colors.Secondary else Color.Transparent, CircleShape)
@@ -472,11 +475,12 @@ internal fun LayoutSidebarSection(
         onMoveBy = { route, direction ->
             val from = draftTabItems.indexOfFirst { it.first == route }
             val to = (from + direction).coerceIn(draftTabItems.indices)
+            // At either end there is nowhere to go: report no move.
             if (from >= 0 && to != from) {
                 draftTabItems = draftTabItems.toMutableList().apply { add(to, removeAt(from)) }
                 to
             } else {
-                from.takeIf { it >= 0 }
+                null
             }
         },
         onConfirmMove = {
@@ -487,7 +491,10 @@ internal fun LayoutSidebarSection(
             draftTabItems = effectiveTabItems
             movingTabKey = null
         },
-        modifier = Modifier.heightIn(max = 560.dp),
+        // Shorter than the screen, so the list scrolls itself to keep a moving row in view.
+        modifier = Modifier.heightIn(
+            max = (LocalConfiguration.current.screenHeightDp - 220).coerceIn(240, 560).dp
+        ),
         rowSpacing = NuvioTheme.spacing.sm
     ) { (route, label), isMoving, onStartMove, onConfirmMove ->
         val tabVisible = route !in hiddenTabs
