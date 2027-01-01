@@ -285,7 +285,7 @@ fun DiscoverBrowseScreen(
                             lastVisible >= state.items.size - 6
                         }
                     }
-                    LaunchedEffect(shouldLoadMore) {
+                    LaunchedEffect(shouldLoadMore, state.items.size) {
                         if (shouldLoadMore) viewModel.onLoadMore()
                     }
                     LazyVerticalGrid(
