@@ -1,5 +1,10 @@
 package com.nuvio.tv.ui.screens.livetv
 
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
+import com.nuvio.tv.ui.components.tvRemoteSkips
+import com.nuvio.tv.ui.components.tvFocusOutline
+import com.nuvio.tv.ui.components.TvSelectKeyCodes
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -194,6 +199,7 @@ fun LiveTestTvScreen(
                 onClick = viewModel::refresh,
                 enabled = !state.refreshing,
                 modifier = Modifier
+                    .tvFocusOutline(CircleShape)
                     .size(44.dp)
                     .clip(CircleShape)
                     .background(NuvioTheme.colors.SurfaceVariant)
@@ -393,13 +399,42 @@ private fun LiveTestChannelCard(
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
+    // Remote: Menu, or holding OK, toggles the favourite (the star inside a
+    // focused card cannot be reached with the D-pad).
+    var longPressed by remember(channel.key) { mutableStateOf(false) }
     Column {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1.5f)
+                .tvFocusOutline(RoundedCornerShape(12.dp), Color(0xFFFFC94D))
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color(0xFFF2F2F2))
+                .onPreviewKeyEvent { event ->
+                    if (!isTvFlavorBuild) return@onPreviewKeyEvent false
+                    val native = event.nativeKeyEvent
+                    val down = native.action == android.view.KeyEvent.ACTION_DOWN
+                    if (native.keyCode == android.view.KeyEvent.KEYCODE_MENU) {
+                        if (down && native.repeatCount == 0) onToggleFavorite()
+                        true
+                    } else if (native.keyCode in TvSelectKeyCodes) {
+                        if (down && native.repeatCount == 0) {
+                            longPressed = false
+                            false
+                        } else if (down) {
+                            if (!longPressed) {
+                                longPressed = true
+                                onToggleFavorite()
+                            }
+                            true
+                        } else {
+                            // swallow the release of a hold so it does not also play
+                            longPressed.also { longPressed = false }
+                        }
+                    } else {
+                        false
+                    }
+                }
                 .clickable { onClick() },
             contentAlignment = Alignment.Center
         ) {
@@ -437,7 +472,7 @@ private fun LiveTestChannelCard(
                     .background(Color.Black.copy(alpha = 0.35f)),
                 contentAlignment = Alignment.Center
             ) {
-                IconButton(onClick = onToggleFavorite, modifier = Modifier.size(30.dp)) {
+                IconButton(onClick = onToggleFavorite, modifier = Modifier.tvRemoteSkips().size(30.dp)) {
                     Icon(
                         Icons.Filled.Star,
                         contentDescription = null,
