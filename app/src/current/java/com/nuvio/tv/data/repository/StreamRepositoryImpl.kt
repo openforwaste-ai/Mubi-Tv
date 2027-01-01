@@ -18,6 +18,7 @@ import com.nuvio.tv.core.usenet.UnplayableReleases
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
 import com.nuvio.tv.core.usenet.UsenetSourceSettings
 import com.nuvio.tv.data.local.DebridSettingsDataStore
+import com.nuvio.tv.data.local.PlayerSettingsDataStore
 import com.nuvio.tv.data.mapper.toDomain
 import com.nuvio.tv.data.mediaserver.ServerStreamSource
 import com.nuvio.tv.data.mediaserver.ServerStreams
@@ -69,6 +70,7 @@ class StreamRepositoryImpl @Inject constructor(
     private val pluginManager: PluginManager,
     private val profileManager: ProfileManager,
     private val debridSettingsDataStore: DebridSettingsDataStore,
+    private val playerSettingsDataStore: PlayerSettingsDataStore,
     private val tmdbService: TmdbService,
     private val debridStreamPresentation: DebridStreamPresentation,
     private val localDebridAvailabilityService: LocalDebridAvailabilityService,
@@ -172,7 +174,7 @@ class StreamRepositoryImpl @Inject constructor(
                 if (result !is NetworkResult.Success) result
                 else NetworkResult.Success(BuiltInUsenetService.arrangeOutcomes(result.data, unplayable::contains, unplayable::played,
                     sourceConfiguration.usenetSources.availableFirst, unplayable::sibling)
-                    .applyStreamRules(type, isEpisode = episode != null))
+                    .applyStreamRules(type, isEpisode = episode != null, maxSizeMb = maxStreamSizeMb()))
             }
         )
     }
@@ -185,7 +187,10 @@ class StreamRepositoryImpl @Inject constructor(
         episode: Int?
     ): List<AddonStreams>? = streamSearchSessions.peek(
         buildStreamSearchRequestKey(captureSourceConfiguration(), type, videoId, season, episode)
-    )?.applyStreamRules(type, isEpisode = episode != null)
+    )?.applyStreamRules(type, isEpisode = episode != null, maxSizeMb = maxStreamSizeMb())
+
+    private suspend fun maxStreamSizeMb(): Long =
+        playerSettingsDataStore.playerSettings.first().streamAutoPlayMaxSizeMb
 
     private fun buildStreamSearchRequestKey(
         sourceConfiguration: StreamSourceConfigurationSnapshot,

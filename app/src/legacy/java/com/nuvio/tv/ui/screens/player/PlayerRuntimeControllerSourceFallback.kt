@@ -454,18 +454,18 @@ internal fun nextSourceFallbackCandidate(
         StreamAutoPlayMode.REGEX_MATCH, StreamAutoPlaySource.ALL_SOURCES
     )?.let { return it }
     // 2) Last resort: search the loaded list (All) — including the same
-    // server — dropping the size cap, then the quality cap, then the
-    // regex/source/mode gates, before ever showing the error screen.
+    // server — dropping the quality cap, then the regex/source/mode
+    // gates (never the size limit), before ever showing the error screen.
     select(
-        settings.streamAutoPlayMaxQuality, 0L, settings.streamAutoPlayRegex,
+        settings.streamAutoPlayMaxQuality, settings.streamAutoPlayMaxSizeMb, settings.streamAutoPlayRegex,
         StreamAutoPlayMode.REGEX_MATCH, settings.streamAutoPlaySource
     )?.let { return it }
     select(
-        "ANY", 0L, settings.streamAutoPlayRegex,
+        "ANY", settings.streamAutoPlayMaxSizeMb, settings.streamAutoPlayRegex,
         StreamAutoPlayMode.REGEX_MATCH, settings.streamAutoPlaySource
     )?.let { return it }
     return select(
-        "ANY", 0L, "",
+        "ANY", settings.streamAutoPlayMaxSizeMb, "",
         StreamAutoPlayMode.REGEX_MATCH, StreamAutoPlaySource.ALL_SOURCES
     )
 }

@@ -427,6 +427,11 @@ class StreamRepositoryPluginIsolationTest {
                 pluginManager = pluginManager,
                 profileManager = profileManager,
                 debridSettingsDataStore = debridSettingsDataStore,
+                playerSettingsDataStore = mockk {
+                    every { playerSettings } returns kotlinx.coroutines.flow.flowOf(
+                        com.nuvio.tv.data.local.PlayerSettings()
+                    )
+                },
                 tmdbService = tmdbService,
                 debridStreamPresentation = presentation,
                 localDebridAvailabilityService = availability,

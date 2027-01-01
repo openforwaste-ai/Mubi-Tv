@@ -49,4 +49,17 @@ class StreamRulesTest {
         assertEquals(-1, indexOfPlayingSource(listOf(first), second))
         assertEquals(-1, indexOfPlayingSource(listOf(first), stream("720p", url = "https://host/c")))
     }
+
+    @Test
+    fun `nothing over the maximum size is listed or reopened from a saved link`() {
+        val remux = stream("1080p", "42.47 GB")
+        val small = stream("1080p", "2.4 GB")
+        val groups = listOf(com.nuvio.tv.domain.model.AddonStreams("Addon", null, listOf(remux, small)))
+
+        assertEquals(listOf(small), groups.applyStreamRules("movie", isEpisode = false, maxSizeMb = 2560L).single().streams)
+        assertEquals(2, groups.applyStreamRules("movie", isEpisode = false, maxSizeMb = 0L).single().streams.size)
+        assertFalse(savedLinkFitsSizeLimit(null, "Torrentio 1080p", "💾 42.47 GB", 2560L))
+        assertFalse(savedLinkFitsSizeLimit(13L * 1024 * 1024 * 1024, "1080p", null, 2560L))
+        assertTrue(savedLinkFitsSizeLimit(null, "1080p", null, 2560L))
+    }
 }

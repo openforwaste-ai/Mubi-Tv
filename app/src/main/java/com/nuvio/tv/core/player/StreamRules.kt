@@ -2,6 +2,7 @@ package com.nuvio.tv.core.player
 
 import com.nuvio.tv.domain.model.AddonStreams
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.domain.model.StreamBehaviorHints
 
 private const val BYTES_PER_MB = 1024L * 1024L
 private const val MIN_MOVIE_BYTES = 500L * BYTES_PER_MB
@@ -29,9 +30,38 @@ internal fun Stream.passesStreamRules(type: String, isEpisode: Boolean): Boolean
     return size >= if (series) MIN_EPISODE_BYTES else MIN_MOVIE_BYTES
 }
 
-internal fun List<AddonStreams>.applyStreamRules(type: String, isEpisode: Boolean): List<AddonStreams> {
+/** Whether a stream is within the maximum size setting (0 = any). An unstated size passes. */
+internal fun Stream.fitsSizeLimit(maxSizeMb: Long): Boolean {
+    if (maxSizeMb <= 0L) return true
+    val size = streamSizeBytesOrNull() ?: clientResolve?.stream?.raw?.size ?: return true
+    return size <= maxSizeMb * BYTES_PER_MB
+}
+
+/** [fitsSizeLimit] for a link saved from an earlier play, whose size may only be in its labels. */
+internal fun savedLinkFitsSizeLimit(videoSize: Long?, name: String?, description: String?, maxSizeMb: Long): Boolean {
+    val saved = Stream(
+        name = name,
+        title = null,
+        description = description,
+        url = null,
+        ytId = null,
+        infoHash = null,
+        fileIdx = null,
+        externalUrl = null,
+        behaviorHints = videoSize?.let {
+            StreamBehaviorHints(notWebReady = null, bingeGroup = null, countryWhitelist = null,
+                proxyHeaders = null, videoSize = it)
+        },
+        addonName = "",
+        addonLogo = null
+    )
+    return saved.fitsSizeLimit(maxSizeMb)
+}
+
+/** No list, and so no automatic choice, ever receives a stream these rules refuse. */
+internal fun List<AddonStreams>.applyStreamRules(type: String, isEpisode: Boolean, maxSizeMb: Long = 0L): List<AddonStreams> {
     return mapNotNull { group ->
-        val kept = group.streams.filter { it.passesStreamRules(type, isEpisode) }
+        val kept = group.streams.filter { it.passesStreamRules(type, isEpisode) && it.fitsSizeLimit(maxSizeMb) }
         if (kept.isEmpty()) null else group.copy(streams = kept)
     }
 }

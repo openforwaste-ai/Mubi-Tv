@@ -20,7 +20,9 @@ import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.player.filterByStreamConstraints
 import com.nuvio.tv.core.player.filterOutBelowQualitySizeFloors
 import com.nuvio.tv.core.player.filterOutDisallowedAudioLanguages
+import com.nuvio.tv.core.player.fitsSizeLimit
 import com.nuvio.tv.core.player.matchesStreamConstraints
+import com.nuvio.tv.core.player.savedLinkFitsSizeLimit
 import com.nuvio.tv.core.tracking.TrackingMediaKind
 import com.nuvio.tv.core.tracking.TrackingMediaReference
 import com.nuvio.tv.core.tracking.TrackingScrobbleCoordinator
@@ -540,7 +542,7 @@ class StreamScreenViewModel @Inject constructor(
         // Instant replay: the stored URL + headers play as-is, no fetch,
         // no matching — works for plugin streams too, which have no
         // per-source fetch API.
-        rememberedReplayStream(remembered)?.let { replay ->
+        rememberedReplayStream(remembered)?.takeIf { it.fitsSizeLimit(streamMaxSizeMb) }?.let { replay ->
             Log.d(
                 "NuvioLastStream",
                 "fast-path HIT direct replay: addon=${remembered.addonName} stream=${replay.name}"
@@ -588,7 +590,7 @@ class StreamScreenViewModel @Inject constructor(
             )
             return null
         }
-        val matched = matchRememberedStream(streams, remembered)
+        val matched = matchRememberedStream(streams.filter { it.fitsSizeLimit(streamMaxSizeMb) }, remembered)
         Log.d(
             "NuvioLastStream",
             "fast-path ${if (matched != null) "HIT" else "miss"}: addon=${addon.displayName} " +
@@ -769,7 +771,10 @@ class StreamScreenViewModel @Inject constructor(
                 val cached = streamLinkCacheDataStore.getValid(
                     contentKey = streamCacheKey,
                     maxAgeMs = playerSettings.streamReuseLastLinkCacheHours * 60L * 60L * 1000L
-                )
+                )?.takeIf {
+                    savedLinkFitsSizeLimit(it.videoSize, it.streamName, it.streamDescription,
+                        playerSettings.streamAutoPlayMaxSizeMb)
+                }
                 // A Usenet release opens again like a chosen result, with today's providers, unless
                 // it has failed since or no provider is enabled; the list then shows as usual.
                 val cachedUsenet = cached?.nzbUrl?.let { nzbUrl ->
