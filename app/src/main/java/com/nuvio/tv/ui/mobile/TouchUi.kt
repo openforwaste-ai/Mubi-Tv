@@ -66,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 
 @Composable
 fun isTouchDevice(): Boolean {
+    if (isTvFlavorBuild) return false
     val c = LocalContext.current
     val uiMode = androidx.compose.ui.platform.LocalConfiguration.current.uiMode
     return !c.packageManager.hasSystemFeature("android.software.leanback") &&
