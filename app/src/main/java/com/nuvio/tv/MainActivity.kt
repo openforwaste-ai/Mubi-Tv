@@ -416,6 +416,7 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) TvNavFocusHub.onAppStart()
         com.nuvio.tv.ui.mobile.TouchUiBridge.init()
         if (com.nuvio.tv.ui.mobile.CrashReporter.showLastCrash(this)) return
         isFirstResumeAfterCreate = true
@@ -1645,6 +1646,7 @@ open class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (openingAnimation?.consumeKey(event) == true) return true
         if (ambientIdleController.consumeKeyEvent(event)) return true
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) TvNavFocusHub.keyPresses++
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (longPressBackHeld.value) {
                 if (event.action == KeyEvent.ACTION_UP) longPressBackHeld.value = false

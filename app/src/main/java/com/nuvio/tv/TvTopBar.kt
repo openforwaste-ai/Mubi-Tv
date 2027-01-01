@@ -54,6 +54,7 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.ui.components.tvKeyClick
 import com.nuvio.tv.ui.navigation.Screen
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
@@ -73,7 +74,18 @@ internal object TvNavFocusHub {
     var topBarHasFocus: Boolean = false
     /** Home takes focus to the bar once per app start, not on every return. */
     var initialFocusDone: Boolean = false
+    /** Remote presses so far; the first one after start ends the startup focus hold. */
+    var keyPresses: Int = 0
+    var keyPressesAtStart: Int? = null
+
+    /** A new app start (the process may outlive the activity). */
+    fun onAppStart() {
+        initialFocusDone = false
+        keyPressesAtStart = null
+    }
 }
+
+private const val STARTUP_FOCUS_HOLD_MS = 20_000L
 
 private val TvTopBarInk = Color(0xFF16181C)
 /** The one highlight on the bar: smoked glass, cool like the frosted white under it. */
@@ -117,18 +129,6 @@ internal fun TvTopNavBar(
             TvNavFocusHub.topBarHasFocus = false
         }
     }
-    // First launch on Home starts with focus on the top bar Home tab.
-    // The bar leaves the screen with Home, so the flag lives outside it: coming
-    // back restores Home's own focus instead of yanking it up here.
-    LaunchedEffect(Unit) {
-        if (!TvNavFocusHub.initialFocusDone && selectedDrawerRoute == Screen.Home.route) {
-            TvNavFocusHub.initialFocusDone = true
-            // Let the home content settle its own first focus, then the bar
-            // (the entry point) wins on a cold start.
-            delay(300)
-            homeRequester?.let { runCatching { it.requestFocus() } }
-        }
-    }
     val pillShape = RoundedCornerShape(50)
     // Tracked from item focus gains so the bar's ends can wrap around:
     // Left on the first tab goes to the last, Right on the last to the first.
@@ -136,6 +136,28 @@ internal fun TvTopNavBar(
     val focusedIndex = remember { mutableIntStateOf(-1) }
     // While the remote is on the bar, only the item it points at is highlighted.
     var barHasFocus by remember { mutableStateOf(false) }
+    // Opening the app puts the remote on the bar's Home tab and keeps it there
+    // while the page loads (loading rows and the hero ask for focus too), until
+    // the first press. Coming back to Home later restores the page's own focus.
+    // The flag is set only at the end, so a bar that is rebuilt mid-start
+    // (layout settings arriving) carries on.
+    val homeIndex = drawerItems.indexOfFirst { it.route == Screen.Home.route }
+    LaunchedEffect(homeRequester, homeIndex, selectedDrawerRoute) {
+        if (TvNavFocusHub.initialFocusDone || homeRequester == null || homeIndex < 0 ||
+            selectedDrawerRoute != Screen.Home.route
+        ) return@LaunchedEffect
+        val start = TvNavFocusHub.keyPressesAtStart
+            ?: TvNavFocusHub.keyPresses.also { TvNavFocusHub.keyPressesAtStart = it }
+        withTimeoutOrNull(STARTUP_FOCUS_HOLD_MS) {
+            while (TvNavFocusHub.keyPresses == start) {
+                if (!TvNavFocusHub.topBarHasFocus || focusedIndex.intValue != homeIndex) {
+                    runCatching { homeRequester.requestFocus() }
+                }
+                delay(100)
+            }
+        }
+        TvNavFocusHub.initialFocusDone = true
+    }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val backwardKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
     val forwardKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
