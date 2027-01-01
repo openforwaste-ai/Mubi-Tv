@@ -759,8 +759,11 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     }
 
     LaunchedEffect(visible, state.isPlaying, touches, drag != null, rootChildFocused, clipPopup) {
-        if (visible && state.isPlaying && drag == null && !rootChildFocused && clipPopup == ClipPopup.None) {
+        // On TV a button always holds the focus, and every remote press restarts the wait.
+        if (visible && state.isPlaying && drag == null && (tvBuild || !rootChildFocused) && clipPopup == ClipPopup.None) {
             delay(4000)
+            // The focused button is about to disappear: keep the remote on the player.
+            if (tvBuild && rootHasFocus) runCatching { rootFocusRequester.requestFocus() }
             visible = false
         }
     }
