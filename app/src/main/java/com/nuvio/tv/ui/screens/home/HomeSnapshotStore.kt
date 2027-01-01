@@ -16,22 +16,39 @@ import java.io.File
  */
 internal data class HomeSnapshot(
     val rows: List<CatalogRow>,
-    val heroItems: List<MetaPreview>
+    val heroItems: List<MetaPreview>,
+    /** TMDB collection rows; only the TV build stores them. */
+    val tmdbRows: List<CatalogRow> = emptyList()
 )
 
 private const val HOME_SNAPSHOT_MAX_ROWS = 40
 private const val HOME_SNAPSHOT_MAX_ITEMS = 40
 
+@Synchronized
 internal fun saveHomeSnapshot(
     context: Context,
     profileId: Int,
     rows: List<CatalogRow>,
-    heroItems: List<MetaPreview>
+    heroItems: List<MetaPreview>,
+    tmdbRows: List<CatalogRow> = emptyList()
 ) {
     val root = JSONObject()
     root.put("v", 1)
+    root.put("rows", rows.toSnapshotRows())
+    root.put("tmdb", tmdbRows.toSnapshotRows())
+    val hero = JSONArray()
+    heroItems.take(HOME_SNAPSHOT_MAX_ITEMS).forEach { hero.put(it.toSnapshotJson()) }
+    root.put("hero", hero)
+    // Written beside the old file first, so closing the app mid-write cannot damage it.
+    val target = snapshotFile(context, profileId)
+    val pending = File(target.path + ".tmp")
+    pending.writeText(root.toString())
+    if (!pending.renameTo(target)) pending.delete()
+}
+
+private fun List<CatalogRow>.toSnapshotRows(): JSONArray {
     val rowsArray = JSONArray()
-    rows.filter { it.items.isNotEmpty() }
+    filter { it.items.isNotEmpty() }
         .take(HOME_SNAPSHOT_MAX_ROWS)
         .forEach { row ->
             val rowObj = JSONObject()
@@ -46,11 +63,7 @@ internal fun saveHomeSnapshot(
             rowObj.put("items", items)
             rowsArray.put(rowObj)
         }
-    root.put("rows", rowsArray)
-    val hero = JSONArray()
-    heroItems.take(HOME_SNAPSHOT_MAX_ITEMS).forEach { hero.put(it.toSnapshotJson()) }
-    root.put("hero", hero)
-    snapshotFile(context, profileId).writeText(root.toString())
+    return rowsArray
 }
 
 internal fun loadHomeSnapshot(context: Context, profileId: Int): HomeSnapshot? {
@@ -59,7 +72,23 @@ internal fun loadHomeSnapshot(context: Context, profileId: Int): HomeSnapshot? {
     val text = runCatching { file.readText() }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
     val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
     val rowsArray = root.optJSONArray("rows") ?: return null
-    val rows = buildList {
+    val rows = rowsArray.toSnapshotCatalogRows()
+    val tmdbRows = root.optJSONArray("tmdb")?.toSnapshotCatalogRows().orEmpty()
+    if (rows.isEmpty() && tmdbRows.isEmpty()) return null
+    val heroItems = buildList {
+        val heroArray = root.optJSONArray("hero")
+        if (heroArray != null) {
+            for (i in 0 until heroArray.length()) {
+                heroArray.optJSONObject(i)?.toSnapshotMetaPreview()?.let { add(it) }
+            }
+        }
+    }
+    return HomeSnapshot(rows, heroItems, tmdbRows)
+}
+
+private fun JSONArray.toSnapshotCatalogRows(): List<CatalogRow> {
+    val rowsArray = this
+    return buildList {
         for (i in 0 until rowsArray.length()) {
             val rowObj = rowsArray.optJSONObject(i) ?: continue
             val itemsArray = rowObj.optJSONArray("items") ?: continue
@@ -85,16 +114,6 @@ internal fun loadHomeSnapshot(context: Context, profileId: Int): HomeSnapshot? {
             )
         }
     }
-    if (rows.isEmpty()) return null
-    val heroItems = buildList {
-        val heroArray = root.optJSONArray("hero")
-        if (heroArray != null) {
-            for (i in 0 until heroArray.length()) {
-                heroArray.optJSONObject(i)?.toSnapshotMetaPreview()?.let { add(it) }
-            }
-        }
-    }
-    return HomeSnapshot(rows, heroItems)
 }
 
 private fun snapshotFile(context: Context, profileId: Int): File =

@@ -57,6 +57,7 @@ import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.components.PosterCardDefaults
 import com.nuvio.tv.ui.components.PosterCardStyle
 import androidx.compose.ui.res.stringResource
+import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.components.posteroptions.PosterListPickerDialog
 import com.nuvio.tv.core.tracking.LOCAL_LIBRARY_LIST_KEY
@@ -137,7 +138,11 @@ fun HomeScreen(
     }
     val initialCwResolved by viewModel.initialCwResolved.collectAsStateWithLifecycle()
     val effectiveAutoplayEnabled by viewModel.effectiveAutoplayEnabled.collectAsStateWithLifecycle()
-    val hasCatalogContent = uiState.catalogRows.any { it.items.isNotEmpty() }
+    val hasCatalogContent = uiState.catalogRows.any { it.items.isNotEmpty() } ||
+        // TV: stored TMDB rows are enough to open Home without waiting.
+        (BuildConfig.IS_TV_BUILD && uiState.homeRows.any {
+            it is HomeRow.Catalog && !it.row.isLoading && it.row.items.isNotEmpty()
+        })
     val hasCollectionContent = uiState.homeRows.any { it is HomeRow.CollectionRow }
     val hasHeroContent = uiState.heroItems.isNotEmpty()
     val modernPresentationReady = if (uiState.homeLayout != HomeLayout.MODERN) {

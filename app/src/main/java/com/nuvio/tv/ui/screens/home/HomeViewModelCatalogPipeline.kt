@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.home
 import com.nuvio.tv.domain.model.TmdbCollectionMediaType
 
 import android.util.Log
+import com.nuvio.tv.BuildConfig
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.R
 import com.nuvio.tv.core.network.NetworkResult
@@ -129,6 +130,7 @@ internal fun HomeViewModel.refreshTmdbHomeRowsPipeline() {
         .filterIsInstance<TmdbCollectionSource>()
         .distinctBy { resolver.sourceKey(it) }
     if (sources.isEmpty()) {
+        staleTmdbRowKeys = emptySet()
         if (tmdbHomeRowsCache.isNotEmpty()) {
             tmdbHomeRowsCache = emptyMap()
             scheduleUpdateCatalogRows()
@@ -136,7 +138,7 @@ internal fun HomeViewModel.refreshTmdbHomeRowsPipeline() {
         return
     }
     val wantedKeys = sources.map { resolver.sourceKey(it) }.toSet()
-    if (wantedKeys == tmdbHomeRowsCache.keys) return
+    if (wantedKeys == tmdbHomeRowsCache.keys && staleTmdbRowKeys.isEmpty()) return
     tmdbHomeRowsJob?.cancel()
     tmdbHomeRowsJob = viewModelScope.launch {
         // Transient failures (offline first launch, slow TMDB) must not
@@ -167,7 +169,11 @@ internal fun HomeViewModel.refreshTmdbHomeRowsPipeline() {
                         // Home paging goes through addon catalogs; TMDB rows page via the
                         // filter page instead, so never offer skip-based load-more here.
                         merged[row.catalogId] = row.copy(supportsSkip = false)
-                        tmdbHomeRowsCache = merged.toMap()
+                        staleTmdbRowKeys = staleTmdbRowKeys - row.catalogId
+                        // Stored rows stay up until their fresh copy lands.
+                        tmdbHomeRowsCache = tmdbHomeRowsCache.filterKeys {
+                            it in staleTmdbRowKeys && it in wantedKeys
+                        } + merged
                         scheduleUpdateCatalogRows()
                     }
                 }
@@ -809,6 +815,18 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
         )
 
         val eagerCatalogs = eagerHomeCatalogs + heroOnlyCatalogs
+        if (BuildConfig.IS_TV_BUILD) {
+            fun keyOf(entry: Pair<Addon, CatalogDescriptor>) = catalogKey(
+                addonId = entry.first.id,
+                type = entry.second.apiType,
+                catalogId = entry.second.id
+            )
+            seedStoredCatalogRows(
+                catalogKeys = (eagerCatalogs + lazyHomeCatalogs).map(::keyOf),
+                lazyKeys = lazyHomeCatalogs.map(::keyOf).toSet(),
+                generation = generation
+            )
+        }
         val shouldHoldStartupFlush = !isReload && !forceReload && !isGridLayout && eagerCatalogs.isNotEmpty()
         startupFlushHold = shouldHoldStartupFlush
         pendingCatalogLoads += eagerCatalogs.size
@@ -876,6 +894,38 @@ internal fun HomeViewModel.releaseStartupFlushHoldAndFlush(
     }
 }
 
+/** TV: puts the stored rows in place of catalogs still loading, then refreshes the off-screen ones. */
+private fun HomeViewModel.seedStoredCatalogRows(
+    catalogKeys: List<String>,
+    lazyKeys: Set<String>,
+    generation: Long
+) {
+    if (restoredSnapshotProfileId != profileManager.activeProfileId.value) return
+    val seeded = catalogKeys.filter { key ->
+        val stored = restoredSnapshotRows[key] ?: return@filter false
+        if (readCatalogRow(key) != null) return@filter false
+        replaceCatalogRow(key, stored)
+        synchronized(catalogStateLock) {
+            placeholderDescriptors.removeAll { it.catalogKey == key }
+        }
+        true
+    }
+    // A stored row never shows as a placeholder, so nothing on screen would ask for it.
+    val toRefresh = seeded.filter { it in lazyKeys }
+    if (toRefresh.isEmpty()) return
+    viewModelScope.launch {
+        delay(STORED_ROW_REFRESH_DELAY_MS)
+        toRefresh.forEach { key ->
+            if (generation != catalogLoadGeneration) return@launch
+            requestLazyCatalogLoad(key)
+            delay(STORED_ROW_REFRESH_SPACING_MS)
+        }
+    }
+}
+
+private const val STORED_ROW_REFRESH_DELAY_MS = 4_000L
+private const val STORED_ROW_REFRESH_SPACING_MS = 300L
+
 internal suspend fun HomeViewModel.restoreHomeSnapshotIfNeeded() {
     if (_uiState.value.catalogRows.isNotEmpty()) return
     // Read on the caller's dispatcher: the snapshot is capped small
@@ -885,6 +935,17 @@ internal suspend fun HomeViewModel.restoreHomeSnapshotIfNeeded() {
     val snapshot = runCatching {
         loadHomeSnapshot(appContext, profileManager.activeProfileId.value)
     }.getOrNull() ?: return
+    if (BuildConfig.IS_TV_BUILD) {
+        restoredSnapshotProfileId = profileManager.activeProfileId.value
+        restoredSnapshotRows = snapshot.rows.associateBy { it.legacyKey() }
+        val storedTmdb = snapshot.tmdbRows
+            .filter { it.catalogId !in tmdbHomeRowsCache }
+            .associate { it.catalogId to it.copy(supportsSkip = false) }
+        staleTmdbRowKeys = staleTmdbRowKeys + storedTmdb.keys
+        tmdbHomeRowsCache = storedTmdb + tmdbHomeRowsCache
+        // Before collections load there is nothing to refresh yet, and refreshing would drop the copy.
+        if (storedTmdb.isNotEmpty() && collectionsCache.isNotEmpty()) refreshTmdbHomeRowsPipeline()
+    }
     if (snapshot.rows.isEmpty()) return
     homeSnapshotProtectingRows = true
     _uiState.update { state ->
@@ -1632,9 +1693,10 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
         val rowsToPersist = displayRows.filter { it.items.isNotEmpty() }
         val heroToPersist = resolvedHeroItems
         val persistProfileId = profileManager.activeProfileId.value
+        val tmdbToPersist = if (BuildConfig.IS_TV_BUILD) tmdbHomeRowsCache.values.toList() else emptyList()
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                saveHomeSnapshot(appContext, persistProfileId, rowsToPersist, heroToPersist)
+                saveHomeSnapshot(appContext, persistProfileId, rowsToPersist, heroToPersist, tmdbToPersist)
             }
         }
     }

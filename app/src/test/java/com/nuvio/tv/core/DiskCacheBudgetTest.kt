@@ -12,4 +12,9 @@ class DiskCacheBudgetTest {
             assertTrue(limits.sum() <= 64L * 1024 * 1024)
         }
     }
+
+    @Test
+    fun tvArtworkCacheIsBounded() {
+        assertTrue(DiskCacheBudget.TV_ARTWORK in DiskCacheBudget.ARTWORK..128L * 1024 * 1024)
+    }
 }

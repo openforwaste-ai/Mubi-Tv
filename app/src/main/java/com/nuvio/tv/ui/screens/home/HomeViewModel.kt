@@ -264,6 +264,11 @@ class HomeViewModel @Inject constructor(
     // True while the shown catalog rows come from the offline snapshot;
     // a fully-failed live refresh must not wipe them.
     internal var homeSnapshotProtectingRows: Boolean = false
+    // TV: stored rows waiting to stand in for catalogs that have not answered yet.
+    internal var restoredSnapshotRows: Map<String, CatalogRow> = emptyMap()
+    internal var restoredSnapshotProfileId: Int? = null
+    // TV: TMDB rows still showing their stored copy.
+    internal var staleTmdbRowKeys: Set<String> = emptySet()
     internal var tmdbHomeRowsCache: Map<String, CatalogRow> = emptyMap()
     internal var tmdbHomeRowsJob: kotlinx.coroutines.Job? = null
     internal var tmdbDiscoverSeedAttempted: Boolean = false
