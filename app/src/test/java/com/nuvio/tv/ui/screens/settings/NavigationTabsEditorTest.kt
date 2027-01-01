@@ -88,10 +88,11 @@ class NavigationTabsEditorTest {
 
     private fun indexOf(route: String) = state.sidebarTabOrder.indexOf(route)
 
-    /** Finger drag in small steps, like a real swipe. */
-    private fun dragGripDown(route: String, rows: Float, holdMillis: Long = 0) {
+    /** Finger drag in small steps, like a real swipe. With [holdMillis] it starts on the row's label. */
+    private fun dragDown(route: String, rows: Float, holdMillis: Long = 0) {
         grip(route).performTouchInput {
-            down(center)
+            // Coordinates are the grip's: two and a half grips to the right is the label.
+            down(if (holdMillis > 0) Offset(width * 2.5f, centerY) else center)
             if (holdMillis > 0) advanceEventTime(holdMillis)
             val step = Offset(0f, height * 1.7f * rows / 20f)
             repeat(20) { moveBy(step, delayMillis = 16) }
@@ -114,7 +115,7 @@ class NavigationTabsEditorTest {
     @Test
     fun draggingTheGripReorders() {
         show()
-        dragGripDown(home, rows = 2f)
+        dragDown(home, rows = 2f)
         assertTrue("Home moved down, order=${state.sidebarTabOrder}", indexOf(home) > 0)
         switch(discover).assertIsEnabled()
     }
@@ -122,7 +123,7 @@ class NavigationTabsEditorTest {
     @Test
     fun longPressThenDragReorders() {
         show()
-        dragGripDown(home, rows = 2f, holdMillis = 900)
+        dragDown(home, rows = 2f, holdMillis = 900)
         assertTrue("Home moved down, order=${state.sidebarTabOrder}", indexOf(home) > 0)
         switch(discover).assertIsEnabled()
     }
@@ -131,7 +132,7 @@ class NavigationTabsEditorTest {
     fun longPressWithoutDraggingDoesNotLockTheSwitches() {
         show()
         grip(home).performTouchInput {
-            down(center)
+            down(Offset(width * 2.5f, centerY))
             advanceEventTime(900)
             move()
             up()
