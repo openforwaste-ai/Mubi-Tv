@@ -286,6 +286,13 @@ class TmdbFilterBrowseViewModel @Inject constructor(
         load(reset = true)
     }
 
+    /** Leaving Discover returns the sort to Hottest; the other filters stay. */
+    fun resetSort() {
+        if (_uiState.value.sort == TmdbFilterSort.HOTTEST) return
+        _uiState.update { it.copy(sort = TmdbFilterSort.HOTTEST) }
+        load(reset = true)
+    }
+
     fun onRetry() = load(reset = true)
 
     fun onLoadMore() {
