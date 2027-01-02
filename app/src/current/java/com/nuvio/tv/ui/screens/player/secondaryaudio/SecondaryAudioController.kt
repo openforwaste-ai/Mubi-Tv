@@ -146,6 +146,15 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
     private var holding = false
     private var holdStartedAtMs = 0L
     private var waitingSinceMs = 0L
+    /** The audio being heard has to get ahead again before the video goes on. */
+    private var catchingUp = false
+    private var catchUpFromMs = 0L
+    private var gaveUpWaiting = false
+    private var audioBufferedToMs = 0L
+    private var audioProgressAtMs = 0L
+
+    /** How the two players share the connection. */
+    val bandwidth = BandwidthShare()
     private var lastMainPositionMs = -1L
     private var lastFollowAtMs = 0L
     private var lastFollowPlaying = false
@@ -204,6 +213,7 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
             try {
                 while (isActive) {
                     runCatching { tick() }.onFailure { Log.w(TAG, "tick failed", it) }
+                    runCatching { balance() }.onFailure { Log.w(TAG, "balance failed", it) }
                     delay(TICK_MS)
                 }
             } finally {
@@ -233,6 +243,7 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         useFileAudio()
         saved = saved?.takeIf { it.code == code }
         requestedCode = code
+        gaveUpWaiting = false
         val current = donor
         if (current?.code == code) {
             if (current.ready) use(current)
@@ -276,6 +287,7 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
     /** Back to the audio of the file on screen. */
     fun useFileAudio() {
         requestedCode = null
+        catchingUp = false
         endHold(resume = true)
         if (_state.value.activeCode == null) return
         stopCapture()
@@ -337,6 +349,8 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         mainPlayer?.removeListener(playerEvents)
         useFileAudio()
         releaseDonor()
+        gaveUpWaiting = false
+        bandwidth.mode = BandwidthShare.Mode.OFF
         session = null
         mainPlayer = null
         planned = false
@@ -363,6 +377,8 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
             }
         }
         donor = null
+        audioBufferedToMs = 0
+        bandwidth.newAudio()
     }
 
     private fun tick() {
@@ -682,12 +698,13 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
                 )
                 .setLoadControl(
                     DefaultLoadControl.Builder()
-                        // Only a little ahead, so that switching is quick.
-                        .setBufferDurationsMs(8_000, 15_000, 500, 1_000)
-                        .setTargetBufferBytes(16 * 1024 * 1024)
+                        // The whole file is read, so the memory limit matters as much as the time.
+                        .setBufferDurationsMs(60_000, 60_000, 500, 1_000)
+                        .setTargetBufferBytes(48 * 1024 * 1024)
                         // So that a short skip back needs no new download.
                         .setBackBuffer(10_000, true)
                         .build()
+                        .let(bandwidth::audio)
                 )
                 .build()
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -742,6 +759,7 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
                 return
             }
             current.ready = true
+            gaveUpWaiting = false
             if (requestedCode == current.code) use(current)
         }
     }
@@ -803,6 +821,10 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         lastSeekAtMs = SystemClock.elapsedRealtime()
         lastMainPositionMs = -1
         _state.update { it.copy(activeCode = current.code, userDelayMs = 0, autoOffsetMs = 0) }
+        catchingUp = true
+        // A moment for the seek to report what is already loaded.
+        catchUpFromMs = SystemClock.elapsedRealtime() + HOLD_AFTER_MS
+        audioProgressAtMs = SystemClock.elapsedRealtime()
         startCapture()
         // The same picture as last time: its sync still holds and is checked again in the background.
         saved?.takeIf {
@@ -831,9 +853,6 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         val now = SystemClock.elapsedRealtime()
         val buffering = donorPlayer.playbackState == Player.STATE_BUFFERING
         if (buffering != snapshot.buffering) _state.update { it.copy(buffering = buffering) }
-        updateHold(player, donorPlayer, now)
-        // Holding can end by using the file's audio again.
-        if (_state.value.activeCode == null) return
         val playing = player.isPlaying
         val speed = player.playbackParameters.speed
         val position = player.currentPosition
@@ -869,36 +888,101 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         }
     }
 
-    /** Like the video's own buffering: when this audio runs out, the picture waits for it. */
-    private fun updateHold(player: ExoPlayer, donorPlayer: ExoPlayer, now: Long) {
-        val waiting = donorPlayer.playbackState == Player.STATE_BUFFERING
-        if (holding) {
-            when {
+    /**
+     * Decides who gets the connection, and pauses the video while audio the viewer has chosen
+     * is still on its way, the way the video itself pauses when it runs out.
+     */
+    private fun balance() {
+        val player = mainPlayer
+        if (player == null || switching) {
+            bandwidth.mode = BandwidthShare.Mode.OFF
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        val current = donor
+        val active = current != null && _state.value.activeCode == current.code
+        val videoAheadMs = player.totalBufferedDuration
+        var audioAheadMs = 0L
+        var complete = false
+        if (current != null) {
+            val offset = _state.value.let { if (active) it.autoOffsetMs - it.userDelayMs else 0L }
+            val target = (player.currentPosition + offset).coerceAtLeast(0)
+            val audio = current.player
+            val bufferedTo = audio.bufferedPosition
+            if (bufferedTo != audioBufferedToMs) {
+                audioBufferedToMs = bufferedTo
+                audioProgressAtMs = now
+            }
+            // Left far ahead by a skip back, what it holds is of no use yet.
+            val usable = target >= audio.currentPosition - IDLE_DRIFT_MS
+            audioAheadMs = if (usable) (bufferedTo - target).coerceAtLeast(0) else 0
+            complete = audio.duration != C.TIME_UNSET && bufferedTo >= audio.duration - 500
+            bandwidth.audioShiftMs = if (usable) audio.currentPosition - target else -audio.totalBufferedDuration
+        }
+        if (active && current != null) {
+            if (current.player.playbackState == Player.STATE_BUFFERING) {
+                if (waitingSinceMs == 0L) {
+                    waitingSinceMs = now
+                } else if (!catchingUp && now - waitingSinceMs >= HOLD_AFTER_MS) {
+                    catchingUp = true
+                    catchUpFromMs = now
+                }
+            } else {
+                waitingSinceMs = 0
+            }
+            // As much as the video has, within reason; or all this player will take.
+            val enough = videoAheadMs.coerceIn(RESUME_MIN_MS, RESUME_MAX_MS)
+            val full = !current.player.isLoading && current.player.playbackState == Player.STATE_READY &&
+                audioAheadMs >= 1_000
+            if (audioAheadMs >= enough || complete || full) catchingUp = false
+        }
+
+        val wanted = requestedCode
+        val onTheWay = !active && wanted != null && !gaveUpWaiting &&
+            if (current != null) current.code == wanted && !isBiggerThanVideo(current.stream) else openingCode == wanted
+        val wait = !runtime.isPartyControlLocked &&
+            (onTheWay || active && catchingUp && (holding || now >= catchUpFromMs))
+        when {
+            holding -> when {
                 // Something else started the video; leave it running.
                 player.playWhenReady -> endHold(resume = false)
-                !waiting -> endHold(resume = true)
-                now - holdStartedAtMs > MAX_HOLD_MS -> {
-                    Toast.makeText(
-                        runtime.context,
-                        "That audio is loading too slowly. Back to the video's own audio.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    useFileAudio()
-                }
+                !wait -> endHold(resume = true)
+                now - holdStartedAtMs > MAX_HOLD_MS ||
+                    current != null && now - maxOf(holdStartedAtMs, audioProgressAtMs) > STALL_MS -> giveUpWaiting(active)
             }
-            return
+            wait && player.playWhenReady -> {
+                holding = true
+                holdStartedAtMs = now
+                _state.update { it.copy(holding = true) }
+                player.playWhenReady = false
+            }
         }
-        if (!waiting || !player.isPlaying || runtime.isPartyControlLocked) {
-            waitingSinceMs = 0
-            return
+
+        bandwidth.videoAheadMs = videoAheadMs
+        bandwidth.audioAheadMs = audioAheadMs
+        bandwidth.audioComplete = complete
+        bandwidth.standbyUnused = current?.ready == true && isBiggerThanVideo(current.stream)
+        bandwidth.mode = when {
+            holding -> BandwidthShare.Mode.AUDIO_FIRST
+            current == null -> BandwidthShare.Mode.OFF
+            !current.ready -> BandwidthShare.Mode.CHECKING
+            _state.value.activeCode == null -> BandwidthShare.Mode.STANDBY
+            else -> BandwidthShare.Mode.BOTH
         }
-        if (waitingSinceMs == 0L) {
-            waitingSinceMs = now
-        } else if (now - waitingSinceMs >= HOLD_AFTER_MS) {
-            holding = true
-            holdStartedAtMs = now
-            _state.update { it.copy(holding = true) }
-            player.playWhenReady = false
+    }
+
+    private fun giveUpWaiting(active: Boolean) {
+        Toast.makeText(
+            runtime.context,
+            if (active) "That audio is loading too slowly. Back to the video's own audio."
+            else "That audio is still loading. Playing with the video's own audio until then.",
+            Toast.LENGTH_LONG
+        ).show()
+        if (active) {
+            useFileAudio()
+        } else {
+            gaveUpWaiting = true
+            endHold(resume = true)
         }
     }
 
@@ -939,7 +1023,7 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         const val TICK_MS = 250L
         const val SEARCH_TIMEOUT_MS = 60_000L
         const val SETTLE_MS = 3_000L
-        const val PREPARE_TIMEOUT_MS = 10_000L
+        const val PREPARE_TIMEOUT_MS = 25_000L
         const val MAX_ATTEMPTS = 8
         const val MAX_SEARCHES = 3
         const val IDLE_DRIFT_MS = 5_000L
@@ -952,6 +1036,9 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         const val MAX_DELAY_MS = 120_000L
         const val JUMP_MS = 1_200L
         const val HOLD_AFTER_MS = 250L
-        const val MAX_HOLD_MS = 10_000L
+        const val MAX_HOLD_MS = 60_000L
+        const val STALL_MS = 20_000L
+        const val RESUME_MIN_MS = 5_000L
+        const val RESUME_MAX_MS = 15_000L
     }
 }

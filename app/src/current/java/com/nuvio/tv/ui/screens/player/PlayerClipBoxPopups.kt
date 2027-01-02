@@ -53,8 +53,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.tv.R
-import com.nuvio.tv.core.player.preferredDesiredAudioOptions
-import com.nuvio.tv.core.player.allDesiredAudioLanguageOptions
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
 import com.nuvio.tv.domain.model.Subtitle
 import java.util.Locale
@@ -110,6 +108,7 @@ private fun ClipRadioRow(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    maxLines: Int = 1,
     onClick: () -> Unit
 ) {
     Row(
@@ -142,7 +141,7 @@ private fun ClipRadioRow(
             text = label,
             color = Color.White,
             fontSize = 16.sp,
-            maxLines = 1,
+            maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 16.dp)
         )
@@ -298,25 +297,12 @@ internal fun ClipAudioPopup(
     state: PlayerUiState,
     originalCode: String?,
     onSelectTrack: (Int) -> Unit,
-    onSelectDesired: (String) -> Unit,
-    onHideAllLanguages: () -> Unit,
     onAdvanced: () -> Unit,
     secondary: SecondaryAudioState = SecondaryAudioState(),
     onSelectSecondary: (String) -> Unit = {}
 ) {
     val tracks = state.serverAudioTracks.ifEmpty { state.audioTracks }
     val anySelected = tracks.any { it.isSelected }
-    // Desired audio: the short column (Original / Hindi / English /
-    // More). More opens the full list. Tapping a language stops
-    // playback at once and replays from the best matching stream;
-    // once one plays, nothing checks the audio again.
-    val showAllLanguages = state.showAllAudioLanguages
-    val labels = if (showAllLanguages) {
-        state.allAudioLanguageOptions.ifEmpty { allDesiredAudioLanguageOptions(originalCode) }
-    } else {
-        state.desiredAudioLanguageOptions.ifEmpty { preferredDesiredAudioOptions(originalCode) }
-    }
-    val desiredSelected = state.playingAudioLanguageLabel
     Column {
         Text(
             text = stringResource(R.string.player_pick_audio_title),
@@ -325,65 +311,28 @@ internal fun ClipAudioPopup(
             fontWeight = FontWeight.SemiBold
         )
         Spacer(modifier = Modifier.height(16.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState())
         ) {
-            Column(modifier = Modifier.width(196.dp)) {
-                Text(
-                    text = stringResource(R.string.player_audio_available),
-                    color = ClipMuted,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    tracks.forEach { track ->
-                        // While another stream's audio is heard, no track of this file is "on".
-                        val selected = secondary.activeCode == null && (track.isSelected ||
-                            (!anySelected && track.index == state.selectedAudioTrackIndex))
-                        ClipRadioRow(
-                            label = trimmedAudioLabel(track, originalCode),
-                            selected = selected
-                        ) { onSelectTrack(track.index) }
-                    }
-                    secondary.entries.forEach { entry ->
-                        ClipRadioRow(
-                            label = secondaryAudioLabel(entry, secondary),
-                            selected = entry.code == secondary.activeCode
-                        ) { onSelectSecondary(entry.code) }
-                    }
-                }
+            tracks.forEach { track ->
+                // While another stream's audio is heard, no track of this file is "on".
+                val selected = secondary.activeCode == null && (track.isSelected ||
+                    (!anySelected && track.index == state.selectedAudioTrackIndex))
+                ClipRadioRow(
+                    label = trimmedAudioLabel(track, originalCode),
+                    selected = selected
+                ) { onSelectTrack(track.index) }
             }
-            Column(modifier = Modifier.width(196.dp)) {
-                Text(
-                    text = stringResource(R.string.player_audio_desired),
-                    color = ClipMuted,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    if (showAllLanguages) {
-                        ClipRadioRow(
-                            label = stringResource(R.string.audio_desired_back),
-                            selected = false
-                        ) { onHideAllLanguages() }
-                    }
-                    labels.forEach { label ->
-                        ClipRadioRow(
-                            label = label,
-                            selected = label.equals(desiredSelected, ignoreCase = true)
-                        ) { onSelectDesired(label) }
-                    }
-                }
+            secondary.entries.forEach { entry ->
+                ClipRadioRow(
+                    label = secondaryAudioLabel(entry, secondary),
+                    selected = entry.code == secondary.activeCode,
+                    // Room for the reason when nothing was found.
+                    maxLines = 3
+                ) { onSelectSecondary(entry.code) }
             }
         }
         Spacer(modifier = Modifier.height(8.dp))

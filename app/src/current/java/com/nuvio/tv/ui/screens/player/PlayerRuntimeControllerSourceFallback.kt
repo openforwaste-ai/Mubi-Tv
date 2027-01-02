@@ -20,23 +20,6 @@ private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
 private const val SOURCE_PREPARE_TIMEOUT_MS = 15_000L
 
 /**
- * True while the generic source-fallback ladder must not switch streams:
- * a desired-audio hunt is running (it is the only switch driver), or it
- * declared the language unavailable for this video and playback must stay
- * on the stream it restored.
- */
-internal fun PlayerRuntimeController.isDesiredAudioHuntDrivingSwitches(): Boolean =
-    desiredAudioHuntActiveSequence != 0L ||
-        desiredAudioSettledVideoId == currentVideoId.orEmpty()
-
-/** A deliberate user choice takes switching back from the desired-audio hunt. */
-internal fun PlayerRuntimeController.endDesiredAudioControl() {
-    desiredAudioLanguageJob?.cancel()
-    desiredAudioHuntActiveSequence = 0L
-    desiredAudioSettledVideoId = null
-}
-
-/**
  * Treats a source that shows no first frame within the configured start-up time as failed, so it
  * falls back to the next matching source. It has an effect only where that fallback applies. It
  * runs for both engines; the mpv startup watchdog keeps its own limits, so whichever fires first
@@ -55,7 +38,6 @@ internal fun PlayerRuntimeController.scheduleSourceStartupTimeout() {
         while (true) {
             delay(SOURCE_FALLBACK_POLL_INTERVAL_MS)
             if (hasRenderedFirstFrame || currentStreamUrl != url) return@launch
-            if (isDesiredAudioHuntDrivingSwitches()) return@launch
             if (_uiState.value.error != null) return@launch
             val nowMs = android.os.SystemClock.elapsedRealtime()
             if (isInBackground) {
@@ -174,7 +156,6 @@ internal fun PlayerRuntimeController.restartSourceFallback(
     autoSelection: SourceFallbackHandoff.TriedSources?
 ) {
     sourceFallbackJob?.cancel()
-    desiredAudioSettledVideoId = null
     autoSelectedSourceUrl = playbackUrl.takeIf { url ->
         autoSelection != null && url.isNotBlank() && !url.startsWith("torrent://")
     }
@@ -232,7 +213,6 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
     if (sourceFallbackJob?.isActive == true) return true
     // Never swap away from a stream that has been playing unless the user asks for it.
     if (!userRequested && !tunneledFirstFrameAssumed && currentStreamUrl in playedStreamUrls) return false
-    if (isDesiredAudioHuntDrivingSwitches()) return false
     if (!force && (!streamAutoPlayFallbackActive || autoSwitchInternalPlayerOnErrorEnabled)) return false
     if (!force && hasRenderedFirstFrame && !tunneledFirstFrameAssumed) return false
     val failedUrl = currentStreamUrl

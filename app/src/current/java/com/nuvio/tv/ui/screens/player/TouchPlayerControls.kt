@@ -48,10 +48,8 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Close
 import com.nuvio.tv.data.repository.SkipInterval
 import com.nuvio.tv.core.player.normalizeOriginalAudioLanguageCode
-import com.nuvio.tv.core.player.AUTO_PLAY_MORE_LABEL
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Sync
-import com.nuvio.tv.ui.screens.player.secondaryaudio.DonorStatus
 import com.nuvio.tv.ui.screens.player.secondaryaudio.SecondaryAudioSyncPanel
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.runtime.*
@@ -1664,7 +1662,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     clipSubPage = ClipSubPage.Root
                 },
                 maxWidth = when {
-                    clipPopup == ClipPopup.Audio -> 560.dp
+                    clipPopup == ClipPopup.Audio -> 420.dp
                     clipPopup == ClipPopup.Subtitles &&
                         clipSubPage == ClipSubPage.Language -> 560.dp
                     clipPopup == ClipPopup.Subtitles &&
@@ -1685,27 +1683,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         },
                         onSelectTrack = { index ->
                             clipPopup = ClipPopup.None
-                            secondaryAudio.chooseFileAudio()
                             send(PlayerEvent.OnSelectAudioTrack(index))
-                        },
-                        onSelectDesired = { label ->
-                            if (!label.equals(AUTO_PLAY_MORE_LABEL, ignoreCase = true)) {
-                                clipPopup = ClipPopup.None
-                            }
-                            // A language another stream can supply is added to this
-                            // picture; otherwise the whole stream is switched.
-                            val entry = secondary.entries.firstOrNull {
-                                it.label == label && it.status != DonorStatus.NOT_FOUND
-                            }
-                            if (entry != null) {
-                                secondaryAudio.select(entry.code)
-                            } else {
-                                if (!label.equals(AUTO_PLAY_MORE_LABEL, ignoreCase = true)) secondaryAudio.chooseFileAudio()
-                                send(PlayerEvent.OnSelectDesiredAudioLanguage(label))
-                            }
-                        },
-                        onHideAllLanguages = {
-                            send(PlayerEvent.OnHideAllAudioLanguages)
                         },
                         onAdvanced = {
                             clipPopup = ClipPopup.None

@@ -317,8 +317,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                 it.copy(
                     skipButtonEnabled = settings.skipButtonEnabled,
                     hiddenPlayerControls = settings.hiddenPlayerControls,
-                    skipButtonSeconds = settings.skipButtonLengthSeconds,
-                    desiredAudioLanguages = settings.streamAutoPlayRankedAudioLanguages
+                    skipButtonSeconds = settings.skipButtonLengthSeconds
                 )
             }
             val currentState = _uiState.value

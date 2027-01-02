@@ -224,36 +224,6 @@ internal fun audioLanguageLabelForCode(code: String?): String? =
     }
 
 /**
- * The only Desired-audio choices ever offered, in preference order:
- * the content's original language (TMDB, shown by name -- "Korean"
- * for a K-drama, "Chinese" for a C-drama, "Turkish" for a Turkish
- * drama; "Original" when unknown), then Hindi, then English, then
- * More (opens the full language list). Marathi is
- * not listed separately: Marathi content has original = Marathi,
- * which appears here as the first choice.
- */
-internal fun preferredDesiredAudioOptions(originalCodeRaw: String?): List<String> {
-    val originalLabel = audioLanguageLabelForCode(normalizeOriginalAudioLanguageCode(originalCodeRaw))
-        ?: AUTO_PLAY_AUDIO_ORIGINAL_LABEL
-    return listOf(originalLabel, "Hindi", "English", AUTO_PLAY_MORE_LABEL)
-        .distinctBy { it.lowercase() }
-}
-
-/**
- * The full Desired-audio list behind "More": the short column first
- * (Original, Hindi, English, Multi/Dual), then every other language
- * label the selector knows, so any language can be picked and the
- * tiered ranking then hunts for its direct signs first.
- */
-internal fun allDesiredAudioLanguageOptions(originalCodeRaw: String?): List<String> {
-    val originalLabel = audioLanguageLabelForCode(normalizeOriginalAudioLanguageCode(originalCodeRaw))
-        ?: AUTO_PLAY_AUDIO_ORIGINAL_LABEL
-    return (listOf(originalLabel, "Hindi", "English", AUTO_PLAY_AUDIO_MULTI_LABEL) +
-        AUTO_PLAY_AUDIO_LANGUAGE_CODES.keys)
-        .distinctBy { it.lowercase() }
-}
-
-/**
  * Whether this stream may be listed or auto-selected at all. Only
  * auditing the user's three languages -- the content's original
  * (TMDB) language, Hindi and English -- plus untagged streams
@@ -306,45 +276,6 @@ internal fun flagLanguageCodesOf(text: String): Set<String> {
     }
     return codes
 }
-
-/**
- * Desired-language candidate order for [selectedCode] over an already
- * quality-ranked pool. Tier 1: direct name/code signs of the selected
- * language ("Hindi", "hi", "hin", ...). Tier 2: multi/dual streams
- * (indirect -- they may carry it). Tier 3: flag/likely signs only.
- * Tier 4: no language sign at all (unidentified). Within each tier
- * the pool ranking (best quality first) is preserved; streams signed
- * only in other languages are excluded. For selectedCode "multi":
- * tier 1 is multi/dual-tagged, tier 2 carries 2+ specific languages.
- */
-internal fun tieredDesiredCandidatesByTier(rankedPool: List<Stream>, selectedCode: String): List<List<Stream>> {
-    val tiers = Array(4) { mutableListOf<Stream>() }
-    for (stream in rankedPool) {
-        val text = stream.autoPlaySearchableText()
-        val direct = StreamRankingFacts.directLanguagesOf(text)
-        val flags = flagLanguageCodesOf(text)
-        val multiTagged = "multi" in direct || "dual" in direct
-        val tier = when {
-            selectedCode == "multi" -> when {
-                multiTagged -> 0
-                direct.size >= 2 -> 1
-                direct.isEmpty() && flags.isEmpty() -> 3
-                else -> -1
-            }
-            selectedCode in direct -> 0
-            multiTagged -> 1
-            selectedCode in flags -> 2
-            direct.isEmpty() && flags.isEmpty() -> 3
-            else -> -1
-        }
-        if (tier >= 0) tiers[tier] += stream
-    }
-    return tiers.toList()
-}
-
-/** Flattened tiered order: direct -> indirect -> likely -> unidentified. */
-internal fun tieredDesiredCandidates(rankedPool: List<Stream>, selectedCode: String): List<Stream> =
-    tieredDesiredCandidatesByTier(rankedPool, selectedCode).flatten()
 
 private val ORIGINAL_LANGUAGE_CODES: Map<String, String> = mapOf(
     "korean" to "ko", "kor" to "ko",
@@ -808,38 +739,6 @@ object StreamAutoPlaySelector {
 
     private fun torrentSeedCountFromText(text: String): Int =
         torrentSeedCountRegex.find(text)?.groupValues?.get(1)?.toIntOrNull() ?: -1
-
-    /**
-     * Audio-language labels detected in this stream's text (filename,
-     * name, title, description): one label per language code the
-     * ranking facts find, plus "Multi / Dual Audio" when the release
-     * advertises multi/dual audio or carries two or more languages.
-     * Used to build the player's live Desired-audio list.
-     */
-    fun detectedAudioLanguageLabels(stream: Stream): Set<String> {
-        val text = listOfNotNull(
-            stream.behaviorHints?.filename,
-            stream.clientResolve?.filename,
-            stream.name,
-            stream.title,
-            stream.description,
-            stream.quality
-        ).joinToString(" ")
-        val codes = StreamRankingFacts.languagesOf(text)
-        if (codes.isEmpty()) return emptySet()
-        val codeToLabel = AUTO_PLAY_AUDIO_LANGUAGE_CODES.entries.associate { (label, code) -> code to label }
-        val labels = linkedSetOf<String>()
-        codes.forEach { code ->
-            when (code) {
-                "multi", "dual" -> labels += AUTO_PLAY_AUDIO_MULTI_LABEL
-                else -> codeToLabel[code]?.let { labels += it }
-            }
-        }
-        if (codes.count { it != "multi" && it != "dual" } >= 2) {
-            labels += AUTO_PLAY_AUDIO_MULTI_LABEL
-        }
-        return labels
-    }
 
     /**
      * Below the HD floor (sub-720p, or a CAM-class release) -- ClipBox

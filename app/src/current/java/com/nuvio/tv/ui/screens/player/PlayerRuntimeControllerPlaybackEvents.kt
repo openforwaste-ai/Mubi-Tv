@@ -1916,6 +1916,8 @@ fun PlayerRuntimeController.onEvent(
             seekToChapter(chapter.startMs)
         }
         is PlayerEvent.OnSelectAudioTrack -> {
+            // A track of the video's own file: no audio is taken from another stream.
+            secondaryAudio.chooseFileAudio()
             logSwitchTrace(
                 stage = "event-select-audio",
                 message = "index=${event.index}"
@@ -1935,36 +1937,8 @@ fun PlayerRuntimeController.onEvent(
                     showSubtitleTimingDialog = false
                 )
             }
-            // Refresh the Desired checkmark to the newly selected
-            // track (display only; the selection itself happened above).
-            scope.launch {
-                delay(600L)
-                _uiState.update {
-                    it.copy(playingAudioLanguageLabel = currentAudioLanguageLabel())
-                }
-            }
         }
-        PlayerEvent.OnAudioPopupOpened -> {
-            // Refresh the Desired checkmark to what is actually
-            // playing (display only -- the saved preference and the
-            // chosen stream are never second-guessed here).
-            _uiState.update {
-                it.copy(playingAudioLanguageLabel = currentAudioLanguageLabel())
-            }
-        }
-        is PlayerEvent.OnSelectDesiredAudioLanguage -> {
-            if (event.languageLabel.equals(com.nuvio.tv.core.player.AUTO_PLAY_MORE_LABEL, ignoreCase = true)) {
-                _uiState.update { it.copy(showAllAudioLanguages = true) }
-            } else {
-                selectDesiredAudioLanguage(event.languageLabel)
-            }
-        }
-        PlayerEvent.OnShowAllAudioLanguages -> {
-            _uiState.update { it.copy(showAllAudioLanguages = true) }
-        }
-        PlayerEvent.OnHideAllAudioLanguages -> {
-            _uiState.update { it.copy(showAllAudioLanguages = false) }
-        }
+        PlayerEvent.OnAudioPopupOpened -> Unit
         is PlayerEvent.OnSetAudioDelayMs -> {
             applyAudioDelay(event.delayMs)
         }
@@ -2106,8 +2080,6 @@ fun PlayerRuntimeController.onEvent(
                     showMoreDialog = false,
                     showSubtitleTimingDialog = false,
                     showSubtitleDelayOverlay = false,
-                    playingAudioLanguageLabel = currentAudioLanguageLabel(),
-                    showAllAudioLanguages = false,
                     showControls = true
                 )
             }
@@ -2252,7 +2224,6 @@ fun PlayerRuntimeController.onEvent(
             filterEpisodeStreamsByAddon(event.addonName)
         }
         is PlayerEvent.OnEpisodeStreamSelected -> {
-            endDesiredAudioControl()
             takeUserSourcePick(event.stream)
             switchToEpisodeStream(event.stream)
         }
@@ -2260,7 +2231,6 @@ fun PlayerRuntimeController.onEvent(
             showSourcesPanel()
         }
         PlayerEvent.OnForgetRememberedStream -> {
-            endDesiredAudioControl()
             sourceFallbackJob?.cancel()
             debridResolveJob?.cancel()
             debridResolveJob = null
@@ -2282,7 +2252,6 @@ fun PlayerRuntimeController.onEvent(
             filterSourceStreamsByAddon(event.addonName)
         }
         is PlayerEvent.OnSourceStreamSelected -> {
-            endDesiredAudioControl()
             takeUserSourcePick(event.stream)
             val previousUrl = currentStreamUrl
             beginStreamFallbackSession(event.stream, _uiState.value.sourceFilteredStreams.ifEmpty { _uiState.value.sourceAllStreams })
@@ -2300,8 +2269,7 @@ fun PlayerRuntimeController.onEvent(
                     showSpeedDialog = false,
                     showDiscTitlesDialog = false,
                     showSubtitleDelayOverlay = false,
-                    showMoreDialog = false,
-                    showAllAudioLanguages = false
+                    showMoreDialog = false
                 )
             }
             scheduleHideControls()

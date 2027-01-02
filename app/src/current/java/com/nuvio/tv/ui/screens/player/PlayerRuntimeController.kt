@@ -16,8 +16,6 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import com.nuvio.tv.core.player.BitrateAwareLoadControl
-import com.nuvio.tv.core.player.preferredDesiredAudioOptions
-import com.nuvio.tv.core.player.allDesiredAudioLanguageOptions
 import com.nuvio.tv.core.player.LastPlaybackDiagnostics
 import com.nuvio.tv.core.debrid.DirectDebridResolver
 import com.nuvio.tv.core.debrid.DirectDebridStreamPreparer
@@ -300,21 +298,7 @@ class PlayerRuntimeController(
      */
     internal val sessionExcludedSourceKeys = mutableSetOf<String>()
     internal var sourceFallbackJob: Job? = null
-    internal var desiredAudioLanguageJob: Job? = null
     internal var sourceStartupTimeoutJob: Job? = null
-    // Desired-audio hunt exclusivity. While a hunt runs (active sequence
-    // != 0) it alone may switch streams: the generic startup/error
-    // source-fallback ladder must not race it. The sequence guard keeps
-    // a cancelled older run's finally from clearing a newer run.
-    internal var desiredAudioHuntSequence: Long = 0L
-    internal var desiredAudioHuntActiveSequence: Long = 0L
-    /**
-     * Video id for which a language-not-available verdict was given.
-     * While it matches the current video, playback stays on the
-     * restored stream: no automatic source switching until the user
-     * picks a stream, language or episode.
-     */
-    internal var desiredAudioSettledVideoId: String? = null
 
     fun getCurrentStreamUrl(): String = currentStreamUrl
     fun getCurrentHeaders(): Map<String, String> = currentHeaders
@@ -394,17 +378,7 @@ class PlayerRuntimeController(
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     init {
-        // Desired audio offers the content's original language
-        // (TMDB), Hindi, English and More (the full list) --
-        // independent of what the search pool happens to have found,
-        // so Hindi is always listed even before any Hindi stream
-        // has been detected.
-        _uiState.update {
-            it.copy(desiredAudioLanguageOptions = preferredDesiredAudioOptions(contentLanguage), allAudioLanguageOptions = allDesiredAudioLanguageOptions(contentLanguage))
-        }
-        // Some play paths arrive without the TMDB original language in
-        // their navigation args (the Desired pane then cannot tell
-        // Original from English). Fill it from meta when missing.
+        // Some play paths arrive without the original language. Fill it from meta.
         if (contentLanguage.isNullOrBlank()) {
             val metaId = contentId?.takeIf { it.isNotBlank() }
                 ?: currentVideoId?.substringBefore(":")?.takeIf { it.isNotBlank() }
@@ -418,9 +392,6 @@ class PlayerRuntimeController(
                     }.getOrNull()?.takeIf { it.isNotBlank() }
                     if (!language.isNullOrBlank() && contentLanguage.isNullOrBlank()) {
                         contentLanguage = language
-                        _uiState.update {
-                            it.copy(desiredAudioLanguageOptions = preferredDesiredAudioOptions(language), allAudioLanguageOptions = allDesiredAudioLanguageOptions(language))
-                        }
                     }
                 }
             }
