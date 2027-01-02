@@ -191,7 +191,7 @@ class TvChromeHandle {
 
 /** Play / pause: just the glyph; on TV, ringed while focused. */
 @Composable
-private fun BigPlayPause(playing: Boolean, buttonSize: androidx.compose.ui.unit.Dp = 84.dp, modifier: Modifier = Modifier, tvBuild: Boolean = false, onClick: () -> Unit) {
+private fun BigPlayPause(playing: Boolean, loading: Boolean = false, buttonSize: androidx.compose.ui.unit.Dp = 84.dp, modifier: Modifier = Modifier, tvBuild: Boolean = false, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val hot = tvBuild && focused
     val glyph = Color.White
@@ -204,7 +204,10 @@ private fun BigPlayPause(playing: Boolean, buttonSize: androidx.compose.ui.unit.
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        if (playing) {
+        // While loading, the spinner takes the glyph's place.
+        if (loading) {
+            com.nuvio.tv.ui.components.LoadingIndicator(Modifier.size(buttonSize * 0.7f), color = Color.White)
+        } else if (playing) {
             Canvas(Modifier.size(buttonSize * 0.4f)) {
                 drawRect(glyph, Offset(size.width * 0.12f, 0f), Size(size.width * 0.28f, size.height))
                 drawRect(glyph, Offset(size.width * 0.60f, 0f), Size(size.width * 0.28f, size.height))
@@ -497,7 +500,7 @@ private fun TouchSeekBar(
 }
 
 @Composable
-fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed: Boolean = false, isFullscreen: Boolean = false, onToggleFullscreen: () -> Unit = {}, offlineStallVisible: Boolean = false, onBottomChromeHeight: (Int) -> Unit = {}, tvRootFocusRequester: FocusRequester? = null, tvChrome: TvChromeHandle? = null, tvOverlayUp: Boolean = false, modifier: Modifier = Modifier.fillMaxSize()) {
+fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed: Boolean = false, isFullscreen: Boolean = false, onToggleFullscreen: () -> Unit = {}, offlineStallVisible: Boolean = false, onBottomChromeHeight: (Int) -> Unit = {}, onControlsShown: (Boolean) -> Unit = {}, tvRootFocusRequester: FocusRequester? = null, tvChrome: TvChromeHandle? = null, tvOverlayUp: Boolean = false, modifier: Modifier = Modifier.fillMaxSize()) {
     val state by viewModel.uiState.collectAsState()
     val timeline by viewModel.playbackTimeline.collectAsState()
     val view = LocalView.current
@@ -837,6 +840,8 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // Half-screen player: the card sits below the video, so nothing to lift it over.
     val chromeHeight = if (visible && !locked && !windowed) bottomChromePx else 0
     androidx.compose.runtime.SideEffect { onBottomChromeHeight(chromeHeight) }
+    val centreShown = visible && !locked
+    androidx.compose.runtime.SideEffect { onControlsShown(centreShown) }
     // TV locked player: park remote focus on the centre lock circle so an
     // OK-hold can run the same 3-2-1 unlock countdown as the touch hold.
     var tvWasLocked by remember { mutableStateOf(false) }
@@ -1321,7 +1326,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     displayedPlaying = state.isPlaying
                 }
             }
-            BigPlayPause(displayedPlaying, buttonSize = (if (compact) 64.dp else 84.dp) * state.playerControlsScale.coerceIn(0.7f, 2.0f), modifier = Modifier.then(if (tvBuild) Modifier.focusRequester(playFocusRequester) else Modifier), tvBuild = tvBuild) { send(PlayerEvent.OnPlayPause) }
+            BigPlayPause(displayedPlaying, loading = state.isBuffering && !(state.isSeekBuffering && !tvBuild), buttonSize = (if (compact) 64.dp else 84.dp) * state.playerControlsScale.coerceIn(0.7f, 2.0f), modifier = Modifier.then(if (tvBuild) Modifier.focusRequester(playFocusRequester) else Modifier), tvBuild = tvBuild) { send(PlayerEvent.OnPlayPause) }
             if (state.skipButtonEnabled) {
                 SeekCircleButton(forward = true, compact = compact, tvBuild = tvBuild, outwardKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight) {
                     send(PlayerEvent.OnSeekBy(10_000L))

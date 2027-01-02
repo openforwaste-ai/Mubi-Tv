@@ -359,6 +359,7 @@ private fun PlayerScreenContent(
     var hideControlsAfterStreamInfo by remember { mutableStateOf(false) }
     val nextEpisodeFocusRequester = remember { FocusRequester() }
     var bottomChromePx by remember { mutableStateOf(0) }
+    var centreControlsShown by remember { mutableStateOf(false) }
     // Touch and TV players keep their own controls; uiState.showControls does not follow them.
     val useOwnChrome = com.nuvio.tv.ui.mobile.isTouchCapableDevice() || com.nuvio.tv.ui.mobile.isTvFlavorBuild
     var subtitleDelayFocusTarget by remember { mutableStateOf(SubtitleDelayFocusTarget.SLIDER) }
@@ -1763,6 +1764,7 @@ private fun PlayerScreenContent(
                 onExit = { exitPlayer() },
                 offlineStallVisible = showOfflineStallDialog,
                 onBottomChromeHeight = { bottomChromePx = it },
+                onControlsShown = { centreControlsShown = it },
                 tvRootFocusRequester = tvControlsFocusRequester,
                 tvChrome = tvChrome,
                 tvOverlayUp = shouldConfirmNextEpisodeOnEnd || postPlayRecommendationState.isVisible ||
@@ -1865,7 +1867,9 @@ private fun PlayerScreenContent(
         // isBuffering state changes only recompose this small subtree instead
         // of the entire PlayerScreen.
         PlayerBufferingIndicator(
-            isBuffering = uiState.isBuffering && !postPlayRecommendationState.isVisible,
+            // With the controls up, the play button itself shows the spinner.
+            isBuffering = uiState.isBuffering && !postPlayRecommendationState.isVisible &&
+                !(useOwnChrome && centreControlsShown),
             // TV: a skip into a part still loading shows the spinner at once.
             suppressForSeek = uiState.isSeekBuffering && !tvBuild,
             showLoadingOverlay = uiState.showLoadingOverlay,
@@ -1873,7 +1877,7 @@ private fun PlayerScreenContent(
             torrentBufferingMessage = uiState.torrentBufferingMessage,
             torrentBufferingProgress = uiState.torrentBufferingProgress,
             // Buffering spinner stays inside the video box while windowed.
-            modifier = if (touchWindowed) windowedOverlayBox.then(playerControlsDim) else playerControlsDim
+            modifier = (if (touchWindowed) windowedOverlayBox.then(playerControlsDim) else playerControlsDim).zIndex(2.2f)
         )
 
         // Error state
