@@ -135,8 +135,8 @@ class PlayerRuntimeController(
         internal const val TRACK_FRAME_RATE_GRACE_MS = 1500L
         internal const val FIRST_FRAME_TIMEOUT_MS = 12_000L
         // Stall watchdog: re-seeks past the buffered edge if bufferedPosition stops
-        // advancing during STATE_BUFFERING. Fires before OkHttp's readTimeout.
-        internal const val STALL_WATCHDOG_THRESHOLD_MS = 15_000L
+        // advancing during STATE_BUFFERING. Long: a far seek can take a while to deliver.
+        internal const val STALL_WATCHDOG_THRESHOLD_MS = 60_000L
         internal const val STALL_WATCHDOG_POLL_INTERVAL_MS = 1_000L
         internal const val MAX_TIMEOUT_RECOVERY_ATTEMPTS = 4
         internal const val ADDON_SUBTITLE_TRACK_ID_PREFIX = "nuvio-addon-sub:"

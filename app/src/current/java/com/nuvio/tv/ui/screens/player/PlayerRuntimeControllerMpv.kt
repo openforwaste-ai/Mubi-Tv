@@ -731,7 +731,7 @@ internal fun PlayerRuntimeController.scheduleMpvSeekWatchdog(targetMs: Long) {
     if (targetMs <= 0L) return
     val seekUrl = currentStreamUrl
     mpvSeekWatchdogJob = scope.launch {
-        kotlinx.coroutines.delay(5_000L)
+        kotlinx.coroutines.delay(20_000L)
         if (!isActive || mpvPendingSeekTargetMs != targetMs || !isUsingMpvEngine() ||
             currentStreamUrl != seekUrl
         ) {
@@ -741,7 +741,7 @@ internal fun PlayerRuntimeController.scheduleMpvSeekWatchdog(targetMs: Long) {
         if (pos1 >= targetMs - 1_500L) return@launch
         Log.w(PlayerRuntimeController.TAG, "MPV seek to $targetMs not reached (pos=$pos1); re-issuing seek")
         mpvView?.seekToMsExact(targetMs)
-        kotlinx.coroutines.delay(7_000L)
+        kotlinx.coroutines.delay(40_000L)
         if (!isActive || mpvPendingSeekTargetMs != targetMs || !isUsingMpvEngine() ||
             currentStreamUrl != seekUrl
         ) {
