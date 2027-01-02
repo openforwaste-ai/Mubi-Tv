@@ -20,8 +20,6 @@ import com.nuvio.tv.data.local.NightMode
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncPreferences
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncStatusIndicator
 import com.nuvio.tv.ui.theme.CinemaTokens
-import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_LABELS
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.util.languageCodeToName
 import kotlin.math.roundToInt
 
@@ -52,6 +50,10 @@ internal fun CinemaAudioMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -> U
     ) {
         var nightPage by remember { mutableStateOf(false) }
         BackHandler(enabled = visible && nightPage) { nightPage = false }
+        val morePage = uiState.showAllAudioLanguages
+        BackHandler(enabled = visible && morePage) {
+            onEvent(PlayerEvent.OnHideAllAudioLanguages)
+        }
         val tracks = uiState.serverAudioTracks.ifEmpty { uiState.audioTracks }
         val selected = uiState.serverAudioTracks.firstOrNull { it.isSelected }?.index ?: uiState.selectedAudioTrackIndex
         val rows = mutableListOf<CinemaMenuRow>()
@@ -63,15 +65,39 @@ internal fun CinemaAudioMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -> U
                 }
             }
         } else {
-            // Available tracks in the current file first in every
-            // build: tapping one switches track in place, no search.
-            // The test build additionally lists desired languages
-            // below -- tapping one keeps it as the autoplay
-            // preference and plays a matching (or dual/multi)
-            // stream when this file does not carry it.
-            if (isMobileTestBuild) {
-                rows += CinemaMenuRow.Note("available-header", stringResource(R.string.audio_available_header))
+            // Desired audio: the short column (Original / Hindi /
+            // English / More). More opens the full list. Tapping a
+            // language stops playback at once and replays from the
+            // best matching stream; once one plays, nothing checks
+            // the audio again.
+            val desiredOptions = if (morePage) {
+                uiState.allAudioLanguageOptions.ifEmpty { uiState.desiredAudioLanguageOptions }
+            } else {
+                uiState.desiredAudioLanguageOptions
             }
+            if (desiredOptions.isNotEmpty()) {
+                if (morePage) {
+                    rows += CinemaMenuRow.Choice(
+                        key = "desired:back",
+                        label = stringResource(R.string.audio_desired_back),
+                        checked = false,
+                        onClick = { onEvent(PlayerEvent.OnHideAllAudioLanguages) }
+                    )
+                }
+                rows += CinemaMenuRow.Note("desired-header", stringResource(R.string.audio_desired_header))
+                desiredOptions.forEach { label ->
+                    rows += CinemaMenuRow.Choice(
+                        key = "desired:$label",
+                        label = label,
+                        checked = label.equals(uiState.playingAudioLanguageLabel, ignoreCase = true),
+                        onClick = { onEvent(PlayerEvent.OnSelectDesiredAudioLanguage(label)) }
+                    )
+                }
+                rows += CinemaMenuRow.Divider("desired-divider")
+            }
+            // Available audio: the tracks inside the playing file.
+            // Tapping one switches the track in place, no restart.
+            rows += CinemaMenuRow.Note("available-header", stringResource(R.string.audio_available_header))
             tracks.forEach { track ->
                 val language = track.language?.takeIf { it.isNotBlank() && it != "und" }?.let { languageCodeToName(it) }
                 rows += CinemaMenuRow.Choice(
@@ -87,19 +113,6 @@ internal fun CinemaAudioMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -> U
                 )
             }
             if (tracks.isEmpty()) rows += CinemaMenuRow.Note("none", stringResource(R.string.audio_lang_default))
-            if (isMobileTestBuild) {
-                rows += CinemaMenuRow.Divider("available-divider")
-                rows += CinemaMenuRow.Note("desired-header", stringResource(R.string.audio_desired_header))
-                AUTO_PLAY_AUDIO_LANGUAGE_LABELS.forEach { label ->
-                    rows += CinemaMenuRow.Choice(
-                        key = "desired:$label",
-                        label = label,
-                        checked = label.equals(uiState.desiredAudioLanguages.firstOrNull(), ignoreCase = true),
-                        onClick = { onEvent(PlayerEvent.OnSelectDesiredAudioLanguage(label)) }
-                    )
-                }
-                rows += CinemaMenuRow.Divider("desired-divider")
-            }
             rows += CinemaMenuRow.Divider("line")
             rows += CinemaMenuRow.Stepper(
                 "delay",

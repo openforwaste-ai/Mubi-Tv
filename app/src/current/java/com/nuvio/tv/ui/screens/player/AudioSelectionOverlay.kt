@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.tvFocusOutline
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -101,6 +102,8 @@ internal fun AudioSelectionOverlay(
     desiredLanguages: List<String> = emptyList(),
     selectedDesiredLanguage: String? = null,
     onDesiredLanguageSelected: ((String) -> Unit)? = null,
+    showAllAudioLanguages: Boolean = false,
+    onHideAllAudioLanguages: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val tracksFocusRequester = remember { FocusRequester() }
@@ -208,26 +211,58 @@ internal fun AudioSelectionOverlay(
                 verticalAlignment = Alignment.Top,
                 modifier = Modifier.padding(bottom = NuvioTheme.spacing.sm)
             ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1.55f)
-                        .verticalScroll(rememberScrollState())
-                ) {
+                Column(modifier = Modifier.weight(1.55f)) {
                     val desiredHandler = onDesiredLanguageSelected
-                    val desiredMode = desiredLanguages.isNotEmpty() && desiredHandler != null
-                    // Available tracks in the current file first:
-                    // tapping one switches track in place, no source
-                    // search. The desired-language section below
-                    // keeps the cross-stream search for languages
-                    // this file does not carry.
-                    if (desiredMode) {
+                    if (desiredLanguages.isNotEmpty() && desiredHandler != null) {
                         Text(
-                            text = stringResource(R.string.audio_available_header),
+                            text = stringResource(R.string.audio_desired_header),
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White,
                             modifier = Modifier.padding(bottom = 4.dp)
                         )
+                        if (showAllAudioLanguages) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .tvFocusOutline()
+                                    .clickable { onHideAllAudioLanguages?.invoke() }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.audio_desired_back),
+                                    color = Color.White,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        desiredLanguages.forEach { label ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .tvFocusOutline()
+                                    .clickable { desiredHandler(label) }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = Color.White,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (label.equals(selectedDesiredLanguage, ignoreCase = true)) {
+                                    Icon(Icons.Filled.Check, contentDescription = null)
+                                }
+                            }
+                        }
                     }
+                    // Available audio: tracks inside the playing file.
+                    Text(
+                        text = stringResource(R.string.audio_available_header),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+                    )
                     AudioTracksContent(
                         tracks = tracks,
                         selectedIndex = selectedIndex,
@@ -245,32 +280,6 @@ internal fun AudioSelectionOverlay(
                         onTrackFocused = { lastFocusedAudioIndex = it },
                         onTrackSelected = onTrackSelected
                     )
-                    if (desiredHandler != null && desiredLanguages.isNotEmpty()) {
-                        Text(
-                            text = stringResource(R.string.audio_desired_header),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
-                            modifier = Modifier.padding(top = NuvioTheme.spacing.sm, bottom = 4.dp)
-                        )
-                        desiredLanguages.forEach { label ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { desiredHandler(label) }
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = label,
-                                    color = Color.White,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (label.equals(selectedDesiredLanguage, ignoreCase = true)) {
-                                    Icon(Icons.Filled.Check, contentDescription = null)
-                                }
-                            }
-                        }
-                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     AudioControlsContent(
@@ -957,7 +966,6 @@ private fun StepCard(
                     )
                 }
             )
-            .clickable(interactionSource = interactionSource, enabled = enabled) { onClick() }
             .focusRequester(focusRequester)
             .focusProperties {
                 canFocus = enabled
@@ -967,6 +975,7 @@ private fun StepCard(
                 downFocusRequester?.let { down = it }
             }
             .onFocusChanged { isFocused = it.isFocused }
+            .clickable(interactionSource = interactionSource, enabled = enabled) { onClick() }
     ) {
         Row(
             modifier = Modifier

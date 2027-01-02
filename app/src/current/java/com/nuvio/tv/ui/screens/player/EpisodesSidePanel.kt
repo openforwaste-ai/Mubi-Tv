@@ -5,6 +5,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.tvFocusOutline
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
@@ -402,6 +403,12 @@ private fun EpisodeStreamsView(
                     onReload()
                 },
                 onAddonSelected = { onAddonFilterSelected(it) },
+                externalFocusRequesters = chipFocusRequesters,
+                externalOrderedNames = orderedAddonNames,
+                chipListState = chipListState,
+                onUpKey = {
+                    try { backButtonFocusRequester.requestFocus() } catch (_: Exception) {}
+                },
                 debugTag = "EpisodeSidePanel"
             )
         }
@@ -504,10 +511,24 @@ private fun EpisodeStreamsView(
                 }) { index, stream ->
                     StreamItem(
                         stream = stream,
+                        focusRequester = streamFocusRequesters.getValue(streamKeys[index]),
                         showFileSizeBadges = uiState.showFileSizeBadges,
                         showAddonLogo = uiState.showAddonLogo,
                         badgePlacement = uiState.streamBadgePlacement,
-                        onClick = { onStreamSelected(stream) }
+                        onClick = { onStreamSelected(stream) },
+                        onFocusChanged = { focused ->
+                            if (focused) {
+                                focusedStreamKey = streamKeys[index]
+                            }
+                            if (index == 0) {
+                                firstCardHasFocus = focused
+                            }
+                        },
+                        onUpKey = if (index == 0 && chipFocusRequesters.isNotEmpty()) {{
+                            val idx = if (uiState.episodeSelectedAddonFilter == null) 1
+                                      else orderedAddonNames.indexOf(uiState.episodeSelectedAddonFilter) + 2
+                            requestChipFocus(idx)
+                        }} else null
                     )
                 }
             }
@@ -637,6 +658,7 @@ private fun EpisodesListView(
                         Box(
                             Modifier.clip(RoundedCornerShape(10.dp))
                                 .background(NuvioTheme.colors.SurfaceVariant)
+                                .tvFocusOutline()
                                 .clickable { sortNewestFirst = !sortNewestFirst }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
@@ -652,6 +674,7 @@ private fun EpisodesListView(
                                     if (sideGridMode) NuvioTheme.colors.SurfaceVariant
                                     else NuvioTheme.colors.SurfaceVariant.copy(alpha = 0.55f)
                                 )
+                                .tvFocusOutline()
                                 .clickable { sideGridMode = !sideGridMode },
                             contentAlignment = Alignment.Center
                         ) {
@@ -683,6 +706,7 @@ private fun EpisodesListView(
                                         if (isCurrent) NuvioTheme.colors.SurfaceVariant
                                         else NuvioTheme.colors.SurfaceVariant.copy(alpha = 0.55f)
                                     )
+                                    .tvFocusOutline()
                                     .clickable(enabled = !isCurrent) { onEpisodeSelected(episode) }
                                     .padding(vertical = 12.dp),
                                 contentAlignment = Alignment.Center

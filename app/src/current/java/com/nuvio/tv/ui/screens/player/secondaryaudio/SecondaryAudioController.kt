@@ -93,6 +93,7 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
     private class Donor(
         val code: String,
         val url: String,
+        val headers: Map<String, String>,
         val player: ExoPlayer,
         val startedAtMs: Long,
         var ready: Boolean = false,
@@ -128,8 +129,10 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
     private var lastFollowAtMs = 0L
     private var lastFollowPlaying = false
 
-    /** Video id and language to take up again when the same title's player is rebuilt. */
-    private var remembered: Pair<String?, String>? = null
+    private val store by lazy { SecondaryAudioStore(runtime.context) }
+
+    /** The choice made for this video before, until it has been taken up again. */
+    private var saved: SavedAudio? = null
     private var sessionVideoId: String? = null
 
     /** Reacts to skips, pauses and speed changes at once instead of at the next tick. */
@@ -191,6 +194,7 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         if (entry.status == DonorStatus.NOT_FOUND) return
         if (_state.value.activeCode == code) return
         useFileAudio()
+        saved = saved?.takeIf { it.code == code }
         requestedCode = code
         tapped = true
         val current = donor
@@ -200,6 +204,36 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
             releaseDonor()
             attempts.remove(code)
         }
+    }
+
+    /** The viewer picked a track of the video's own file: nothing is taken up again later. */
+    fun chooseFileAudio() {
+        forget()
+        useFileAudio()
+    }
+
+    private fun forget() {
+        saved = null
+        sessionVideoId?.let { store.remove(it) }
+    }
+
+    private fun remember() {
+        val videoId = sessionVideoId ?: return
+        val current = donor ?: return
+        val snapshot = _state.value
+        if (snapshot.activeCode != current.code) return
+        store.save(
+            videoId,
+            SavedAudio(
+                code = current.code,
+                url = current.url,
+                headers = current.headers,
+                mainDurationMs = mainPlayer?.duration?.takeIf { it != C.TIME_UNSET } ?: 0,
+                autoOffsetMs = snapshot.autoOffsetMs,
+                userDelayMs = snapshot.userDelayMs,
+                synced = snapshot.sync == SyncStatus.SYNCED || snapshot.sync == SyncStatus.MANUAL
+            )
+        )
     }
 
     /** Back to the audio of the file on screen. */
@@ -237,6 +271,7 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
                 sync = SyncStatus.MANUAL
             )
         }
+        remember()
     }
 
     fun autoSyncAgain() {
@@ -263,13 +298,14 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
     }
 
     private fun reset() {
-        requestedCode?.let { remembered = sessionVideoId to it }
         mainPlayer?.removeListener(playerEvents)
         useFileAudio()
         releaseDonor()
         session = null
         mainPlayer = null
         planned = false
+        saved = null
+        tapped = false
         playingSinceMs = 0
         searchRequested = false
         rejected.clear()
@@ -292,11 +328,12 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         if (key != session) {
             reset()
             session = key
-            sessionVideoId = runtime.currentVideoId
+            sessionVideoId = runtime.currentVideoId ?: runtime.contentId
             mainPlayer = player
             player.addListener(playerEvents)
-            requestedCode = remembered?.takeIf { it.first == sessionVideoId }?.second
-            remembered = null
+            saved = sessionVideoId?.let { store.load(it) }?.takeIf { it.url != runtime.currentStreamUrl }
+            requestedCode = saved?.code
+            tapped = saved != null
         }
         // The video has the connection to itself until it has played smoothly for a moment.
         if (player.playbackState == Player.STATE_BUFFERING) {
@@ -330,8 +367,13 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         // A track of the file was picked elsewhere in the menus: that choice wins.
         val selected = ui.audioTracks.indexOfFirst { it.isSelected }
         if (selected >= 0 && mainTrackAtStart >= 0 && selected != mainTrackAtStart) {
-            useFileAudio()
-            return
+            // A change right after switching is the player settling on its tracks, not the viewer.
+            if (SystemClock.elapsedRealtime() - activeSinceMs < 5_000) {
+                mainTrackAtStart = selected
+            } else {
+                chooseFileAudio()
+                return
+            }
         }
         follow(player, current)
         analyse()
@@ -339,10 +381,11 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
 
     private fun plan(player: ExoPlayer, tracks: List<TrackInfo>, serverTracks: List<TrackInfo>) {
         // The video comes first: nothing else is fetched until it has played for a few seconds.
-        if (tracks.isEmpty() || serverTracks.isNotEmpty() || !player.isPlaying) return
+        // A remembered choice does not wait for the picture to settle.
+        if (tracks.isEmpty() || serverTracks.isNotEmpty() || (saved == null && !player.isPlaying)) return
         val duration = player.duration
         if (duration == C.TIME_UNSET || duration <= 0) return
-        if (!videoHadItsStart()) return
+        if (saved == null && !videoHadItsStart()) return
         val originalCode = normalizeOriginalAudioLanguageCode(runtime.contentLanguage)
         val wanted = AudioPlan.wanted(
             fileTracks = tracks.map { languagesOf(it.language, it.name) },
@@ -350,7 +393,11 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
             originalLabel = audioLanguageLabelForCode(originalCode)
         )
         planned = true
-        if (wanted.none { it.code == requestedCode }) requestedCode = null
+        if (wanted.none { it.code == requestedCode }) {
+            requestedCode = null
+            saved = null
+            tapped = false
+        }
         searchStartedAtMs = SystemClock.elapsedRealtime()
         _state.update {
             it.copy(entries = wanted.map { w -> SecondaryAudioEntry(w.code, w.label, DonorStatus.SEARCHING) })
@@ -399,7 +446,8 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
     private fun refreshEntries() {
         val entries = _state.value.entries
         if (entries.isEmpty()) return
-        if (!searchRequested) {
+        // While the remembered stream is opening, nothing else is searched for.
+        if (!searchRequested && saved == null) {
             searchRequested = true
             // Returns at once when the sources are already loaded.
             runtime.loadSourceStreams(forceRefresh = false)
@@ -412,6 +460,8 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
                 current != null -> if (current.ready) DonorStatus.READY else DonorStatus.LOADING
                 (attempts[entry.code] ?: 0) < MAX_ATTEMPTS && candidates(entry.code).isNotEmpty() -> DonorStatus.AVAILABLE
                 finished || (attempts[entry.code] ?: 0) >= MAX_ATTEMPTS -> DonorStatus.NOT_FOUND
+                // The remembered stream can be opened without a search.
+                saved?.code == entry.code -> DonorStatus.AVAILABLE
                 else -> DonorStatus.SEARCHING
             }
             val loaded = current?.takeIf { it.ready }
@@ -424,6 +474,11 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
     /** Opens the viewer's pick, or else the best-ranked language that can be had. */
     private fun prepareWantedDonor(player: ExoPlayer) {
         if (donor != null) return
+        saved?.let {
+            donor = createDonor(it.code, it.url, it.headers, player.currentPosition)
+            if (donor == null) forget()
+            return
+        }
         // Only a tap in the menu may load next to a video that has only just started.
         if (!tapped && !(player.isPlaying && videoHadItsStart())) return
         val entries = _state.value.entries
@@ -438,27 +493,26 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         ) return
         if (target.status != DonorStatus.AVAILABLE) return
         val stream = candidates(target.code).firstOrNull()?.second ?: return
-        donor = createDonor(target.code, stream, player.currentPosition)
+        val url = stream.getStreamUrl() ?: return
+        donor = createDonor(target.code, url, stream.behaviorHints?.proxyHeaders?.request.orEmpty(), player.currentPosition)
     }
 
-    private fun createDonor(code: String, stream: Stream, positionMs: Long): Donor? {
-        val url = stream.getStreamUrl() ?: return null
+    private fun createDonor(code: String, url: String, headers: Map<String, String>, positionMs: Long): Donor? {
         attempts[code] = (attempts[code] ?: 0) + 1
         return runCatching {
             val context = runtime.context
-            val http = PlayerPlaybackNetworking.createHttpDataSourceFactory(
-                stream.behaviorHints?.proxyHeaders?.request.orEmpty()
-            )
+            val http = PlayerPlaybackNetworking.createHttpDataSourceFactory(headers)
             val player = ExoPlayer.Builder(context, renderers(context))
                 .setMediaSourceFactory(
                     DefaultMediaSourceFactory(context).setDataSourceFactory(DefaultDataSource.Factory(context, http))
                 )
                 .setLoadControl(
                     DefaultLoadControl.Builder()
-                        .setBufferDurationsMs(20_000, 40_000, 1_000, 2_000)
-                        .setTargetBufferBytes(32 * 1024 * 1024)
+                        // Only a little ahead, so that switching is quick.
+                        .setBufferDurationsMs(8_000, 15_000, 500, 1_000)
+                        .setTargetBufferBytes(16 * 1024 * 1024)
                         // So that a short skip back needs no new download.
-                        .setBackBuffer(30_000, true)
+                        .setBackBuffer(10_000, true)
                         .build()
                 )
                 .build()
@@ -470,7 +524,7 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
             player.setMediaItem(MediaItem.fromUri(url), positionMs)
             player.playWhenReady = false
             player.prepare()
-            Donor(code, url, player, SystemClock.elapsedRealtime())
+            Donor(code, url, headers, player, SystemClock.elapsedRealtime())
         }.onFailure {
             Log.w(TAG, "could not open another stream for audio", it)
             rejected += "$code|$url"
@@ -552,6 +606,11 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
             requestedCode = current.code
         }
         rejected += "${current.code}|${current.url}"
+        // A remembered link that no longer works is dropped and the search takes over.
+        // Merely slow is not broken: it is only set aside for now.
+        if (saved?.url == current.url || sessionVideoId?.let { store.load(it) }?.url == current.url) {
+            if (reason == "timeout") saved = null else forget()
+        }
         releaseDonor()
     }
 
@@ -566,6 +625,16 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         lastMainPositionMs = -1
         _state.update { it.copy(activeCode = current.code, userDelayMs = 0, autoOffsetMs = 0) }
         startCapture()
+        // The same picture as last time: its sync still holds and is checked again in the background.
+        saved?.takeIf {
+            it.url == current.url && it.synced && abs(it.mainDurationMs - player.duration) < 1_000
+        }?.let { known ->
+            _state.update {
+                it.copy(autoOffsetMs = known.autoOffsetMs, userDelayMs = known.userDelayMs, sync = SyncStatus.SYNCED)
+            }
+        }
+        saved = null
+        remember()
     }
 
     private fun follow(player: ExoPlayer, current: Donor) {
@@ -671,10 +740,13 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
             Log.i(TAG, "sync estimate ${result?.offsetMs} ${result?.bands}")
             val offset = result?.offsetMs
             when {
-                offset != null -> _state.update {
-                    // Small differences between checks are measurement noise.
-                    val changed = it.sync != SyncStatus.SYNCED || abs(offset - it.autoOffsetMs) > 60
-                    it.copy(autoOffsetMs = if (changed) offset else it.autoOffsetMs, sync = SyncStatus.SYNCED)
+                offset != null -> {
+                    _state.update {
+                        // Small differences between checks are measurement noise.
+                        val changed = it.sync != SyncStatus.SYNCED || abs(offset - it.autoOffsetMs) > 60
+                        it.copy(autoOffsetMs = if (changed) offset else it.autoOffsetMs, sync = SyncStatus.SYNCED)
+                    }
+                    remember()
                 }
                 _state.value.sync == SyncStatus.MATCHING &&
                     SystemClock.elapsedRealtime() - activeSinceMs > GIVE_UP_MS ->
@@ -686,12 +758,12 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
     private companion object {
         const val TAG = "SecondaryAudio"
         const val TICK_MS = 250L
-        const val VIDEO_ONLY_MS = 5_000L
+        const val VIDEO_ONLY_MS = 1_000L
         const val SEARCH_TIMEOUT_MS = 45_000L
-        const val SETTLE_MS = 6_000L
-        const val PREPARE_TIMEOUT_MS = 30_000L
+        const val SETTLE_MS = 1_500L
+        const val PREPARE_TIMEOUT_MS = 7_000L
         const val MAX_ATTEMPTS = 3
-        const val IDLE_DRIFT_MS = 20_000L
+        const val IDLE_DRIFT_MS = 5_000L
         const val SEEK_COOLDOWN_MS = 1_500L
         const val SEEK_LEAD_MS = 100L
         const val FIRST_ANALYSIS_MS = 20_000L
@@ -701,6 +773,6 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         const val MAX_DELAY_MS = 120_000L
         const val JUMP_MS = 1_200L
         const val HOLD_AFTER_MS = 250L
-        const val MAX_HOLD_MS = 20_000L
+        const val MAX_HOLD_MS = 10_000L
     }
 }

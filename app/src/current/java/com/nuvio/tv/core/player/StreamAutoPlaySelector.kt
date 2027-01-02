@@ -59,7 +59,14 @@ internal fun Stream.streamSizeBytesOrNull(): Long? {
  * quality or size cannot be determined pass — only known oversized or
  * over-quality releases are excluded.
  */
-internal fun Stream.matchesStreamConstraints(maxQuality: String, maxSizeMb: Long): Boolean {
+/** Automatic selection takes nothing known to be below this, unless the cap itself is lower. */
+private const val MIN_AUTO_PLAY_QUALITY = 720
+
+internal fun Stream.matchesStreamConstraints(
+    maxQuality: String,
+    maxSizeMb: Long,
+    enforceMinQuality: Boolean = true
+): Boolean {
     val capQuality = when (maxQuality.trim().uppercase()) {
         "", "ANY" -> Int.MAX_VALUE
         "4K", "2160P" -> 2160
@@ -70,6 +77,9 @@ internal fun Stream.matchesStreamConstraints(maxQuality: String, maxSizeMb: Long
     }
     val quality = streamQualityValueOrNull()
     if (quality != null && quality > capQuality) return false
+    if (enforceMinQuality && quality != null && quality in 1 until MIN_AUTO_PLAY_QUALITY &&
+        capQuality >= MIN_AUTO_PLAY_QUALITY
+    ) return false
     if (maxSizeMb > 0) {
         val size = streamSizeBytesOrNull()
         if (size != null && size > maxSizeMb * 1024L * 1024L) return false
@@ -101,7 +111,7 @@ internal fun List<Stream>.filterOutBelowQualitySizeFloors(isEpisode: Boolean): L
 
 internal fun List<Stream>.filterByStreamConstraints(maxQuality: String, maxSizeMb: Long): List<Stream> {
     if (maxQuality.equals("ANY", ignoreCase = true) && maxSizeMb <= 0L) return this
-    return filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
+    return filter { it.matchesStreamConstraints(maxQuality, maxSizeMb, enforceMinQuality = false) }
 }
 
 /**
@@ -986,6 +996,7 @@ object StreamAutoPlaySelector {
         maxQuality: String = "ANY",
         maxSizeMb: Long = 0L
     ): Stream? {
+        @Suppress("NAME_SHADOWING") val audioLanguages = emptyList<String>()
         val currentTokens = FilenameEpisodeMatcher.releaseTokens(currentFilename)
         if (currentTokens.size < 4) return null
         val ranking = bestMatchComparatorFor(audioLanguages, originalAudioLanguage)
@@ -1084,6 +1095,8 @@ object StreamAutoPlaySelector {
         applyAudioLanguageEviction: Boolean = true
     ): List<Stream> {
         if (streams.isEmpty()) return emptyList()
+        // The starting video's audio language is not a criterion (SecondaryAudioController adds it).
+        @Suppress("NAME_SHADOWING") val audioLanguages = emptyList<String>()
 
         val effectiveSource = if (!AppFeaturePolicy.pluginsEnabled && source == StreamAutoPlaySource.ENABLED_PLUGINS_ONLY) {
             StreamAutoPlaySource.INSTALLED_ADDONS_ONLY

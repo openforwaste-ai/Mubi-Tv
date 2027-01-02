@@ -17,6 +17,8 @@ import com.nuvio.tv.core.torrent.TorrentService
 import com.nuvio.tv.core.torrent.TorrentState
 import com.nuvio.tv.core.player.StreamAutoPlayPolicy
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
+import com.nuvio.tv.core.player.matchesAutoPlayRegex
+import com.nuvio.tv.ui.screens.player.fastestStream
 import com.nuvio.tv.core.player.matchesPreferredAudio
 import com.nuvio.tv.core.player.filterByStreamConstraints
 import com.nuvio.tv.core.player.filterOutBelowQualitySizeFloors
@@ -1087,7 +1089,7 @@ class StreamScreenViewModel @Inject constructor(
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
                     )
                 } else null
-                val preferredAudio = playerSettings.streamAutoPlayRankedAudioLanguages
+                val preferredAudio = emptyList<String>()
 
                 // Test build: torrents whose metadata was already
                 // warmed on the detail page start like direct links,
@@ -2284,6 +2286,31 @@ class StreamScreenViewModel @Inject constructor(
         ,
             preferDirectOverTorrentOnly = true
         )
+    }
+
+    /**
+     * When [stream] is the selector's own pick (not a remembered or hand-picked one), the
+     * quickest to answer of the best few matches takes its place.
+     */
+    suspend fun fastestAutoPlayStream(stream: Stream): Stream {
+        val settings = playerSettingsDataStore.playerSettings.first()
+        val streams = uiState.value.allStreams
+        if (settings.streamAutoPlayMode != StreamAutoPlayMode.REGEX_MATCH) return stream
+        val ranked = StreamAutoPlaySelector.rankedAutoPlayCandidates(
+            streams = streams,
+            mode = settings.streamAutoPlayMode,
+            regexPattern = settings.streamAutoPlayRegex,
+            source = settings.streamAutoPlaySource,
+            installedAddonNames = autoPlayInstalledAddonNames.ifEmpty { streams.map { it.addonName }.toSet() },
+            selectedAddons = settings.streamAutoPlaySelectedAddons,
+            selectedPlugins = settings.streamAutoPlaySelectedPlugins,
+            maxQuality = settings.streamAutoPlayMaxQuality,
+            maxSizeMb = settings.streamAutoPlayMaxSizeMb,
+            originalAudioLanguage = contentLanguage,
+            preferDirectOverTorrentOnly = true
+        )
+        if (ranked.firstOrNull() != stream) return stream
+        return fastestStream(ranked.filter { matchesAutoPlayRegex(it, settings.streamAutoPlayRegex) }) ?: stream
     }
 
     private var sourcesBeingOpened = 0

@@ -178,9 +178,7 @@ import com.nuvio.tv.core.network.observeNetworkOnline
 import com.nuvio.tv.ui.screens.party.ConfirmDialog
 import com.nuvio.tv.ui.screens.party.PartyPanel
 import com.nuvio.tv.ui.screens.party.PartyStatusPill
-import com.nuvio.tv.core.player.AUTO_PLAY_AUDIO_LANGUAGE_LABELS
 import com.nuvio.tv.core.player.PlayerWindowBackdrop
-import com.nuvio.tv.ui.mobile.isMobileTestBuild
 import com.nuvio.tv.ui.util.keepLtr
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import com.nuvio.tv.data.local.InternalPlayerEngine
@@ -337,12 +335,16 @@ private fun PlayerScreenContent(
         }
     }
     val containerFocusRequester = remember { FocusRequester() }
+    val tvChrome = remember { TvChromeHandle() }
+    var tvPlayerHasFocus by remember { mutableStateOf(false) }
+    val tvControlsFocusRequester = remember { FocusRequester() }
     val playPauseFocusRequester = remember { FocusRequester() }
     val progressBarFocusRequester = remember { FocusRequester() }
     val episodesFocusRequester = remember { FocusRequester() }
     val chaptersFocusRequester = remember { FocusRequester() }
     val subtitleSyncFocusRequester = remember { FocusRequester() }
     val streamsFocusRequester = remember { FocusRequester() }
+    val sourceStreamsFocusRequester = remember { FocusRequester() }
     val skipIntroFocusRequester = remember { FocusRequester() }
     val streamInfoFocusRequester = remember { FocusRequester() }
     val postPlayRecommendationFocusRequester = remember { FocusRequester() }
@@ -496,7 +498,7 @@ private fun PlayerScreenContent(
             // The no-connection popup: back leaves the player instead of being
             // swallowed by the touch player's fullscreen handling.
             exitPlayerFromError()
-        } else if (uiState.subtitleSyncPanel != null && uiState.showSubtitleOverlay) {
+        } else if (uiState.subtitleSyncPanel != null) {
             viewModel.onEvent(PlayerEvent.OnDismissSubtitleSyncPanel)
         } else if (uiState.showAudioOverlay || uiState.showSubtitleOverlay) {
             viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay)
@@ -506,10 +508,10 @@ private fun PlayerScreenContent(
                 viewModel.hideControls()
             } else if (uiState.showControls) {
                 restoreStreamInfoFocus = true
-                if (!cinemaStyle) viewModel.onEvent(PlayerEvent.OnShowMoreDialog)
+                if (!cinemaStyle && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) viewModel.onEvent(PlayerEvent.OnShowMoreDialog)
             }
             hideControlsAfterStreamInfo = false
-        } else if (uiState.showPauseOverlay) {
+        } else if (uiState.showPauseOverlay && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
             viewModel.onEvent(PlayerEvent.OnDismissPauseOverlay)
         } else if (uiState.showMoreDialog) {
             // The Cinema controls put focus back on the button the menu came from.
@@ -554,7 +556,9 @@ private fun PlayerScreenContent(
             // Safety net (TouchPlayerControls' BackHandler normally claims
             // back first): leave fullscreen, never exit the player from here.
             touchFullscreen = false
-        } else if (uiState.showControls) {
+        } else if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && tvChrome.dismiss()) {
+            // TV: the controls (or the skip offer) closed; the next Back leaves.
+        } else if (uiState.showControls && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
             viewModel.hideControls()
         } else {
             exitPlayer()
@@ -739,6 +743,13 @@ private fun PlayerScreenContent(
         trackMenuWasOpen[0] = trackMenuOpen
         if (shouldConfirmNextEpisodeOnEnd || postPlayRecommendationState.isVisible) return@LaunchedEffect
         if (uiState.error != null) return@LaunchedEffect
+        // TV: the touch controls own the remote focus; only recover it if a closed
+        // overlay left nothing focused, never pull it off the button in use.
+        if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+            kotlinx.coroutines.delay(250)
+            if (!tvPlayerHasFocus) runCatching { containerFocusRequester.requestFocus() }
+            return@LaunchedEffect
+        }
         if (uiState.showPartyPanel) return@LaunchedEffect
         // The menu's own button takes focus back.
         if (leavingTrackMenu && uiState.showControls) return@LaunchedEffect
@@ -767,6 +778,22 @@ private fun PlayerScreenContent(
                 }
             }
             // If skip or next episode card is visible, their own LaunchedEffect will request focus
+        }
+    }
+
+    // TV: whatever layer just closed, never leave the remote with nothing focused.
+    if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
+        val tvLayerOpen = uiState.showEpisodesPanel || uiState.showSourcesPanel || uiState.showPartyPanel ||
+            uiState.showChaptersPanel || uiState.showAudioOverlay || uiState.showSubtitleOverlay ||
+            uiState.showSubtitleStylePanel || uiState.showSpeedDialog || uiState.showDiscTitlesDialog ||
+            uiState.showSubtitleTimingDialog || uiState.showStreamInfoOverlay || uiState.showMoreDialog ||
+            shouldConfirmNextEpisodeOnEnd || postPlayRecommendationState.isVisible ||
+            uiState.postPlayMode is PostPlayMode.StillWatching || uiState.error != null
+        LaunchedEffect(tvPlayerHasFocus, tvLayerOpen) {
+            if (!tvPlayerHasFocus && !tvLayerOpen) {
+                kotlinx.coroutines.delay(400)
+                runCatching { containerFocusRequester.requestFocus() }
+            }
         }
     }
 
@@ -825,6 +852,14 @@ private fun PlayerScreenContent(
             .fillMaxSize()
             .then(if (transparentLetterbox) Modifier else Modifier.background(Color.Black))
             .focusRequester(containerFocusRequester)
+            .onFocusChanged {
+                tvPlayerHasFocus = it.hasFocus
+                // TV: the remote is handled by the player controls. Focus parked on
+                // this container would leave every button deaf, so pass it on.
+                if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && it.isFocused) {
+                    runCatching { tvControlsFocusRequester.requestFocus() }
+                }
+            }
             .focusable(enabled = uiState.error == null)
             .onPreviewKeyEvent { keyEvent ->
                 // Consume the confirm KEY_UP that opened the subtitle timing dialog before
@@ -1022,6 +1057,13 @@ private fun PlayerScreenContent(
                         postPlayRecommendationState.isVisible ||
                         uiState.error != null
                 if (panelOrDialogOpen) return@onKeyEvent false
+                // TV builds use the custom touch player, which handles D-pad keys itself.
+                if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && keyEvent.nativeKeyEvent.keyCode in intArrayOf(
+                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER
+                    )) return@onKeyEvent false
+
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_UP) {
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT,
@@ -1036,7 +1078,7 @@ private fun PlayerScreenContent(
                 }
 
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    if (uiState.showPauseOverlay) {
+                    if (uiState.showPauseOverlay && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
                         when (keyEvent.nativeKeyEvent.keyCode) {
                             KeyEvent.KEYCODE_DPAD_CENTER,
                             KeyEvent.KEYCODE_ENTER,
@@ -1174,7 +1216,7 @@ private fun PlayerScreenContent(
                                 viewModel.onEvent(PlayerEvent.OnDismissStreamInfo)
                                 if (hideControlsAfterStreamInfo) {
                                     viewModel.hideControls()
-                                } else if (uiState.showControls) {
+                                } else if (uiState.showControls && !com.nuvio.tv.ui.mobile.isTvFlavorBuild) {
                                     restoreStreamInfoFocus = true
                                     viewModel.onEvent(PlayerEvent.OnShowMoreDialog)
                                 }
@@ -1627,6 +1669,22 @@ private fun PlayerScreenContent(
             )
         }
 
+        // TV: once this title has been playing, a reload (a skip into a part
+        // that never arrives restarts the stream) shows only a spinner.
+        val playingContent = listOf(uiState.currentVideoId, uiState.currentSeason, uiState.currentEpisode, uiState.title)
+        var playedContent by remember { mutableStateOf<List<Any?>?>(null) }
+        LaunchedEffect(playingContent, uiState.showLoadingOverlay, uiState.isPlaying) {
+            if (!uiState.showLoadingOverlay && uiState.isPlaying) {
+                delay(1_000)
+                playedContent = playingContent
+            }
+        }
+        val reloadingSameContent = tvBuild && playedContent == playingContent &&
+            uiState.showLoadingOverlay && !uiState.showEpisodeAutoPlayLoadingOverlay
+        if (reloadingSameContent && uiState.error == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
+        }
+
         LoadingOverlay(
             // Windowed: the streams panel lives below the box, so the box
             // still shows its spinner/message while a source is searched,
@@ -1640,6 +1698,7 @@ private fun PlayerScreenContent(
                 // showed bare black for the whole search/prepare. When
                 // the panel really is open it keeps its own loading UI.
                 (!uiState.showEpisodeStreams || touchWindowed || !uiState.showEpisodesPanel) &&
+                !reloadingSameContent &&
                 !postPlayRecommendationState.isVisible,
             backdropUrl = uiState.backdrop,
             logoUrl = uiState.logo,
@@ -1706,6 +1765,11 @@ private fun PlayerScreenContent(
                 offlineStallVisible = showOfflineStallDialog,
                 onBottomChromeHeight = { bottomChromePx = it },
                 onControlsShown = { centreControlsShown = it },
+                tvRootFocusRequester = tvControlsFocusRequester,
+                tvChrome = tvChrome,
+                tvOverlayUp = shouldConfirmNextEpisodeOnEnd || postPlayRecommendationState.isVisible ||
+                    uiState.postPlayMode is PostPlayMode.StillWatching || showOfflineStallDialog ||
+                    uiState.showStreamInfoOverlay,
                 windowed = touchWindowed,
                 isFullscreen = touchFullscreen,
                 onToggleFullscreen = { touchFullscreen = !touchFullscreen },
@@ -1731,8 +1795,7 @@ private fun PlayerScreenContent(
                         send = { ev -> viewModel.onEvent(ev) },
                         onEpisodeClick = { video -> viewModel.playEpisodeFromPanel(video) },
                         recommendations = panelRecommendations,
-                        onRecommendationClick = { rec -> onPlayRecommendation(rec, false) },
-                        expectedRuntimeMinutes = viewModel.controller.expectedRuntimeMinutesForCurrent()
+                        onRecommendationClick = { rec -> onPlayRecommendation(rec, false) }
                     )
                     Spacer(Modifier.height(32.dp))
                 }
@@ -1810,7 +1873,8 @@ private fun PlayerScreenContent(
             // With the controls up, the play button itself shows the spinner.
             isBuffering = uiState.isBuffering && !postPlayRecommendationState.isVisible &&
                 !(useOwnChrome && centreControlsShown) && !barSpinnerShown,
-            suppressForSeek = uiState.isSeekBuffering,
+            // TV: a skip into a part still loading shows the spinner at once.
+            suppressForSeek = uiState.isSeekBuffering && !tvBuild,
             showLoadingOverlay = uiState.showLoadingOverlay,
             isTorrentStream = uiState.isTorrentStream,
             torrentBufferingMessage = uiState.torrentBufferingMessage,
@@ -1931,6 +1995,7 @@ private fun PlayerScreenContent(
             nextEpisodeFocusRequester = nextEpisodeFocusRequester,
             progressBarFocusRequester = if (uiState.showControls && !useOwnChrome) progressBarFocusRequester else null,
             leftFocusRequester = if (skipButtonActuallyVisible) skipIntroFocusRequester else null,
+            onReleaseRemote = { runCatching { tvControlsFocusRequester.requestFocus() } },
             onPlayNext = { viewModel.onEvent(PlayerEvent.OnPlayNextEpisode) },
             onContinueStillWatching = { viewModel.onEvent(PlayerEvent.OnStillWatchingContinue) },
             onDismissStillWatching = { viewModel.onEvent(PlayerEvent.OnDismissStillWatchingPrompt) },
@@ -2373,6 +2438,7 @@ private fun PlayerScreenContent(
                 StreamSourcesSidePanel(
                     uiState = uiState,
                     currentFilename = viewModel.playerStreamFilename(),
+                    streamsFocusRequester = sourceStreamsFocusRequester,
                     onClose = {
                         if (uiState.currentStreamUrl.isNullOrBlank()) {
                             exitPlayer()
@@ -2385,9 +2451,6 @@ private fun PlayerScreenContent(
                     onStreamSelected = { viewModel.onEvent(PlayerEvent.OnSourceStreamSelected(it)) },
                     onExpandStreams = { viewModel.controller.expandSourceFilteredStreamsIfNeeded() },
                     onPlayNextBestSource = { viewModel.onEvent(PlayerEvent.OnForgetRememberedStream) },
-                    showServerTabs = useCustomPlayer,
-                    originalLanguageCode = viewModel.controller.contentLanguage,
-                    expectedRuntimeMinutes = viewModel.controller.expectedRuntimeMinutesForCurrent(),
                     modifier = if (touchWindowed) Modifier.align(Alignment.BottomEnd)
                         else Modifier.align(Alignment.CenterEnd)
                 )
@@ -2518,12 +2581,7 @@ private fun PlayerScreenContent(
             val menuPlacement = panelOverlayBox
                 .zIndex(2.6f)
                 .then(playerControlsDim)
-            // Audio menu stays inside the player box while windowed
-            // (half-screen player), instead of covering the screen.
-            val audioMenuPlacement = (if (touchWindowed) windowedOverlayBox else panelOverlayBox)
-                .zIndex(2.6f)
-                .then(playerControlsDim)
-            CinemaAudioMenu(uiState, { viewModel.onEvent(it) }, audioMenuPlacement)
+            CinemaAudioMenu(uiState, { viewModel.onEvent(it) }, menuPlacement)
             CinemaSubtitleMenu(uiState, { viewModel.onEvent(it) }, menuPlacement)
         } else {
             AudioSelectionOverlay(
@@ -2539,9 +2597,15 @@ private fun PlayerScreenContent(
                 nightMode = uiState.nightMode,
                 isNightModeAvailable = uiState.isNightModeAvailable,
                 onTrackSelected = { viewModel.onEvent(PlayerEvent.OnSelectAudioTrack(it)) },
-                desiredLanguages = if (isMobileTestBuild) AUTO_PLAY_AUDIO_LANGUAGE_LABELS else emptyList(),
-                selectedDesiredLanguage = uiState.desiredAudioLanguages.firstOrNull(),
+                desiredLanguages = if (uiState.showAllAudioLanguages) {
+                    uiState.allAudioLanguageOptions.ifEmpty { uiState.desiredAudioLanguageOptions }
+                } else {
+                    uiState.desiredAudioLanguageOptions
+                },
+                selectedDesiredLanguage = uiState.playingAudioLanguageLabel,
                 onDesiredLanguageSelected = { viewModel.onEvent(PlayerEvent.OnSelectDesiredAudioLanguage(it)) },
+                showAllAudioLanguages = uiState.showAllAudioLanguages,
+                onHideAllAudioLanguages = { viewModel.onEvent(PlayerEvent.OnHideAllAudioLanguages) },
                 onAudioDelayChange = { viewModel.onEvent(PlayerEvent.OnSetAudioDelayMs(it)) },
                 onAmplificationChange = { viewModel.onEvent(PlayerEvent.OnSetAudioAmplificationDb(it)) },
                 onPersistAmplificationChange = {
@@ -2554,7 +2618,7 @@ private fun PlayerScreenContent(
                 currentSpeed = uiState.playbackSpeed,
                 onSpeedClick = { viewModel.onEvent(PlayerEvent.OnShowSpeedDialog) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                modifier = (if (touchWindowed) windowedOverlayBox else panelOverlayBox)
+                modifier = panelOverlayBox
                     .zIndex(2.6f)
                     .then(playerControlsDim)
             )
@@ -2592,7 +2656,7 @@ private fun PlayerScreenContent(
         var lastSubtitleSyncPanel by remember { mutableStateOf<SubtitleSyncPanelState?>(null) }
         uiState.subtitleSyncPanel?.let { lastSubtitleSyncPanel = it }
         AnimatedVisibility(
-            visible = uiState.subtitleSyncPanel != null && uiState.showSubtitleOverlay && uiState.error == null,
+            visible = uiState.subtitleSyncPanel != null && uiState.error == null,
             enter = slideInHorizontally(animationSpec = tween(220), initialOffsetX = { it.towardEnd(isRtl) }),
             exit = slideOutHorizontally(animationSpec = tween(220), targetOffsetX = { it.towardEnd(isRtl) }),
             modifier = Modifier

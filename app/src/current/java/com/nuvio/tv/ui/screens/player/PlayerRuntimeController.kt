@@ -300,7 +300,6 @@ class PlayerRuntimeController(
      */
     internal val sessionExcludedSourceKeys = mutableSetOf<String>()
     internal var sourceFallbackJob: Job? = null
-    internal val backupLoader = BackupLoaderState()
     internal var desiredAudioLanguageJob: Job? = null
     internal var sourceStartupTimeoutJob: Job? = null
     // Desired-audio hunt exclusivity. While a hunt runs (active sequence

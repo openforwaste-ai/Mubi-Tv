@@ -341,7 +341,7 @@ fun StreamScreen(
             return@LaunchedEffect
         }
         val playbackInfo = viewModel.resolveAutoPlayStreamForPlayback(
-            stream = stream,
+            stream = viewModel.fastestAutoPlayStream(stream),
             progressPercent = (resumePercent?.toDouble() ?: 0.0) * 100.0
         )
         if (playbackInfo == null) {
@@ -498,7 +498,8 @@ fun StreamScreen(
     val onPlayBestStream: (List<Stream>) -> Unit = { streams ->
         selectionJob?.cancel()
         selectionJob = scope.coroutineLaunch {
-            val best = viewModel.bestStreamForPlay(streams) ?: return@coroutineLaunch
+            val best = viewModel.bestStreamForPlay(streams)
+                ?.let { viewModel.fastestAutoPlayStream(it) } ?: return@coroutineLaunch
             val playbackInfo = viewModel.resolveAutoPlayStreamForPlayback(
                 stream = best,
                 progressPercent = (resumePercent?.toDouble() ?: 0.0) * 100.0
@@ -1103,6 +1104,9 @@ private fun RightStreamSection(
                                 onRefresh()
                             },
                             onAddonSelected = { onAddonFilterSelected(it) },
+                            externalFocusRequesters = chipFocusRequesters,
+                            externalOrderedNames = orderedAddonNames,
+                            chipListState = chipListState,
                             debugTag = "StreamScreen"
                         )
                     }
