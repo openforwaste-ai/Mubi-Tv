@@ -27,7 +27,7 @@ class PlaybackNetworkingSslVerificationTest {
 
         // Connection timeouts and retry policies are properly configured
         assertEquals(15_000, primaryClient.connectTimeoutMillis.toLong())
-        assertEquals(45_000, primaryClient.readTimeoutMillis.toLong())
+        assertEquals(15_000, primaryClient.readTimeoutMillis.toLong())
         assertTrue(primaryClient.retryOnConnectionFailure)
     }
 
@@ -54,7 +54,7 @@ class PlaybackNetworkingSslVerificationTest {
 
         // Timeouts and retry policies match primary client
         assertEquals(15_000, trustAllClient.connectTimeoutMillis.toLong())
-        assertEquals(45_000, trustAllClient.readTimeoutMillis.toLong())
+        assertEquals(15_000, trustAllClient.readTimeoutMillis.toLong())
         assertTrue(trustAllClient.retryOnConnectionFailure)
     }
 
@@ -79,7 +79,7 @@ class PlaybackNetworkingSslVerificationTest {
             override fun connection(): okhttp3.Connection? = null
             override fun call(): okhttp3.Call = error("Not implemented")
             override fun connectTimeoutMillis(): Int = 15000
-            override fun readTimeoutMillis(): Int = 45000
+            override fun readTimeoutMillis(): Int = 15000
             override fun writeTimeoutMillis(): Int = 15000
             override fun withConnectTimeout(timeout: Int, unit: java.util.concurrent.TimeUnit): Interceptor.Chain = this
             override fun withReadTimeout(timeout: Int, unit: java.util.concurrent.TimeUnit): Interceptor.Chain = this

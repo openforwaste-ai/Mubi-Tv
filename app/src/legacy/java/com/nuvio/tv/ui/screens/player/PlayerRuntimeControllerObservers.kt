@@ -909,6 +909,8 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                         durationMs = livePlayer.duration,
                         stalledForMs = stalledForMs,
                         isInBackground = isInBackground,
+                        // A stuck request is reopened quickly, on the same stream.
+                        thresholdMs = 8_000L,
                     )
                 )
             ) {
