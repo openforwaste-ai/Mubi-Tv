@@ -410,6 +410,30 @@ internal fun audioLanguageScore(
     return best
 }
 
+/**
+ * How well a stream fits the chosen audio languages: 3 the first choice, 2 a later choice
+ * (multi/dual), 1 untagged, 0 tagged only with other languages. Always 0 with no choice made.
+ */
+internal fun Stream.preferredAudioFit(labels: List<String>, originalCodeRaw: String?): Int {
+    if (labels.isEmpty()) return 0
+    val languages = StreamRankingFacts.languagesOf(autoPlaySearchableText())
+    val score = audioLanguageScore(languages, labels, originalCodeRaw)
+    return when {
+        score >= 30 -> 3
+        score > 0 -> 2
+        languages.isEmpty() -> 1
+        else -> 0
+    }
+}
+
+internal fun Stream.matchesPreferredAudio(labels: List<String>, originalCodeRaw: String?): Boolean =
+    preferredAudioFit(labels, originalCodeRaw) >= 2
+
+/** Drops other-language streams whenever a stream in a chosen language exists. */
+internal fun List<Stream>.keepPreferredAudio(labels: List<String>, originalCodeRaw: String?): List<Stream> =
+    if (none { it.matchesPreferredAudio(labels, originalCodeRaw) }) this
+    else filter { it.preferredAudioFit(labels, originalCodeRaw) > 0 }
+
 object StreamAutoPlaySelector {
     fun orderAddonStreams(
         streams: List<AddonStreams>,
@@ -969,6 +993,7 @@ object StreamAutoPlaySelector {
         val scored = streams
             .filter { it.matchesStreamConstraints(maxQuality, maxSizeMb) }
             .filterOutDisallowedAudioLanguages(originalAudioLanguage)
+            .keepPreferredAudio(audioLanguages, originalAudioLanguage)
             .mapIndexedNotNull { index, stream ->
             if (stream.isExternal() || !isPlayable(stream)) {
                 null
@@ -1077,7 +1102,10 @@ object StreamAutoPlaySelector {
             StreamAutoPlaySource.ENABLED_PLUGINS_ONLY -> streams.filter { !isAddonStream(it) }
         }.filterOutBelowQualitySizeFloors(isEpisode = false)
         val sourceScopedStreams = if (applyAudioLanguageEviction) {
-            flooredStreams.filterOutDisallowedAudioLanguages(originalAudioLanguage)
+            flooredStreams.filter {
+                it.isAllowedAudioLanguage(originalAudioLanguage) ||
+                    it.matchesPreferredAudio(audioLanguages, originalAudioLanguage)
+            }
         } else {
             flooredStreams
         }
@@ -1102,7 +1130,8 @@ object StreamAutoPlaySelector {
             // only the quality/size floors still apply.
             val bingeGroupMatch = selectBingeGroupMatch(
                 streams.filterOutBelowQualitySizeFloors(isEpisode = false)
-                    .filterOutDisallowedAudioLanguages(originalAudioLanguage),
+                    .filterOutDisallowedAudioLanguages(originalAudioLanguage)
+                    .keepPreferredAudio(audioLanguages, originalAudioLanguage),
                 targetBingeGroup, maxQuality, maxSizeMb
             )
             if (bingeGroupMatch != null) return listOf(bingeGroupMatch)
@@ -1142,7 +1171,7 @@ object StreamAutoPlaySelector {
             candidateStreams
         }
 
-        return when (mode) {
+        fun ordered(selectionPool: List<Stream>): List<Stream> = when (mode) {
             StreamAutoPlayMode.MANUAL -> emptyList()
             StreamAutoPlayMode.FIRST_STREAM -> {
                 // The same preference order selectAutoPlayStream used to
@@ -1234,5 +1263,10 @@ object StreamAutoPlaySelector {
             }
 
         }
+        // The chosen language comes first: quality and delivery only order streams within it.
+        return selectionPool
+            .groupBy { it.preferredAudioFit(audioLanguages, originalAudioLanguage) }
+            .entries.sortedByDescending { it.key }
+            .flatMap { ordered(it.value) }
     }
 }

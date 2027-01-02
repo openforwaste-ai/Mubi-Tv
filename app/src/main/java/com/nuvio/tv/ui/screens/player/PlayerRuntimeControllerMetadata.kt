@@ -438,7 +438,7 @@ internal fun PlayerRuntimeController.evaluatePostPlayOverlayVisibility(positionM
         if (!PlayerNextEpisodeRules.isAwayFromEnd(
                 positionMs = positionMs,
                 durationMs = effectiveDurationEarly,
-                skipIntervals = skipIntervals,
+                skipIntervals = emptyList(), // the Settings timing decides
                 thresholdMode = nextEpisodeThresholdModeSetting,
                 thresholdPercent = nextEpisodeThresholdPercentSetting,
                 thresholdMinutesBeforeEnd = nextEpisodeThresholdMinutesBeforeEndSetting
@@ -468,7 +468,7 @@ internal fun PlayerRuntimeController.evaluatePostPlayOverlayVisibility(positionM
         val shouldPreloadByCard = PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
             positionMs = positionMs + preloadLeadMs,
             durationMs = effectiveDuration,
-            skipIntervals = skipIntervals,
+            skipIntervals = emptyList(), // the Settings timing decides
             thresholdMode = nextEpisodeThresholdModeSetting,
             thresholdPercent = nextEpisodeThresholdPercentSetting,
             thresholdMinutesBeforeEnd = nextEpisodeThresholdMinutesBeforeEndSetting
@@ -489,7 +489,7 @@ internal fun PlayerRuntimeController.evaluatePostPlayOverlayVisibility(positionM
     val shouldShow = PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
         positionMs = positionMs,
         durationMs = effectiveDuration,
-        skipIntervals = skipIntervals,
+        skipIntervals = emptyList(), // the Settings timing decides
         thresholdMode = nextEpisodeThresholdModeSetting,
         thresholdPercent = nextEpisodeThresholdPercentSetting,
         thresholdMinutesBeforeEnd = nextEpisodeThresholdMinutesBeforeEndSetting

@@ -5,11 +5,11 @@ package com.nuvio.tv.ui.screens.player
  * still making progress is left alone up to a hard cap; a silent one is dropped sooner.
  */
 internal object SourceStartupPolicy {
-    private const val DIRECT_MIN_MS = 45_000L
-    private const val DIRECT_IDLE_MS = 30_000L
+    private const val DIRECT_MIN_MS = 15_000L
+    private const val DIRECT_IDLE_MS = 10_000L
     private const val DIRECT_CAP_MS = 60_000L
-    private const val TORRENT_MIN_MS = 60_000L
-    private const val TORRENT_IDLE_MS = 45_000L
+    private const val TORRENT_MIN_MS = 30_000L
+    private const val TORRENT_IDLE_MS = 20_000L
     private const val TORRENT_CAP_MS = 120_000L
 
     fun shouldGiveUp(elapsedMs: Long, idleMs: Long, isTorrent: Boolean, configuredMs: Long): Boolean {

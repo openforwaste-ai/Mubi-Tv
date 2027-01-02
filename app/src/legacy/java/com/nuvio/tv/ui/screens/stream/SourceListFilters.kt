@@ -212,6 +212,7 @@ internal fun SourceFilterPills(
     onUpKey: (() -> Unit)? = null,
     onPlayNextBestSource: (() -> Unit)? = null
 ) {
+    val filterContext = androidx.compose.ui.platform.LocalContext.current
     val qualityOptions = remember(sources) { sourceQualityOptions(sources) }
     val prefixOptions = remember(sources) { sourcePrefixOptions(sources) }
     val sizeOptions = remember(maxSizeMb) { sourceSizeOptions(maxSizeMb) }
@@ -337,12 +338,11 @@ internal fun SourceFilterPills(
                         selected = if (option == "All") filters.languages.isEmpty()
                         else option in filters.languages
                     ) {
-                        onFilters(
-                            filters.copy(
-                                languages = if (option == "All") emptySet()
-                                else filters.languages.toggled(option)
-                            )
-                        )
+                        val languages = if (option == "All") emptySet()
+                        else filters.languages.toggled(option)
+                        // The same choice drives playback: Play, the dustbin and fallbacks.
+                        com.nuvio.tv.core.player.rememberAudioLanguageChoice(filterContext, languages)
+                        onFilters(filters.copy(languages = languages))
                     }
                 }
             }

@@ -297,7 +297,7 @@ internal class PostPlayRecommendationController(
                     contentType = snapshot.contentType,
                     movieThresholdPercent = snapshot.postPlayMovieThresholdPercent,
                     durationMs = effectiveDuration,
-                    skipIntervals = playbackController.skipIntervals,
+                    skipIntervals = emptyList(), // the Settings timing decides
                     episodeThresholdMode = playbackController.nextEpisodeThresholdModeSetting,
                     episodeThresholdPercent = playbackController.nextEpisodeThresholdPercentSetting,
                     episodeThresholdMinutesBeforeEnd = playbackController.nextEpisodeThresholdMinutesBeforeEndSetting
@@ -313,7 +313,7 @@ internal class PostPlayRecommendationController(
             contentType = snapshot.contentType,
             positionMs = snapshot.positionMs,
             durationMs = effectiveDuration,
-            skipIntervals = playbackController.skipIntervals,
+            skipIntervals = emptyList(), // the Settings timing decides
             movieThresholdPercent = snapshot.postPlayMovieThresholdPercent,
             episodeThresholdMode = playbackController.nextEpisodeThresholdModeSetting,
             episodeThresholdPercent = playbackController.nextEpisodeThresholdPercentSetting,

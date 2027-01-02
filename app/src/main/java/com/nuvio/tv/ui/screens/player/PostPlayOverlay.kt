@@ -46,6 +46,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusRequester.Companion.Cancel
@@ -90,6 +97,7 @@ fun PostPlayOverlay(
     onContinueStillWatching: () -> Unit,
     onDismissStillWatching: () -> Unit,
     modifier: Modifier = Modifier,
+    onReleaseRemote: () -> Unit = {},
 ) {
     val isAutoPlay = mode is PostPlayMode.AutoPlay
     val isAutoPlayPlayable = (mode as? PostPlayMode.AutoPlay)?.nextEpisode?.hasAired == true
@@ -142,6 +150,19 @@ fun PostPlayOverlay(
             modifier = Modifier
                 .widthIn(max = if (com.nuvio.tv.ui.mobile.isTvFlavorBuild) 560.dp else 420.dp).fillMaxWidth()
                 .focusRequester(nextEpisodeFocusRequester)
+                // The TV card does not take taps by itself: they fell through and opened the controls.
+                .pointerInput(onCardClick) { detectTapGestures { onCardClick() } }
+                // TV: arrows hand the remote back to the player instead of leaving it on the card.
+                .onPreviewKeyEvent { event ->
+                    val arrow = event.key == Key.DirectionUp || event.key == Key.DirectionDown ||
+                        event.key == Key.DirectionLeft || event.key == Key.DirectionRight
+                    if (com.nuvio.tv.ui.mobile.isTvFlavorBuild && isAutoPlay && arrow) {
+                        if (event.type == KeyEventType.KeyDown) onReleaseRemote()
+                        true
+                    } else {
+                        false
+                    }
+                }
                 .onPlaced {
                     if (isAutoPlay && !controlsVisible && !placedFocused) {
                         placedFocused = true

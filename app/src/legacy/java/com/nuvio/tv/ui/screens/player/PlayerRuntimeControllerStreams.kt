@@ -3288,8 +3288,10 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
     if (activeAutoPlay != null &&
         (activeAutoPlay.searching || activeAutoPlay.countdownSec != null)
     ) {
+        if (userInitiated) nextEpisodeCountdownSkipped = true
         return
     }
+    nextEpisodeCountdownSkipped = userInitiated
 
     beginInstantEpisodeSwitch(nextVideo)
 
@@ -3641,6 +3643,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
             if (streamToPlay != null) {
                 val sourceName = (streamToPlay.name?.takeIf { it.isNotBlank() } ?: streamToPlay.addonName).trim()
                 for (remaining in 3 downTo 1) {
+                    if (nextEpisodeCountdownSkipped) break
                     _uiState.update { current ->
                         val episodeForMode = current.nextEpisode ?: nextInfo
                         current.copy(

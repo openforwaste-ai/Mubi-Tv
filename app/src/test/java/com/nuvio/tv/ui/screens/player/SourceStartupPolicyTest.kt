@@ -9,9 +9,9 @@ class SourceStartupPolicyTest {
         SourceStartupPolicy.shouldGiveUp(elapsed * 1_000, idle * 1_000, torrent, configuredMs = 60_000)
 
     @Test
-    fun silentDirectSourceIsGivenFortyFiveSeconds() {
-        assertFalse(giveUp(elapsed = 44, idle = 44))
-        assertTrue(giveUp(elapsed = 45, idle = 45))
+    fun silentDirectSourceIsDroppedAfterFifteenSeconds() {
+        assertFalse(giveUp(elapsed = 14, idle = 14))
+        assertTrue(giveUp(elapsed = 15, idle = 15))
     }
 
     @Test
@@ -22,8 +22,8 @@ class SourceStartupPolicyTest {
 
     @Test
     fun torrentGetsLongerForMetadataAndPeers() {
-        assertFalse(giveUp(elapsed = 59, idle = 59, torrent = true))
-        assertTrue(giveUp(elapsed = 60, idle = 60, torrent = true))
+        assertFalse(giveUp(elapsed = 29, idle = 29, torrent = true))
+        assertTrue(giveUp(elapsed = 30, idle = 30, torrent = true))
         assertFalse(giveUp(elapsed = 119, idle = 1, torrent = true))
         assertTrue(giveUp(elapsed = 120, idle = 0, torrent = true))
     }

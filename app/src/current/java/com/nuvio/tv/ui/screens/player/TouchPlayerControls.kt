@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Forward10
 import android.app.Activity
@@ -482,7 +483,7 @@ private fun TouchSeekBar(
 }
 
 @Composable
-fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed: Boolean = false, isFullscreen: Boolean = false, onToggleFullscreen: () -> Unit = {}, offlineStallVisible: Boolean = false, modifier: Modifier = Modifier.fillMaxSize()) {
+fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed: Boolean = false, isFullscreen: Boolean = false, onToggleFullscreen: () -> Unit = {}, offlineStallVisible: Boolean = false, onBottomChromeHeight: (Int) -> Unit = {}, modifier: Modifier = Modifier.fillMaxSize()) {
     val state by viewModel.uiState.collectAsState()
     val timeline by viewModel.playbackTimeline.collectAsState()
     val view = LocalView.current
@@ -491,6 +492,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     val audio = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var visible by remember { mutableStateOf(true) }
+    var bottomChromePx by remember { mutableStateOf(0) }
     var pipDialogResult by remember { mutableStateOf<PipEntryResult?>(null) }
     var playerTopPx by remember { mutableFloatStateOf(0f) }
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -751,6 +753,9 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     }
 
     val locked = state.controlsLocked
+    // Half-screen player: the card sits below the video, so nothing to lift it over.
+    val chromeHeight = if (visible && !locked && !windowed) bottomChromePx else 0
+    androidx.compose.runtime.SideEffect { onBottomChromeHeight(chromeHeight) }
     LaunchedEffect(locked) {
         if (!locked && unlockProgress.value > 0f) unlockProgress.snapTo(0f)
     }
@@ -926,27 +931,6 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 Text((hudValue * 100).roundToInt().toString() + "%", color = Color.White, fontSize = 12.sp)
             }
         }
-        // Next-episode tab (skip-pill spot): from 90% of the episode, first
-        // 5 seconds on its own, then only while the controls are shown.
-        // Placed before the controls-visibility early return so its timer
-        // runs even while the chrome is hidden.
-        val nextEpisodeTabReached = !windowed &&
-            state.nextEpisode?.hasAired == true &&
-            state.postPlayMode == null &&
-            !state.playbackEnded &&
-            !locked &&
-            duration > 0L &&
-            position * 10L >= duration * 9L
-        NextEpisodeTouchTab(
-            visible = nextEpisodeTabReached,
-            controlsVisible = visible,
-            episodeKey = state.nextEpisode?.videoId ?: state.currentVideoId,
-            onClick = { send(PlayerEvent.OnPlayNextEpisode) },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .displayCutoutPadding()
-                .padding(end = 20.dp, bottom = if (visible) 192.dp else 24.dp)
-        )
         if (!visible) {
             if (locked && (lockFlashShow || unlockProgress.value > 0f)) {
                 Column(
@@ -1305,6 +1289,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                 )
                 .displayCutoutPadding()
                 .padding(start = if (compact) 12.dp else 20.dp, end = if (compact) 12.dp else 20.dp, top = if (compact) 12.dp else 28.dp, bottom = 8.dp)
+                .onSizeChanged { bottomChromePx = it.height }
         ) {
             // Touch skip button (mirrors the TV SkipIntroButton): shown
             // while the playhead is inside an intro/outro/recap segment.

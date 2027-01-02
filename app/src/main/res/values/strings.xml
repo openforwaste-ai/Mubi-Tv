@@ -1077,9 +1077,9 @@
     <string name="autoplay_threshold_min">Minutes before end</string>
     <string name="autoplay_threshold_mode">Next Episode Threshold Mode</string>
     <string name="autoplay_threshold_pct_title">Threshold Percentage</string>
-    <string name="autoplay_threshold_pct_sub">Fallback when no outro timestamp exists.</string>
+    <string name="autoplay_threshold_pct_sub">When the next episode card appears.</string>
     <string name="autoplay_threshold_min_title">Threshold Minutes</string>
-    <string name="autoplay_threshold_min_sub">Fallback when no outro timestamp exists.</string>
+    <string name="autoplay_threshold_min_sub">When the next episode card appears.</string>
     <string name="autoplay_scope_all">All sources</string>
     <string name="autoplay_scope_addons">Installed addons only</string>
     <string name="autoplay_scope_plugins">Enabled plugins only</string>
@@ -1112,8 +1112,8 @@
     <string name="autoplay_scope_all_desc">Auto-play can use both installed addons and enabled plugins.</string>
     <string name="autoplay_scope_addons_desc">Auto-play only considers streams coming from your installed addons.</string>
     <string name="autoplay_scope_plugins_desc">Auto-play only considers streams coming from enabled plugins.</string>
-    <string name="autoplay_threshold_pct_desc">Show by playback percent when no outro timestamp is available.</string>
-    <string name="autoplay_threshold_min_desc">Show this many minutes before episode end when no outro timestamp is available.</string>
+    <string name="autoplay_threshold_pct_desc">Show the next episode card at this playback percent.</string>
+    <string name="autoplay_threshold_min_desc">Show the next episode card this many minutes before the end.</string>
     <string name="autoplay_regex_matches">Matches against stream name/title/description/addon/url. Example: 4K|2160p|Remux</string>
     <string name="autoplay_regex_presets">Presets</string>
     <string name="autoplay_invalid_regex">Invalid regex pattern</string>

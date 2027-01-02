@@ -1156,6 +1156,34 @@ class StreamAutoPlaySelectorTest {
     }
 
     @Test
+    fun `chosen language beats a higher quality stream in another language`() {
+        val korean = stream(
+            addonName = "AddonA",
+            url = "https://example.com/korean.m3u8",
+            name = "Show S01E01 1080p WEB-DL Korean"
+        )
+        val english = stream(
+            addonName = "AddonA",
+            url = "https://example.com/english720.m3u8",
+            name = "Show S01E01 720p WEB-DL English"
+        )
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(korean, english),
+            mode = StreamAutoPlayMode.REGEX_MATCH,
+            regexPattern = PlayerSettings.DEFAULT_STREAM_AUTO_PLAY_REGEX,
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet(),
+            audioLanguages = listOf("English"),
+            originalAudioLanguage = "ko"
+        )
+
+        assertEquals(english, selected)
+    }
+
+    @Test
     fun `multi dual audio preference picks dual audio stream`() {
         val english = stream(
             addonName = "AddonA",

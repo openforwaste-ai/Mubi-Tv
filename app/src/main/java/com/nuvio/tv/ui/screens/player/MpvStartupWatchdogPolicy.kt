@@ -4,7 +4,7 @@ internal object MpvStartupWatchdogPolicy {
     const val POLL_INTERVAL_MS = 500L
     const val SURFACE_WAIT_MS = 8_000L
     const val IDLE_AFTER_LOAD_MS = 4_000L
-    const val STALL_TIMEOUT_MS = 60_000L
+    const val STALL_TIMEOUT_MS = 20_000L
     const val ABSOLUTE_TIMEOUT_MS = 120_000L
     const val MIN_CACHE_GROWTH_SEC = 0.25
 

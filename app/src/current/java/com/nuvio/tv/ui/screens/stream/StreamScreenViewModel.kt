@@ -17,6 +17,7 @@ import com.nuvio.tv.core.torrent.TorrentService
 import com.nuvio.tv.core.torrent.TorrentState
 import com.nuvio.tv.core.player.StreamAutoPlayPolicy
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
+import com.nuvio.tv.core.player.matchesPreferredAudio
 import com.nuvio.tv.core.player.filterByStreamConstraints
 import com.nuvio.tv.core.player.filterOutBelowQualitySizeFloors
 import com.nuvio.tv.core.player.filterOutDisallowedAudioLanguages
@@ -536,7 +537,9 @@ class StreamScreenViewModel @Inject constructor(
         // with no fetch API (plugins) still fall through to the stored
         // URL replay below, which remains instant where it works.
         val identityMatch = runCatching {
-            withTimeoutOrNull(12_000L) { matchRememberedByIdentity(remembered) }
+            // A stored link can replay at once, so do not hold it back for long.
+            val wait = if (rememberedReplayStream(remembered) != null) 4_000L else 12_000L
+            withTimeoutOrNull(wait) { matchRememberedByIdentity(remembered) }
         }.getOrNull()
         if (identityMatch != null) return identityMatch
         // Instant replay: the stored URL + headers play as-is, no fetch,
@@ -1084,6 +1087,7 @@ class StreamScreenViewModel @Inject constructor(
                         maxSizeMb = playerSettings.streamAutoPlayMaxSizeMb
                     )
                 } else null
+                val preferredAudio = playerSettings.streamAutoPlayRankedAudioLanguages
 
                 // Test build: torrents whose metadata was already
                 // warmed on the detail page start like direct links,
@@ -1192,7 +1196,12 @@ class StreamScreenViewModel @Inject constructor(
                                     it.getEffectiveInfoHash()?.lowercase() in warmedTitleInfoHashes
                             } &&
                             android.os.SystemClock.elapsedRealtime() - searchStartedAtMs < 6_000L
-                        val deferProbe = deferTorrentProbe || deferSubHdProbe || deferForWarmedTorrent
+                        // The chosen language may still be on its way from a slower server.
+                        val deferForLanguage = preferredAudio.isNotEmpty() &&
+                            !probe.matchesPreferredAudio(preferredAudio, contentLanguage) &&
+                            android.os.SystemClock.elapsedRealtime() - searchStartedAtMs < 10_000L
+                        val deferProbe = deferTorrentProbe || deferSubHdProbe || deferForWarmedTorrent ||
+                            deferForLanguage
                         if (!deferProbe && (StreamAutoPlaySelector.isGoodEnoughForEarlyPlay(probe) ||
                             (StreamAutoPlaySelector.isTopQualityForEarlyPlay(
                                 probe,
@@ -1220,8 +1229,11 @@ class StreamScreenViewModel @Inject constructor(
                 }
 
                 val shouldAutoSelect = !autoPlayHandledForSession && !resolvedAutoPlayTarget && isAllLoaded
-                val selectedAutoPlayStream = if (earlyBingeGroupMatch != null) {
-                    earlyBingeGroupMatch
+                val usableBingeMatch = earlyBingeGroupMatch?.takeIf {
+                    isAllLoaded || preferredAudio.isEmpty() || it.matchesPreferredAudio(preferredAudio, contentLanguage)
+                }
+                val selectedAutoPlayStream = if (usableBingeMatch != null) {
+                    usableBingeMatch
                 } else if (goodEnoughEarlyPlayStream != null && !autoPlayHandledForSession && !resolvedAutoPlayTarget) {
                     goodEnoughEarlyPlayStream
                 } else if (!shouldAutoSelect) {

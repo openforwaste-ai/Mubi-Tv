@@ -4,6 +4,8 @@ import android.util.Log
 import com.nuvio.tv.R
 import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
+import com.nuvio.tv.core.player.keepPreferredAudio
+import com.nuvio.tv.core.player.matchesPreferredAudio
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
@@ -17,7 +19,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val SOURCE_FALLBACK_POLL_SAFETY_COUNT = 360
 private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
-private const val SOURCE_PREPARE_TIMEOUT_MS = 30_000L
+private const val SOURCE_PREPARE_TIMEOUT_MS = 15_000L
 
 /**
  * True while the generic source-fallback ladder must not switch streams:
@@ -298,14 +300,23 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
             val next = backup?.original
                 ?: pick(sources.sourceAllStreams.filterNot { it.sourceFallbackKey() in backupLoader.deadKeys })
                 ?: pick(sources.sourceAllStreams)
+            val searchDone = !sources.isLoadingSourceStreams &&
+                (sources.sourceAllStreams.isNotEmpty() || sources.sourceStreamsError != null ||
+                    sourceStreamsFetchCompleted)
+            // Give a slower server a moment to bring the chosen language before settling for another.
+            if (next != null && !searchDone && polls < 20 &&
+                settings.streamAutoPlayRankedAudioLanguages.isNotEmpty() &&
+                !next.matchesPreferredAudio(settings.streamAutoPlayRankedAudioLanguages, contentLanguage)
+            ) {
+                delay(SOURCE_FALLBACK_POLL_INTERVAL_MS)
+                polls++
+                continue
+            }
             if (next == null) {
                 // Keep waiting while the source search is still running —
                 // however long it takes — so a slow search can never look
                 // like "no other source". The poll cap is only a safety net
                 // against a stuck loading flag.
-                val searchDone = !sources.isLoadingSourceStreams &&
-                    (sources.sourceAllStreams.isNotEmpty() || sources.sourceStreamsError != null ||
-                        sourceStreamsFetchCompleted)
                 if (searchDone || polls >= SOURCE_FALLBACK_POLL_SAFETY_COUNT) break
                 delay(SOURCE_FALLBACK_POLL_INTERVAL_MS)
                 polls++
@@ -386,7 +397,9 @@ internal fun nextSourceFallbackCandidate(
     originalAudioLanguage: String? = null,
     warmedInfoHashes: Set<String> = emptySet()
 ): Stream? {
-    val untried = streams.filterNot { stream ->
+    val preferredAudio = settings.streamAutoPlayRankedAudioLanguages
+    // A title that has the chosen language never falls back to another language.
+    val untried = streams.keepPreferredAudio(preferredAudio, originalAudioLanguage).filterNot { stream ->
         stream.sourceFallbackKey() in triedKeys ||
             (failedInfoHash != null && stream.addonName == failedAddonName &&
                 stream.getEffectiveInfoHash().equals(failedInfoHash, ignoreCase = true)) ||

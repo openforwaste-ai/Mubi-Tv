@@ -356,6 +356,9 @@ private fun PlayerScreenContent(
     var focusPlayAfterMoreBack by remember { mutableStateOf(false) }
     var hideControlsAfterStreamInfo by remember { mutableStateOf(false) }
     val nextEpisodeFocusRequester = remember { FocusRequester() }
+    var bottomChromePx by remember { mutableStateOf(0) }
+    // Touch and TV players keep their own controls; uiState.showControls does not follow them.
+    val useOwnChrome = com.nuvio.tv.ui.mobile.isTouchCapableDevice() || com.nuvio.tv.ui.mobile.isTvFlavorBuild
     var subtitleDelayFocusTarget by remember { mutableStateOf(SubtitleDelayFocusTarget.SLIDER) }
     val subtitleDelayResetFocusRequester = remember { FocusRequester() }
     val subtitleDelaySyncLineFocusRequester = remember { FocusRequester() }
@@ -1700,6 +1703,7 @@ private fun PlayerScreenContent(
                 viewModel = viewModel,
                 onExit = { exitPlayer() },
                 offlineStallVisible = showOfflineStallDialog,
+                onBottomChromeHeight = { bottomChromePx = it },
                 windowed = touchWindowed,
                 isFullscreen = touchFullscreen,
                 onToggleFullscreen = { touchFullscreen = !touchFullscreen },
@@ -1913,38 +1917,12 @@ private fun PlayerScreenContent(
                 .then(playerControlsDim)
                 .reportSubtitleClearance(subtitleClearanceGapPx) { skipClearancePx = it }
         )
-        // Next-episode tab where the skip pill sits: from 90% of the episode,
-        // visible for the first 5 seconds, then only with the control panel.
-        val nextEpisodeTabTimeline = viewModel.playbackTimeline.value
-        val nextEpisodeTabReached = !com.nuvio.tv.ui.mobile.isTouchDevice() && !tvBuild &&
-            uiState.nextEpisode?.hasAired == true &&
-            uiState.postPlayMode == null &&
-            !uiState.playbackEnded &&
-            !uiState.showPauseOverlay &&
-            !uiState.showLoadingOverlay &&
-            !postPlayRecommendationState.isVisible &&
-            !(cinemaStyle && (uiState.showMoreDialog || uiState.showAudioOverlay || uiState.showSubtitleOverlay)) &&
-            nextEpisodeTabTimeline.duration > 0L &&
-            nextEpisodeTabTimeline.currentPosition * 10L >= nextEpisodeTabTimeline.duration * 9L
-        NextEpisodeTabButton(
-            visible = nextEpisodeTabReached,
-            controlsVisible = uiState.showControls,
-            episodeKey = uiState.nextEpisode?.videoId ?: uiState.currentVideoId,
-            suppressFocus = uiState.postPlayMode is PostPlayMode.AutoPlay,
-            onClick = { viewModel.onEvent(PlayerEvent.OnPlayNextEpisode) },
-            modifier = Modifier
-                .align(if (skipOnRight) Alignment.BottomEnd else Alignment.BottomStart)
-                .padding(horizontal = if (cinemaStyle) CinemaTokens.SideMargin else NuvioTheme.spacing.xxl)
-                .padding(bottom = skipButtonBottomPadding + if (skipButtonActuallyVisible) 64.dp else 0.dp)
-                .zIndex(2.1f)
-                .then(playerControlsDim)
-        )
         PostPlayOverlay(
             mode = postPlayOverlayMode,
-            controlsVisible = uiState.showControls,
+            controlsVisible = if (useOwnChrome) bottomChromePx > 0 else uiState.showControls,
             blurUnwatchedEpisodes = uiState.blurUnwatchedEpisodes,
             nextEpisodeFocusRequester = nextEpisodeFocusRequester,
-            progressBarFocusRequester = if (uiState.showControls) progressBarFocusRequester else null,
+            progressBarFocusRequester = if (uiState.showControls && !useOwnChrome) progressBarFocusRequester else null,
             leftFocusRequester = if (skipButtonActuallyVisible) skipIntroFocusRequester else null,
             onPlayNext = { viewModel.onEvent(PlayerEvent.OnPlayNextEpisode) },
             onContinueStillWatching = { viewModel.onEvent(PlayerEvent.OnStillWatchingContinue) },
@@ -1954,7 +1932,9 @@ private fun PlayerScreenContent(
                 .padding(
                     end = if (cinemaStyle) CinemaTokens.SideMargin else 26.dp,
                     bottom = when {
-                        !uiState.showControls -> 30.dp
+                        useOwnChrome && bottomChromePx > 0 ->
+                            with(androidx.compose.ui.platform.LocalDensity.current) { bottomChromePx.toDp() } + 16.dp
+                        useOwnChrome || !uiState.showControls -> 30.dp
                         cinemaStyle -> CinemaPillLift
                         else -> 122.dp
                     }

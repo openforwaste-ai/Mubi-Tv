@@ -1760,7 +1760,10 @@ internal fun PlayerRuntimeController.initializePlayer(
                         }
 
                         val timeoutError = error.findCause<SocketTimeoutException>()
-                        if (timeoutError != null && timeoutRecoveryAttempts < PlayerRuntimeController.MAX_TIMEOUT_RECOVERY_ATTEMPTS) {
+                        if (timeoutError != null && timeoutRecoveryAttempts < PlayerRuntimeController.MAX_TIMEOUT_RECOVERY_ATTEMPTS &&
+                            // A source that never showed a picture gets one retry, then the next one.
+                            (hasRenderedFirstFrame || timeoutRecoveryAttempts < 1)
+                        ) {
                             retryCurrentStreamAfterTimeout(currentPosition)
                             return
                         }
