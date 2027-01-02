@@ -139,10 +139,10 @@ fun HomeScreen(
     val initialCwResolved by viewModel.initialCwResolved.collectAsStateWithLifecycle()
     val effectiveAutoplayEnabled by viewModel.effectiveAutoplayEnabled.collectAsStateWithLifecycle()
     val hasCatalogContent = uiState.catalogRows.any { it.items.isNotEmpty() } ||
-        // TV: stored TMDB rows are enough to open Home without waiting.
-        (BuildConfig.IS_TV_BUILD && uiState.homeRows.any {
+        // Stored TMDB rows are enough to open Home without waiting.
+        uiState.homeRows.any {
             it is HomeRow.Catalog && !it.row.isLoading && it.row.items.isNotEmpty()
-        })
+        }
     val hasCollectionContent = uiState.homeRows.any { it is HomeRow.CollectionRow }
     val hasHeroContent = uiState.heroItems.isNotEmpty()
     val modernPresentationReady = if (uiState.homeLayout != HomeLayout.MODERN) {

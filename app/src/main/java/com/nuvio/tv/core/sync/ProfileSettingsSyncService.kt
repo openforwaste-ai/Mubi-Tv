@@ -75,7 +75,12 @@ private val catalogKeysExcludedFromProfileSettingsBlob = setOf(
 )
 
 private val localOnlyLayoutProfileSettingsKeys = setOf(
-    "last_non_off_discover_location"
+    "last_non_off_discover_location",
+    // TV and phone have their own defaults and all devices share one synced blob.
+    "selected_layout",
+    "tv_layout_chosen_v2",
+    "hidden_sidebar_routes",
+    "hidden_tabs_chosen_v2"
 )
 
 private val localOnlyPlayerProfileSettingsKeys = setOf(
@@ -145,7 +150,10 @@ private val localOnlyPlayerProfileSettingsKeys = setOf(
     "migration_allow_large_target_buffer_off_done",
     "migration_buffer_budget_managed_exo_done",
     "migration_vod_cache_back_buffer_zeroed_done",
-    "nuvio_performance_mode_enabled"
+    "nuvio_performance_mode_enabled",
+    "subtitle_size",
+    "subtitle_vertical_offset",
+    "migration_device_defaults_v2_done"
 )
 
 // 4K trailers depend on the device's RAM, so a choice made on one device must not reach another.

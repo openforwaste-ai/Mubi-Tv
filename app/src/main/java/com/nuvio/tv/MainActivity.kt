@@ -1328,6 +1328,10 @@ open class MainActivity : ComponentActivity() {
                         androidx.compose.runtime.SideEffect {
                             com.nuvio.tv.ui.mobile.TouchUiBridge.pillActive.value = navTouch && pillOn
                             com.nuvio.tv.ui.mobile.TouchUiBridge.playerRoute.value = currentRoute?.startsWith("player/") == true
+                            com.nuvio.tv.ui.mobile.TouchUiBridge.settingsRoute.value = currentRoute in setOf(
+                                Screen.Settings.route, Screen.Account.route,
+                                Screen.AddonManager.route, Screen.Plugins.route
+                            )
                             com.nuvio.tv.ui.mobile.TouchUiBridge.pipEnabled.value =
                                 com.nuvio.tv.ui.mobile.isPipFlavorBuild && pipEnabledPref
                             com.nuvio.tv.ui.mobile.TouchUiBridge.pipOnBack.value =

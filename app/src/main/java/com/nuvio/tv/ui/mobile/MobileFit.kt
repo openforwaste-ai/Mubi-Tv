@@ -68,11 +68,25 @@ fun MobileFit(root: Boolean, content: @Composable () -> Unit) {
     fun press(point: Offset, long: Boolean) {
         val owner = (view as? RootForTest)?.semanticsOwner ?: return
         val key = if (long) SemanticsActions.OnLongClick else SemanticsActions.OnClick
-        val node = owner.getAllSemanticsNodes(mergingEnabled = true)
-            .lastOrNull { key in it.config && it.boundsInWindow.contains(point) } ?: return
+        val nodes = owner.getAllSemanticsNodes(mergingEnabled = true)
+        fun find(wanted: androidx.compose.ui.semantics.SemanticsPropertyKey<*>) =
+            nodes.lastOrNull { wanted in it.config && it.boundsInWindow.contains(point) }
+        var node = find(key)
+        var action = key
+        // A slow tap on something with no long-press action is still a tap.
+        if (node == null && long) {
+            action = SemanticsActions.OnClick
+            node = find(action)
+        }
+        if (node == null) return
         if (SemanticsProperties.Disabled in node.config) return
-        node.config.getOrNull(SemanticsActions.RequestFocus)?.action?.invoke()
-        view.post { node.config.getOrNull(key)?.action?.invoke() }
+        // Settings reacts to remote focus (switches tabs, jumps back), which made taps need
+        // repeating, so a tap there only clicks.
+        if (!TouchUiBridge.settingsRoute.value) {
+            node.config.getOrNull(SemanticsActions.RequestFocus)?.action?.invoke()
+        }
+        val target = node
+        view.post { target.config.getOrNull(action)?.action?.invoke() }
     }
 
     // Top is never padded at the root: screen backgrounds and hero artwork

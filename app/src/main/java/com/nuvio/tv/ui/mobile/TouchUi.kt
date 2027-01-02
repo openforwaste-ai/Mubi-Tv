@@ -149,6 +149,8 @@ object TouchUiBridge {
     val pillActive = mutableStateOf(false)
     /** True while the player route is showing: the root applies no inset padding there. */
     val playerRoute = mutableStateOf(false)
+    /** True on Settings and the screens opened from it: taps click without moving remote focus. */
+    val settingsRoute = mutableStateOf(false)
     /** True while the activity is in system picture-in-picture. */
     val pipMode = mutableStateOf(false)
     /** Master PiP switch mirrored from prefs (mobiletest flavor only). */

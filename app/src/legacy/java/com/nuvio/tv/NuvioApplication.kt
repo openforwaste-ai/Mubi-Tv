@@ -345,8 +345,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache").toOkioPath())
                     .maxSizeBytes(
-                        if (BuildConfig.IS_TV_BUILD) com.nuvio.tv.core.DiskCacheBudget.TV_ARTWORK
-                        else com.nuvio.tv.core.DiskCacheBudget.ARTWORK
+                        com.nuvio.tv.core.DiskCacheBudget.TV_ARTWORK
                     )
                     .build()
             }

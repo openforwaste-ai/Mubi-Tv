@@ -815,7 +815,7 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
         )
 
         val eagerCatalogs = eagerHomeCatalogs + heroOnlyCatalogs
-        if (BuildConfig.IS_TV_BUILD) {
+        run {
             fun keyOf(entry: Pair<Addon, CatalogDescriptor>) = catalogKey(
                 addonId = entry.first.id,
                 type = entry.second.apiType,
@@ -935,17 +935,15 @@ internal suspend fun HomeViewModel.restoreHomeSnapshotIfNeeded() {
     val snapshot = runCatching {
         loadHomeSnapshot(appContext, profileManager.activeProfileId.value)
     }.getOrNull() ?: return
-    if (BuildConfig.IS_TV_BUILD) {
-        restoredSnapshotProfileId = profileManager.activeProfileId.value
-        restoredSnapshotRows = snapshot.rows.associateBy { it.legacyKey() }
-        val storedTmdb = snapshot.tmdbRows
-            .filter { it.catalogId !in tmdbHomeRowsCache }
-            .associate { it.catalogId to it.copy(supportsSkip = false) }
-        staleTmdbRowKeys = staleTmdbRowKeys + storedTmdb.keys
-        tmdbHomeRowsCache = storedTmdb + tmdbHomeRowsCache
-        // Before collections load there is nothing to refresh yet, and refreshing would drop the copy.
-        if (storedTmdb.isNotEmpty() && collectionsCache.isNotEmpty()) refreshTmdbHomeRowsPipeline()
-    }
+    restoredSnapshotProfileId = profileManager.activeProfileId.value
+    restoredSnapshotRows = snapshot.rows.associateBy { it.legacyKey() }
+    val storedTmdb = snapshot.tmdbRows
+        .filter { it.catalogId !in tmdbHomeRowsCache }
+        .associate { it.catalogId to it.copy(supportsSkip = false) }
+    staleTmdbRowKeys = staleTmdbRowKeys + storedTmdb.keys
+    tmdbHomeRowsCache = storedTmdb + tmdbHomeRowsCache
+    // Before collections load there is nothing to refresh yet, and refreshing would drop the copy.
+    if (storedTmdb.isNotEmpty() && collectionsCache.isNotEmpty()) refreshTmdbHomeRowsPipeline()
     if (snapshot.rows.isEmpty()) return
     homeSnapshotProtectingRows = true
     _uiState.update { state ->
@@ -1693,7 +1691,7 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
         val rowsToPersist = displayRows.filter { it.items.isNotEmpty() }
         val heroToPersist = resolvedHeroItems
         val persistProfileId = profileManager.activeProfileId.value
-        val tmdbToPersist = if (BuildConfig.IS_TV_BUILD) tmdbHomeRowsCache.values.toList() else emptyList()
+        val tmdbToPersist = tmdbHomeRowsCache.values.toList()
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 saveHomeSnapshot(appContext, persistProfileId, rowsToPersist, heroToPersist, tmdbToPersist)

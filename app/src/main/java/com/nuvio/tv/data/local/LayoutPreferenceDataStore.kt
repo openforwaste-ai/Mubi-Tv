@@ -105,6 +105,9 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val topBarWidthScaleKey = floatPreferencesKey("top_bar_width_scale")
     private val topBarHeightScaleKey = floatPreferencesKey("top_bar_height_scale")
     private val hiddenSidebarRoutesKey = stringSetPreferencesKey("hidden_sidebar_routes")
+    // Set once the user changes the setting after the new defaults; until then the default wins.
+    private val hiddenTabsChosenKey = booleanPreferencesKey("hidden_tabs_chosen_v2")
+    private val tvLayoutChosenKey = booleanPreferencesKey("tv_layout_chosen_v2")
     private val phoneFontScaleKey = floatPreferencesKey("phone_font_scale")
     private val playerControlsScaleKey = floatPreferencesKey("player_controls_scale")
     private val pipEnabledKey = booleanPreferencesKey("pip_enabled")
@@ -200,7 +203,9 @@ class LayoutPreferenceDataStore @Inject constructor(
         value?.takeIf { it > 0 } ?: defaultValue
 
     val selectedLayout: Flow<HomeLayout> = profileFlow { prefs ->
-        val layoutName = prefs[layoutKey] ?: HomeLayout.CLASSIC.name
+        // TV starts in Cinema View, including installs that had another layout before.
+        val tvDefault = com.nuvio.tv.ui.mobile.isTvFlavorBuild && prefs[tvLayoutChosenKey] != true
+        val layoutName = if (tvDefault) HomeLayout.CINEMA.name else prefs[layoutKey] ?: HomeLayout.CLASSIC.name
         try {
             HomeLayout.valueOf(layoutName)
         } catch (e: IllegalArgumentException) {
@@ -303,7 +308,12 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     val hiddenSidebarRoutes: Flow<Set<String>> = profileFlow { prefs ->
-        prefs[hiddenSidebarRoutesKey] ?: emptySet()
+        val stored = prefs[hiddenSidebarRoutesKey] ?: emptySet()
+        if (prefs[hiddenTabsChosenKey] == true) stored else stored + setOf(
+            com.nuvio.tv.ui.navigation.Screen.LiveTv.route,
+            com.nuvio.tv.ui.navigation.Screen.Library.route,
+            com.nuvio.tv.ui.mobile.BAR_TOGGLE_ROUTE
+        )
     }
 
     val sidebarTabOrder: Flow<List<String>> = profileFlow { prefs ->
@@ -643,6 +653,7 @@ class LayoutPreferenceDataStore @Inject constructor(
         store().edit { prefs ->
             val hadChosenLayout = prefs[hasChosenKey] ?: false
             prefs[layoutKey] = layout.name
+            prefs[tvLayoutChosenKey] = true
             if (
                 layout == HomeLayout.MODERN &&
                 !hadChosenLayout &&
@@ -775,7 +786,10 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     suspend fun setHiddenSidebarRoutes(routes: Set<String>) {
-        store().edit { prefs -> prefs[hiddenSidebarRoutesKey] = routes }
+        store().edit { prefs ->
+            prefs[hiddenSidebarRoutesKey] = routes
+            prefs[hiddenTabsChosenKey] = true
+        }
     }
 
     suspend fun setSidebarTabOrder(order: List<String>) {

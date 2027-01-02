@@ -339,7 +339,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache").toOkioPath())
-                    .maxSizeBytes(com.nuvio.tv.core.DiskCacheBudget.ARTWORK)
+                    .maxSizeBytes(com.nuvio.tv.core.DiskCacheBudget.TV_ARTWORK)
                     .build()
             }
             .crossfade(false)

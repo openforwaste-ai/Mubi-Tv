@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.local
 
+import com.nuvio.tv.ui.mobile.isTvFlavorBuild
 import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -254,12 +255,12 @@ data class BufferSettings(
     val retainBackBufferFromKeyframe: Boolean = false
 ) {
     companion object {
-        const val DEFAULT_MIN_BUFFER_MS = 15_000
-        // ~500s ahead; the byte budget (MemoryBudget) caps downloaded bytes.
-        const val DEFAULT_MAX_BUFFER_MS = 500_000
+        val DEFAULT_MIN_BUFFER_MS: Int get() = if (isTvFlavorBuild) 45_000 else 55_000
+        // The byte budget (target buffer) still caps downloaded bytes.
+        val DEFAULT_MAX_BUFFER_MS: Int get() = if (isTvFlavorBuild) 605_000 else 825_000
         const val DEFAULT_BUFFER_FOR_PLAYBACK_MS = 10_000
         const val DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 10_000
-        const val DEFAULT_TARGET_BUFFER_SIZE_MB: Int = 1800
+        val DEFAULT_TARGET_BUFFER_SIZE_MB: Int get() = if (isTvFlavorBuild) 1800 else 2000
         const val DEFAULT_BACK_BUFFER_DURATION_MS = 30_000
     }
 }
@@ -536,10 +537,10 @@ data class PlayerSettings(
         const val DEFAULT_ALLOW_LARGE_TARGET_BUFFER = true
         const val LARGE_TARGET_BUFFER_MAX_MB = 2048
         const val DEFAULT_VOD_CACHE_ENABLED = true
-        const val DEFAULT_VOD_CACHE_SIZE_MB = 500
+        val DEFAULT_VOD_CACHE_SIZE_MB: Int get() = if (isTvFlavorBuild) 950 else 3000
         const val MIN_VOD_CACHE_SIZE_MB = 100
         const val MAX_VOD_CACHE_SIZE_MB = 65_536
-        val DEFAULT_VOD_CACHE_SIZE_MODE: VodCacheSizeMode = VodCacheSizeMode.AUTO
+        val DEFAULT_VOD_CACHE_SIZE_MODE: VodCacheSizeMode = VodCacheSizeMode.MANUAL
         const val DEFAULT_USE_PARALLEL_CONNECTIONS = false
         const val DEFAULT_PARALLEL_CONNECTION_COUNT = 2
         const val DEFAULT_PARALLEL_CHUNK_SIZE_KB = 16 * 1024
@@ -897,6 +898,9 @@ class PlayerSettingsDataStore @Inject constructor(
     private val migrationAllowLargeTargetBufferOffDoneKey = booleanPreferencesKey("migration_allow_large_target_buffer_off_done")
     private val migrationBufferBudgetManagedExoDoneKey = booleanPreferencesKey("migration_buffer_budget_managed_exo_done")
     private val migrationVodCacheBackBufferZeroedDoneKey = booleanPreferencesKey("migration_vod_cache_back_buffer_zeroed_done")
+    private val migrationDeviceDefaultsDoneKey = booleanPreferencesKey("migration_device_defaults_v2_done")
+    private val defaultSubtitleSize: Int get() = if (isTvFlavorBuild) 100 else 140
+    private val defaultSubtitleOffset: Int get() = if (isTvFlavorBuild) 5 else 10
     private val migrationExportedSettingsDefaultsDoneKey = booleanPreferencesKey("migration_exported_settings_defaults_done")
     init {
         ioScope.launch {
@@ -1171,6 +1175,20 @@ class PlayerSettingsDataStore @Inject constructor(
                     if (prefs[subtitleVerticalOffsetKey] == 5) prefs[subtitleVerticalOffsetKey] = 10
                     if (prefs[subtitleBackgroundColorKey] == 0) prefs[subtitleBackgroundColorKey] = 0x4D000000
                     prefs[migrationExportedSettingsDefaultsDoneKey] = true
+                }
+
+                // One time: move existing installs to the TV / phone playback defaults.
+                // Runs after the older migrations so these values win.
+                if (prefs[migrationDeviceDefaultsDoneKey] != true) {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                        prefs[nuvioPerformanceModeEnabledKey] = true
+                    }
+                    writeDefaultBufferSettings(prefs)
+                    if (isTvFlavorBuild) {
+                        prefs[subtitleSizeKey] = defaultSubtitleSize
+                        prefs[subtitleVerticalOffsetKey] = defaultSubtitleOffset
+                    }
+                    prefs[migrationDeviceDefaultsDoneKey] = true
                 }
 
                 val min = prefs[minBufferMsKey]
@@ -1466,8 +1484,8 @@ class PlayerSettingsDataStore @Inject constructor(
                             prefs[subtitleSecondaryLanguageKey]?.let(::normalizeSelectableLanguageCode) == SUBTITLE_LANGUAGE_FORCED,
                         showOnlyPreferredLanguages = prefs[subtitleShowOnlyPreferredLanguagesKey] ?: false,
                         stripSdh = prefs[subtitleStripSdhKey] ?: false,
-                        size = prefs[subtitleSizeKey] ?: 140,
-                        verticalOffset = prefs[subtitleVerticalOffsetKey] ?: 10,
+                        size = prefs[subtitleSizeKey] ?: defaultSubtitleSize,
+                        verticalOffset = prefs[subtitleVerticalOffsetKey] ?: defaultSubtitleOffset,
                         bold = prefs[subtitleBoldKey] ?: true,
                         textColor = prefs[subtitleTextColorKey] ?: Color.White.toArgb(),
                         backgroundColor = prefs[subtitleBackgroundColorKey] ?: 0x4D000000,
@@ -2228,8 +2246,8 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun resetSubtitleAppearance(resetHdrText: Boolean = false) {
         val defaults = SubtitleStyleSettings()
         store().edit { prefs ->
-            prefs[subtitleSizeKey] = 140
-            prefs[subtitleVerticalOffsetKey] = 10
+            prefs[subtitleSizeKey] = defaultSubtitleSize
+            prefs[subtitleVerticalOffsetKey] = defaultSubtitleOffset
             prefs[subtitleBoldKey] = defaults.bold
             if (resetHdrText) {
                 prefs[subtitleHdrTextColorKey] = defaults.hdrTextColor
@@ -2346,36 +2364,25 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setBufferRetainBackBufferFromKeyframe(retain: Boolean) { store().edit { it[retainBackBufferFromKeyframeKey] = retain } }
 
     suspend fun resetBufferSettingsToDefaults() {
-        store().edit { prefs ->
-            // Native exo installs its own buffer profile when it is turned on, so resetting to the
-            // exo custom values here would leave the mode running on settings it never chose.
-            val nativeEnabled = prefs[nuvioPerformanceModeEnabledKey] ?: false
-            prefs[minBufferMsKey] = BufferSettings.DEFAULT_MIN_BUFFER_MS
-            prefs[maxBufferMsKey] = BufferSettings.DEFAULT_MAX_BUFFER_MS
-            prefs[bufferForPlaybackMsKey] = BufferSettings.DEFAULT_BUFFER_FOR_PLAYBACK_MS
-            prefs[bufferForPlaybackAfterRebufferMsKey] = BufferSettings.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
-            if (nativeEnabled) {
-                val safeLimitMb = NuvioExoPlayerPerformanceHelper.getSafeNativeMemoryLimitMb(context)
-                prefs[targetBufferSizeMbKey] =
-                    NuvioExoPlayerPerformanceHelper.DEFAULT_NUVIO_TARGET_BUFFER_MB
-                        .coerceAtMost(safeLimitMb)
-                prefs[backBufferDurationMsKey] =
-                    NuvioExoPlayerPerformanceHelper.DEFAULT_NUVIO_BACK_BUFFER_MS
-                prefs[allowLargeTargetBufferKey] = false
-                prefs[bufferBudgetManagedKey] = false
-            } else {
-                prefs[targetBufferSizeMbKey] = BufferSettings.DEFAULT_TARGET_BUFFER_SIZE_MB
-                prefs[backBufferDurationMsKey] = BufferSettings.DEFAULT_BACK_BUFFER_DURATION_MS
-                prefs[allowLargeTargetBufferKey] = false
-                prefs[bufferBudgetManagedKey] = true
-            }
-            prefs[retainBackBufferFromKeyframeKey] = false
-            // VOD cache is grouped with the playback buffer section in the UI
-            // (both extend seek-back smoothness), so reset its values here too.
-            prefs[vodCacheEnabledKey] = PlayerSettings.DEFAULT_VOD_CACHE_ENABLED
-            prefs[vodCacheSizeModeKey] = PlayerSettings.DEFAULT_VOD_CACHE_SIZE_MODE.name
-            prefs[vodCacheSizeMbKey] = PlayerSettings.DEFAULT_VOD_CACHE_SIZE_MB
-        }
+        store().edit { writeDefaultBufferSettings(it) }
+    }
+
+    private fun writeDefaultBufferSettings(prefs: androidx.datastore.preferences.core.MutablePreferences) {
+        prefs[bufferEngineEnabledKey] = true
+        prefs[minBufferMsKey] = BufferSettings.DEFAULT_MIN_BUFFER_MS
+        prefs[maxBufferMsKey] = BufferSettings.DEFAULT_MAX_BUFFER_MS
+        prefs[bufferForPlaybackMsKey] = BufferSettings.DEFAULT_BUFFER_FOR_PLAYBACK_MS
+        prefs[bufferForPlaybackAfterRebufferMsKey] = BufferSettings.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+        prefs[backBufferDurationMsKey] = BufferSettings.DEFAULT_BACK_BUFFER_DURATION_MS
+        // Devices with less memory get their safe limit: the full size could crash them.
+        prefs[targetBufferSizeMbKey] = BufferSettings.DEFAULT_TARGET_BUFFER_SIZE_MB
+            .coerceAtMost(NuvioExoPlayerPerformanceHelper.getSafeNativeMemoryLimitMb(context))
+        prefs[bufferBudgetManagedKey] = false
+        prefs[allowLargeTargetBufferKey] = true
+        prefs[retainBackBufferFromKeyframeKey] = false
+        prefs[vodCacheEnabledKey] = PlayerSettings.DEFAULT_VOD_CACHE_ENABLED
+        prefs[vodCacheSizeModeKey] = PlayerSettings.DEFAULT_VOD_CACHE_SIZE_MODE.name
+        prefs[vodCacheSizeMbKey] = PlayerSettings.DEFAULT_VOD_CACHE_SIZE_MB
     }
 
     suspend fun resetNetworkSettingsToDefaults() {

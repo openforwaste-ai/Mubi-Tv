@@ -272,6 +272,9 @@ fun SettingsScreen(
     // focus back to the rail whenever it gains focus while this is false, so a plain remember made
     // every return from those screens land on the rail rather than where the user had been.
     var allowDetailAutofocus by rememberSaveable { mutableStateOf(false) }
+    // Phones and tablets are tapped: none of the remote focus moves below apply.
+    val touchUi = !com.nuvio.tv.ui.mobile.isTvFlavorBuild &&
+        com.nuvio.tv.ui.mobile.isTouchCapableDevice()
     var detailHasFocus by remember { mutableStateOf(false) }
     // The rail item that last had focus. Not the same as the selected category: an external
     // category such as tracking never becomes the selected one, and moving along the rail without
@@ -373,7 +376,7 @@ fun SettingsScreen(
     // Back inside the options pane returns to the category rail before it leaves settings, the
     // way back inside a row returns to the start of that row. Anything the pane declares itself,
     // such as the integrations sub sections, composes later and so is asked first.
-    BackHandler(enabled = if (cinema) cinemaOpen != null else detailHasFocus) {
+    BackHandler(enabled = if (cinema) cinemaOpen != null else !touchUi && detailHasFocus) {
         // Cleared up front rather than after the request. The rail reports its own focus a frame
         // later, and until it does a second quick press would be consumed here again instead of
         // leaving settings. The result of the request is deliberately not read: either way this
@@ -395,6 +398,7 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(Unit) {
+        if (touchUi) return@LaunchedEffect
         // Categories such as plugins and addons open a destination of their own, so Settings leaves
         // composition and comes back with nothing asking for the options pane: the rail is simply
         // the first thing able to take focus. Landing there loses the user's place for a trip they
@@ -472,8 +476,10 @@ fun SettingsScreen(
                     }
                     allowDetailAutofocus = true
                     selectedCategory = section.category
-                    pendingContentFocusCategory = section.category
-                    pendingContentFocusRequestId += 1L
+                    if (!touchUi) {
+                        pendingContentFocusCategory = section.category
+                        pendingContentFocusRequestId += 1L
+                    }
                 }
             }
 
@@ -491,7 +497,7 @@ fun SettingsScreen(
             }
 
             LaunchedEffect(focusedTabCategory) {
-                val category = focusedTabCategory ?: return@LaunchedEffect
+                val category = focusedTabCategory?.takeUnless { touchUi } ?: return@LaunchedEffect
                 val now = android.os.SystemClock.uptimeMillis()
                 val msSinceLast = now - lastRailFocusChangeMs
                 lastRailFocusChangeMs = now
@@ -516,7 +522,7 @@ fun SettingsScreen(
                         .onFocusChanged { state ->
                             val justGainedFocus = !railHadFocus && state.hasFocus
                             railHadFocus = state.hasFocus
-                            if (justGainedFocus) {
+                            if (justGainedFocus && !touchUi) {
                                 if (railFallbackAttempt == railFocusAttempt) {
                                     railFallbackAttempt = NO_RAIL_FALLBACK
                                 } else {
@@ -654,7 +660,7 @@ fun SettingsScreen(
                                 .onFocusChanged { state ->
                                     val justGainedFocus = !railHadFocus && state.hasFocus
                                     railHadFocus = state.hasFocus
-                                    if (justGainedFocus) {
+                                    if (justGainedFocus && !touchUi) {
                                         if (railFallbackAttempt == railFocusAttempt) {
                                             railFallbackAttempt = NO_RAIL_FALLBACK
                                         } else {
@@ -737,7 +743,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .onFocusChanged { state ->
                                 detailHasFocus = state.hasFocus
-                                if (state.hasFocus && !allowDetailAutofocus) {
+                                if (state.hasFocus && !allowDetailAutofocus && !touchUi) {
                                     focusRailCategory(railFocusCategory)
                                 }
                             }
@@ -825,7 +831,7 @@ fun SettingsScreen(
                             .onFocusChanged { state ->
                                 val justGainedFocus = !railHadFocus && state.hasFocus
                                 railHadFocus = state.hasFocus
-                                if (justGainedFocus) {
+                                if (justGainedFocus && !touchUi) {
                                     if (railFallbackAttempt == railFocusAttempt) {
                                         railFallbackAttempt = NO_RAIL_FALLBACK
                                     } else {
@@ -925,7 +931,7 @@ fun SettingsScreen(
                         }
                         .onFocusChanged { state ->
                             detailHasFocus = state.hasFocus
-                            if (state.hasFocus && !allowDetailAutofocus) {
+                            if (state.hasFocus && !allowDetailAutofocus && !touchUi) {
                                 focusRailCategory(railFocusCategory)
                             }
                         }
