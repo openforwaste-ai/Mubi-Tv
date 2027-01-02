@@ -301,7 +301,8 @@ private fun RoundButtons(
                 icon = if (canPause) CinemaGlyphs.Pause else CinemaGlyphs.Play,
                 label = stringResource(if (canPause) R.string.cd_pause else R.string.cd_play),
                 onClick = actions.playPause,
-                modifier = Modifier.focusRequester(playPauseFocus).then(keys)
+                modifier = Modifier.focusRequester(playPauseFocus).then(keys),
+                loading = uiState.isBuffering && !uiState.isSeekBuffering
             )
         }
         RoundButton(
@@ -689,7 +690,8 @@ private fun RoundButton(
     onClick: () -> Unit,
     modifier: Modifier,
     onLongClick: (() -> Unit)? = null,
-    open: Boolean = false
+    open: Boolean = false,
+    loading: Boolean = false
 ) {
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
@@ -729,7 +731,11 @@ private fun RoundButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(16.dp * iconScale))
+            if (loading) {
+                com.nuvio.tv.ui.components.LoadingIndicator(Modifier.size(16.dp * iconScale), color = Color.White)
+            } else {
+                Icon(icon, contentDescription = label, modifier = Modifier.size(16.dp * iconScale))
+            }
             if (focused && (icon == CinemaGlyphs.Layers || icon == CinemaGlyphs.Episodes)) {
                 Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

@@ -1803,10 +1803,13 @@ private fun PlayerScreenContent(
         // Buffering indicator — isolated in its own composable scope so that
         // isBuffering state changes only recompose this small subtree instead
         // of the entire PlayerScreen.
+        // The remote layouts' own play button shows the spinner while it is on screen.
+        val barSpinnerShown = !useOwnChrome && playerControlsVisible &&
+            (!cinemaStyle || viewModel.playbackTimeline.value.isLive)
         PlayerBufferingIndicator(
             // With the controls up, the play button itself shows the spinner.
             isBuffering = uiState.isBuffering && !postPlayRecommendationState.isVisible &&
-                !(useOwnChrome && centreControlsShown),
+                !(useOwnChrome && centreControlsShown) && !barSpinnerShown,
             suppressForSeek = uiState.isSeekBuffering,
             showLoadingOverlay = uiState.showLoadingOverlay,
             isTorrentStream = uiState.isTorrentStream,
@@ -3606,6 +3609,7 @@ private fun PlayerControlsOverlay(
 
                     val canPause = uiState.isPlaying || uiState.isExoBufferingWithPlayIntent
                     ControlButton(
+                        loading = uiState.isBuffering && !uiState.isSeekBuffering,
                         icon = if (canPause) CinemaGlyphs.Pause else CinemaGlyphs.Play,
                         iconPainter = if (canPause) customPausePainter else customPlayPainter,
                         contentDescription = if (canPause) stringResource(R.string.cd_pause) else stringResource(R.string.cd_play),
@@ -3941,7 +3945,8 @@ private fun ControlButton(
     onUpKey: (() -> Unit)? = null,
     onDownKey: (() -> Unit)? = null,
     onFocused: (() -> Unit)? = null,
-    contentColor: Color = Color.White
+    contentColor: Color = Color.White,
+    loading: Boolean = false
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
@@ -4005,7 +4010,9 @@ private fun ControlButton(
         ),
         shape = IconButtonDefaults.shape(shape = CircleShape)
     ) {
-        if (iconPainter != null) {
+        if (loading) {
+            LoadingIndicator(Modifier.size(28.dp), color = Color.White)
+        } else if (iconPainter != null) {
             Icon(
                 painter = iconPainter,
                 contentDescription = contentDescription,
