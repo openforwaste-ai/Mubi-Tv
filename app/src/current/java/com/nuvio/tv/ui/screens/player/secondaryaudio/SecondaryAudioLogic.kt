@@ -65,16 +65,16 @@ internal object DonorRanking {
 
     /**
      * Streams worth trying for [code], best first: tagged with exactly that language, then
-     * multi/dual audio, then (original language only) untagged. Within a group the smallest file
+     * multi/dual audio, then untagged (what is in the file is checked after opening it). Within a group the smallest file
      * wins, because the whole file has to be downloaded to get its audio; files so small for
      * their length that the sound is likely poor come after the others.
      */
-    fun rank(donors: List<DonorInfo>, code: String, isOriginal: Boolean, mainDurationMs: Long = 0): List<DonorInfo> =
+    fun rank(donors: List<DonorInfo>, code: String, mainDurationMs: Long = 0): List<DonorInfo> =
         donors.mapNotNull { donor ->
             val group = when {
                 code in donor.languages -> 0
                 "multi" in donor.languages || "dual" in donor.languages -> 1
-                isOriginal && donor.languages.isEmpty() -> 2
+                donor.languages.isEmpty() -> 2
                 else -> return@mapNotNull null
             }
             val size = donor.sizeBytes?.takeIf { it > 0 }

@@ -7,6 +7,8 @@ import org.json.JSONObject
 internal data class SavedAudio(
     val code: String,
     val url: String,
+    /** Identity of the release, to find it again when the link has expired. */
+    val key: String,
     val headers: Map<String, String>,
     /** Length of the picture the offsets were measured against. */
     val mainDurationMs: Long,
@@ -26,6 +28,7 @@ internal class SecondaryAudioStore(context: Context) {
             SavedAudio(
                 code = json.getString("code"),
                 url = json.getString("url"),
+                key = json.optString("key"),
                 headers = headers.keys().asSequence().associateWith { headers.getString(it) },
                 mainDurationMs = json.getLong("duration"),
                 autoOffsetMs = json.getLong("auto"),
@@ -40,6 +43,7 @@ internal class SecondaryAudioStore(context: Context) {
         val json = JSONObject()
             .put("code", audio.code)
             .put("url", audio.url)
+            .put("key", audio.key)
             .put("headers", JSONObject(audio.headers))
             .put("duration", audio.mainDurationMs)
             .put("auto", audio.autoOffsetMs)

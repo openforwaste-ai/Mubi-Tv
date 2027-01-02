@@ -27,7 +27,7 @@ internal fun secondaryAudioLabel(entry: SecondaryAudioEntry, state: SecondaryAud
             DonorStatus.AVAILABLE -> "tap to load"
             DonorStatus.LOADING -> "loading..."
             DonorStatus.READY -> "ready, ${entry.loadedSeconds} s loaded"
-            DonorStatus.NOT_FOUND -> "not found"
+            DonorStatus.NOT_FOUND -> "not found (${entry.note}), tap to retry"
         }
     }
     return "${entry.label}  \u00B7  $detail"
