@@ -32,6 +32,11 @@ import com.nuvio.tv.ui.screens.player.isPartyControlLocked
 import com.nuvio.tv.ui.screens.player.audiosync.PlaybackAudioTap
 import com.nuvio.tv.ui.screens.player.audiosync.PlaybackPcmListener
 import com.nuvio.tv.ui.screens.player.loadSourceStreams
+import com.nuvio.tv.ui.screens.player.selectAudioTrack
+import com.nuvio.tv.ui.screens.player.rememberAudioSelection
+import com.nuvio.tv.ui.screens.player.onEvent
+import com.nuvio.tv.ui.screens.player.PlayerEvent
+import com.nuvio.tv.core.player.streamSizeBytesOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -94,6 +99,8 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         val code: String,
         val url: String,
         val headers: Map<String, String>,
+        /** Null for a remembered stream, which is only ever used for its sound. */
+        val stream: Stream?,
         val player: ExoPlayer,
         val startedAtMs: Long,
         var ready: Boolean = false,
@@ -134,6 +141,10 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
     /** The choice made for this video before, until it has been taken up again. */
     private var saved: SavedAudio? = null
     private var sessionVideoId: String? = null
+
+    /** Video and language to select in the file once the picture has moved to the audio's stream. */
+    private var pendingTrack: Pair<String?, String>? = null
+    private var switching = false
 
     /** Reacts to skips, pauses and speed changes at once instead of at the next tick. */
     private val playerEvents = object : Player.Listener {
@@ -199,7 +210,7 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         tapped = true
         val current = donor
         if (current?.code == code) {
-            if (current.ready) activate(current)
+            if (current.ready) use(current)
         } else {
             releaseDonor()
             attempts.remove(code)
@@ -304,6 +315,7 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         session = null
         mainPlayer = null
         planned = false
+        switching = false
         saved = null
         tapped = false
         playingSinceMs = 0
@@ -335,6 +347,8 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
             requestedCode = saved?.code
             tapped = saved != null
         }
+        if (switching) return
+        applyPendingTrack()
         // The video has the connection to itself until it has played smoothly for a moment.
         if (player.playbackState == Player.STATE_BUFFERING) {
             playingSinceMs = 0
@@ -353,13 +367,16 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
             releaseDonor()
         }
         checkDonor(player)
+        // The player has just been given the other stream.
+        if (switching) return
         prepareWantedDonor(player)
 
         val current = donor ?: return
         if (_state.value.activeCode == null) {
             // Idle: stay near the picture so that switching is quick.
             current.player.playWhenReady = false
-            if (current.ready && abs(current.player.currentPosition - player.currentPosition) > IDLE_DRIFT_MS) {
+            // A file bigger than the video is not kept downloading on the side.
+            if (current.ready && !isBiggerThanVideo(current.stream) && abs(current.player.currentPosition - player.currentPosition) > IDLE_DRIFT_MS) {
                 current.player.seekTo(player.currentPosition)
             }
             return
@@ -377,6 +394,54 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         }
         follow(player, current)
         analyse()
+    }
+
+    private fun isBiggerThanVideo(stream: Stream?): Boolean {
+        val audioBytes = stream?.streamSizeBytesOrNull() ?: return false
+        val videoBytes = runtime.currentVideoSize?.takeIf { it > 0 }
+            ?: runtime.uiState.value.let { ui ->
+                ui.playingSource?.takeIf { it.getStreamUrl() == runtime.currentStreamUrl }
+                    ?: ui.sourceAllStreams.firstOrNull { it.getStreamUrl() == runtime.currentStreamUrl }
+            }?.streamSizeBytesOrNull()
+            ?: return false
+        return audioBytes > videoBytes
+    }
+
+    /**
+     * Adds this stream's sound to the picture, unless its file is bigger than the video itself:
+     * then fetching both costs more than playing that file, so picture and sound come from it.
+     */
+    private fun use(current: Donor) {
+        val stream = current.stream
+        if (stream == null || !isBiggerThanVideo(stream) || runtime.isPartyControlLocked) {
+            activate(current)
+            return
+        }
+        forget()
+        pendingTrack = sessionVideoId to current.code
+        requestedCode = null
+        tapped = false
+        switching = true
+        endHold(resume = false)
+        releaseDonor()
+        Toast.makeText(runtime.context, "Switching video and audio to that stream", Toast.LENGTH_SHORT).show()
+        runtime.onEvent(PlayerEvent.OnSourceStreamSelected(stream))
+    }
+
+    private fun applyPendingTrack() {
+        val (videoId, code) = pendingTrack ?: return
+        if (videoId != sessionVideoId) {
+            pendingTrack = null
+            return
+        }
+        val tracks = runtime.uiState.value.audioTracks
+        if (tracks.isEmpty()) return
+        pendingTrack = null
+        val index = tracks.indexOfFirst { code in languagesOf(it.language, it.name) }
+        if (index < 0) return
+        // Remembered even when already selected, so that it is the same after a restart.
+        runtime.rememberAudioSelection(index)
+        if (!tracks[index].isSelected) runtime.selectAudioTrack(index)
     }
 
     private fun plan(player: ExoPlayer, tracks: List<TrackInfo>, serverTracks: List<TrackInfo>) {
@@ -441,6 +506,7 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         val duration = mainPlayer?.duration?.takeIf { it != C.TIME_UNSET } ?: 0
         return DonorRanking.rank(donors, code, isOriginal = code == original, mainDurationMs = duration)
             .mapNotNull { info -> byId[info.id]?.let { info to it } }
+            .sortedBy { isBiggerThanVideo(it.second) }
     }
 
     private fun refreshEntries() {
@@ -475,7 +541,7 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
     private fun prepareWantedDonor(player: ExoPlayer) {
         if (donor != null) return
         saved?.let {
-            donor = createDonor(it.code, it.url, it.headers, player.currentPosition)
+            donor = createDonor(it.code, it.url, it.headers, null, player.currentPosition)
             if (donor == null) forget()
             return
         }
@@ -494,10 +560,16 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
         if (target.status != DonorStatus.AVAILABLE) return
         val stream = candidates(target.code).firstOrNull()?.second ?: return
         val url = stream.getStreamUrl() ?: return
-        donor = createDonor(target.code, url, stream.behaviorHints?.proxyHeaders?.request.orEmpty(), player.currentPosition)
+        donor = createDonor(target.code, url, stream.behaviorHints?.proxyHeaders?.request.orEmpty(), stream, player.currentPosition)
     }
 
-    private fun createDonor(code: String, url: String, headers: Map<String, String>, positionMs: Long): Donor? {
+    private fun createDonor(
+        code: String,
+        url: String,
+        headers: Map<String, String>,
+        stream: Stream?,
+        positionMs: Long
+    ): Donor? {
         attempts[code] = (attempts[code] ?: 0) + 1
         return runCatching {
             val context = runtime.context
@@ -524,7 +596,7 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
             player.setMediaItem(MediaItem.fromUri(url), positionMs)
             player.playWhenReady = false
             player.prepare()
-            Donor(code, url, headers, player, SystemClock.elapsedRealtime())
+            Donor(code, url, headers, stream, player, SystemClock.elapsedRealtime())
         }.onFailure {
             Log.w(TAG, "could not open another stream for audio", it)
             rejected += "$code|$url"
@@ -566,7 +638,7 @@ internal class SecondaryAudioController(private val runtime: PlayerRuntimeContro
                 return
             }
             current.ready = true
-            if (requestedCode == current.code) activate(current)
+            if (requestedCode == current.code) use(current)
         }
     }
 
