@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.screens.player.secondaryaudio.SecondaryAudioState
+import com.nuvio.tv.ui.screens.player.secondaryaudio.secondaryAudioLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -205,7 +207,9 @@ internal fun ClipAudioPopup(
     originalCode: String?,
     onSelectTrack: (Int) -> Unit,
     onSelectDesired: (String) -> Unit,
-    onAdvanced: () -> Unit
+    onAdvanced: () -> Unit,
+    secondary: SecondaryAudioState = SecondaryAudioState(),
+    onSelectSecondary: (String) -> Unit = {}
 ) {
     var showLanguages by remember { mutableStateOf(false) }
     val tracks = state.serverAudioTracks.ifEmpty { state.audioTracks }
@@ -224,12 +228,40 @@ internal fun ClipAudioPopup(
                 .verticalScroll(rememberScrollState())
         ) {
             tracks.forEach { track ->
-                val selected = track.isSelected ||
-                    (!anySelected && track.index == state.selectedAudioTrackIndex)
+                // While another stream's audio is heard, no track of this file is "on".
+                val selected = secondary.activeCode == null && (track.isSelected ||
+                    (!anySelected && track.index == state.selectedAudioTrackIndex))
                 ClipRadioRow(
                     label = audioTrackLabel(track, originalCode, selected),
                     selected = selected
                 ) { onSelectTrack(track.index) }
+            }
+            if (secondary.entries.isNotEmpty()) {
+                HorizontalDivider(
+                    color = Color.White.copy(alpha = 0.12f),
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+                Text(
+                    text = "Audio from other streams",
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 13.sp
+                )
+                secondary.entries.forEach { entry ->
+                    val selected = entry.code == secondary.activeCode
+                    ClipRadioRow(
+                        label = secondaryAudioLabel(entry, secondary),
+                        selected = selected
+                    ) { onSelectSecondary(entry.code) }
+                }
+                HorizontalDivider(
+                    color = Color.White.copy(alpha = 0.12f),
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+                Text(
+                    text = "Desired audio (switches the whole stream)",
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 13.sp
+                )
             }
             val currentDesired = state.desiredAudioLanguages.firstOrNull()
             // Priority languages are always one tap away (not buried

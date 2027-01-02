@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.screens.player.secondaryaudio.SecondaryAudioSyncPanel
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Forward10
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Close
 import com.nuvio.tv.data.repository.SkipInterval
@@ -600,6 +602,12 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // ClipBox-style popup cards (touch builds): audio / quality /
     // brightness / subtitles, one at a time, inside the player box.
     var clipPopup by remember { mutableStateOf(ClipPopup.None) }
+    val secondaryAudio = viewModel.controller.secondaryAudio
+    val secondary by secondaryAudio.state.collectAsState()
+    var showAudioSync by remember { mutableStateOf(false) }
+    LaunchedEffect(secondary.activeCode) {
+        if (secondary.activeCode == null) showAudioSync = false
+    }
     LaunchedEffect(clipPopup != ClipPopup.None) {
         if (clipPopup != ClipPopup.None) visible = true
     }
@@ -611,6 +619,10 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
     // The system back gesture closes the player (or a settings panel first);
     // in true fullscreen it exits fullscreen first, like the reference.
     androidx.activity.compose.BackHandler(enabled = !panelOpen) {
+        if (showAudioSync) {
+            showAudioSync = false
+            return@BackHandler
+        }
         if (clipPopup != ClipPopup.None) {
             clipPopup = ClipPopup.None
             return@BackHandler
@@ -1223,7 +1235,7 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     displayedPlaying = state.isPlaying
                 }
             }
-            BigPlayPause(displayedPlaying, loading = state.isBuffering && !state.isSeekBuffering, buttonSize = (if (compact) 64.dp else 84.dp) * state.playerControlsScale.coerceIn(0.7f, 2.0f), ) { send(PlayerEvent.OnPlayPause) }
+            BigPlayPause(displayedPlaying || secondary.holding, loading = (state.isBuffering && !state.isSeekBuffering) || secondary.holding, buttonSize = (if (compact) 64.dp else 84.dp) * state.playerControlsScale.coerceIn(0.7f, 2.0f), ) { send(PlayerEvent.OnPlayPause) }
             if (state.skipButtonEnabled) {
                 SeekCircleButton(forward = true, compact = compact) {
                     send(PlayerEvent.OnSeekBy(10_000L))
@@ -1348,6 +1360,12 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                     if (shows(com.nuvio.tv.data.local.PlayerControl.AUDIO)) {
                         ClipBarButton(Icons.Filled.Audiotrack, stringResource(R.string.player_btn_audio), compact) {
                             clipPopup = ClipPopup.Audio
+                        }
+                    }
+                    // Only while another stream's audio is playing.
+                    if (secondary.activeCode != null) {
+                        ClipBarButton(Icons.Filled.Sync, "Sync audio", compact) {
+                            showAudioSync = true
                         }
                     }
                     ClipBarButton(Icons.Filled.Tv, qualityButtonLabel, compact) {
@@ -1485,6 +1503,24 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
             }
         }
 
+        // With the controls hidden there is no spinner, so say why the video is waiting.
+        if (secondary.holding && !visible) {
+            androidx.compose.material3.CircularProgressIndicator(
+                color = Color.White,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+
+        if (showAudioSync && secondary.activeCode != null) {
+            SecondaryAudioSyncPanel(
+                state = secondary,
+                onAdjust = secondaryAudio::adjustDelay,
+                onAuto = secondaryAudio::autoSyncAgain,
+                onClose = { showAudioSync = false },
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        }
+
         if (clipPopup != ClipPopup.None) {
             ClipPopupScrim(onDismiss = { clipPopup = ClipPopup.None }) {
                 when (clipPopup) {
@@ -1493,8 +1529,14 @@ fun TouchPlayerControls(viewModel: PlayerViewModel, onExit: () -> Unit, windowed
                         originalCode = normalizeOriginalAudioLanguageCode(
                             viewModel.controller.contentLanguage
                         ),
+                        secondary = secondary,
+                        onSelectSecondary = { code ->
+                            clipPopup = ClipPopup.None
+                            secondaryAudio.select(code)
+                        },
                         onSelectTrack = { index ->
                             clipPopup = ClipPopup.None
+                            secondaryAudio.useFileAudio()
                             send(PlayerEvent.OnSelectAudioTrack(index))
                         },
                         onSelectDesired = { label ->

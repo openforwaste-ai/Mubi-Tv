@@ -1764,7 +1764,8 @@ fun PlayerRuntimeController.onEvent(
             val canPause = when {
                 partyControlsLocked -> hasActivePlayIntent()
                 usingMpv -> isPlaybackCurrentlyPlaying()
-                else -> player?.isPlaying == true || bufferingWithPlayIntent
+                // Waiting for another stream's audio counts as buffering while playing.
+                else -> player?.isPlaying == true || bufferingWithPlayIntent || secondaryAudio.isHolding
             }
             if (event is PlayerEvent.OnSetPlaybackPaused && event.paused != canPause) return
 
@@ -1795,6 +1796,7 @@ fun PlayerRuntimeController.onEvent(
             } else if (player != null) {
                 if (canPause) {
                     userPausedManually = true
+                    secondaryAudio.cancelHold()
                     player.pause()
                     if (bufferingWithPlayIntent && hasRenderedFirstFrame) {
                         emitPauseScrobbleForCurrentProgress()

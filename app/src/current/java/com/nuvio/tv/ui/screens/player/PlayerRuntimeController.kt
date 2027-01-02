@@ -510,6 +510,10 @@ class PlayerRuntimeController(
     }
 
     internal var _exoPlayer: ExoPlayer? = null
+    /** Audio of another stream played with this picture (test app). */
+    internal val secondaryAudio by lazy {
+        com.nuvio.tv.ui.screens.player.secondaryaudio.SecondaryAudioController(this)
+    }
     val exoPlayer: ExoPlayer?
         get() = _exoPlayer
     @Volatile var videoAspectRatio: Float = 0f

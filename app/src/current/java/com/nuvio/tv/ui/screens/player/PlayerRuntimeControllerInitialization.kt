@@ -1113,6 +1113,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                 return@launch
             }
 
+            secondaryAudio.start()
+
             _exoPlayer = if (useLibass) {
                 // Set libass render scale before building the player - this controls
                 // the rasterization resolution of the atlas pipeline.
@@ -2471,7 +2473,9 @@ private class SubtitleOffsetRenderersFactory(
         // Audio sync hook: tap the base sink so the returned sink stays a PlaybackSpeedAwareAudioSink
         // and buildAudioRenderers keeps installing PlaybackSpeedAwareAudioRenderer.
         val playbackSpeedAwareAudioSink = PlaybackSpeedAwareAudioSink(
-            sink = AudioSyncTaps.wrapAudioSink(baseAudioSink),
+            sink = com.nuvio.tv.ui.screens.player.secondaryaudio.SecondaryAudioTaps.wrapAudioSink(
+                AudioSyncTaps.wrapAudioSink(baseAudioSink)
+            ),
             initialForcePcm = initialForcePcm,
             forcePcmForBluetooth = bluetoothForcePcm
         )

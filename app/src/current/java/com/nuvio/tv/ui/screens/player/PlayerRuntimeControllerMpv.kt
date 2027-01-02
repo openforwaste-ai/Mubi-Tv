@@ -259,6 +259,7 @@ internal fun PlayerRuntimeController.pauseForLifecycle() {
 
     // Mark as user-paused so autoplay logic doesn't resume playback.
     userPausedManually = true
+    secondaryAudio.cancelHold()
     shouldEnforceAutoplayOnFirstReady = false
     logScrobbleDiagnostic("lifecycle_pause", "userPaused=$userPausedManually")
 
